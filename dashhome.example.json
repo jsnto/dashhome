@@ -26,38 +26,32 @@
     }
   ],
   "refresh_seconds": 30,
-  "grid": {
-    "cols": 12,
-    "rows": 12
-  },
   "ha_embed": {
     "url_path": null,
     "token_url": false
   },
-  "views": {
-    "order": [
-      "calendar",
-      "chat",
-      "home",
-      "push",
-      "ha-1"
-    ],
-    "hidden": [],
-    "calendar_mode": "month",
-    "sizes": {
-      "calendar": "m",
-      "chat": "m",
-      "home": "m",
-      "push": "m"
-    },
-    "geometry": {
-      "home": {
-        "x": 1,
-        "y": 2,
-        "w": 3,
-        "h": 2
+  "modules": {
+    "calendar": {
+      "enabled": true,
+      "widgets": {
+        "events": true
       }
     },
+    "home_assistant": {
+      "enabled": true,
+      "widgets": {
+        "tiles": true
+      }
+    },
+    "hermes": {
+      "enabled": true,
+      "widgets": {
+        "chat": true
+      }
+    }
+  },
+  "views": {
+    "calendar_mode": "month",
     "ha_tiles": [
       {
         "id": "ha-1",

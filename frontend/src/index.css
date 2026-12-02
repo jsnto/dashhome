@@ -16,6 +16,9 @@
   --ha-toggle-on-fg: #e6ebf5;
   --ha-toggle-off-bg: #f2f6fd;
   --ha-toggle-off-fg: #101623;
+  /* the Hermes orb (the voice chat button) */
+  --orb-1: #7b5cff;
+  --orb-2: #4cc2ff;
 }
 
 /* light theme: every color in the app flows through these variables */
@@ -36,6 +39,9 @@
   --ha-toggle-on-fg: #f2f6fd;
   --ha-toggle-off-bg: #ffffff;
   --ha-toggle-off-fg: #101623;
+  /* the Hermes orb (light theme) */
+  --orb-1: #6a4fe0;
+  --orb-2: #0a7dc2;
 }
 
 :root[data-theme='dark'] {
@@ -69,9 +75,9 @@ body {
   line-height: 1.45;
 }
 
-/* full-viewport dashboard: no page-level scrolling; the board takes the
-   remaining height and the tiles fill it, scrolling inside their own
-   cards when their content is taller. */
+/* full-viewport app: the header on top, the current view (the dashboard
+   home or a module page) filling the middle and scrolling inside, and
+   the bottom menu bar pinned at the bottom */
 .app {
   height: 100vh;
   height: 100dvh;
@@ -88,7 +94,8 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   row-gap: 8px;
-  padding: 6px 2px 16px;
+  padding: 6px 2px 12px;
+  flex: none;
 }
 
 .logo {
@@ -100,11 +107,6 @@ body {
 
 .logo span {
   color: var(--accent);
-}
-
-.dots {
-  display: flex;
-  gap: 8px;
 }
 
 .head-actions {
@@ -121,6 +123,7 @@ body {
   border: 1px solid var(--border);
   color: var(--text-dim);
   background: var(--bg-card);
+  white-space: nowrap;
 }
 
 .dot.ok {
@@ -143,234 +146,287 @@ body {
   text-decoration: underline;
 }
 
-/* board: a full-height tile grid of cols x rows units (12 x 12 by
-   default; the board's --grid-cols/--grid-rows custom properties, set
-   from App.tsx off the board file's board.grid, split the width into
-   `cols` equal columns and the height into `rows` equal rows). The four
-   views are the tiles (calendar, chat, home, push, plus any Home
-   Assistant tiles); each tile gets an explicit placement from the board's
-   effective layout (the stored placements plus the auto flow of the
-   rest) and occupies only its own units — it is not stretched to fill
-   the remaining board height. If the layout overflows the grid rows the
-   grid stretches (the auto row rule covers the overflow). data-edit
-   marks the board's edit mode (each tile shows its move label and drag
-   grip, and its settings/remove buttons; App mounts the row only while
-   editing). data-max
-   fills the board with one tile (the title-click maximize). data-narrow
-   is the stacked mobile fallback: a single column of full-width tiles,
-   driven from matchMedia in App.tsx (not a CSS media query) so there is
-   one source of truth. */
-
-.board {
-  display: grid;
-  grid-template-columns: repeat(var(--grid-cols, 12), 1fr);
-  grid-template-rows: repeat(var(--grid-rows, 12), minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
-  gap: 16px;
+/* the current view: fills the space between the header and the bottom
+   menu bar and scrolls inside when its content is taller */
+.content {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 2px;
 }
 
-/* each tile is a flex column: the optional edit-mode control row, then
-   the section card that fills the rest */
-.tile {
-  position: relative;
+/* --- the dashboard home (the main page) -------------------------------- */
+
+.home {
   display: flex;
   flex-direction: column;
+  gap: 18px;
+  padding: 10px 4px 18px;
+}
+
+/* the date and time: the home page's quick-view information */
+.home-clock {
+  text-align: center;
+  padding: 14px 0 2px;
+}
+
+.home-date {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-dim);
+  letter-spacing: 0.4px;
+}
+
+.home-time {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+}
+
+.home-seconds {
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* the quick-view integration status row */
+.home-status {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* the widget slots: one card per enabled module widget */
+.home-widgets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.home-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+/* a dashboard-home widget card */
+.widget {
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.widget-module {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--accent);
+  margin-right: 4px;
+}
+
+/* the Calendar widget's upcoming-events list */
+.widget-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.widget-event {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.widget-event:last-child {
+  border-bottom: none;
+}
+
+.widget-event-when {
+  flex: none;
+  min-width: 104px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-event-title {
+  font-size: 13px;
+  font-weight: 600;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget-event-cal {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* the Home Assistant widget's tile rows */
+.widget-ha {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.widget-ha-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.widget-ha-row:last-child {
+  border-bottom: none;
+}
+
+.widget-ha-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget-ha-state {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the Hermes widget's transcript tail */
+.widget-hermes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.widget-hermes-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+
+.widget-hermes-msg:last-child {
+  border-bottom: none;
+}
+
+.widget-hermes-role {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.widget-hermes-text {
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.widget-hermes-msg.error .widget-hermes-text {
+  color: var(--err);
+}
+
+/* --- module pages ------------------------------------------------------- */
+
+/* a module's page fills the content area */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 2px 18px;
+}
+
+/* a single-card page (Calendar, Hermes): the card fills the area and
+   scrolls inside */
+.page-fill {
+  height: 100%;
   min-height: 0;
 }
 
-/* every tile hidden: a centered note instead of an empty board */
-.board-empty {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* the dashboard's section cards fill their tile and clip; the settings
-   overlay's card (outside .board) keeps its natural height */
-.board .card {
+.page-fill > .card {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.board .card-head {
+.page-fill .card-head {
   flex: none;
 }
 
-/* a tile's title maximizes it: the board becomes a single column, the
-   other tiles are hidden, and the chosen tile stretches to the whole
-   board. The title row (with its actions) stays at the top of the card,
-   so it remains reachable. Clicking the title again restores the grid.
-   The explicit display: flex matters: with the siblings hidden, the
-   grid's fractional spans alone would not distribute the free space. */
-.board[data-max] {
-  grid-template-columns: 1fr;
+.page-fill .chat {
+  flex: 1 1 0;
+  min-height: 0;
 }
 
-.board[data-max] .tile {
-  display: none;
-}
-
-/* the maximized tile (the App marks it with .maxed and spans it to the
-   whole board, so any board tile id — a view or a Home Assistant tile —
-   can fill the board) */
-.board[data-max] .tile.maxed {
+/* the Home Assistant page: the tiles section, then the embed section */
+.page-ha > .card {
   display: flex;
-  grid-column: 1 / -1;
-  grid-row: 1 / -1;
+  flex-direction: column;
+  min-height: 0;
 }
 
-/* titles are clickable (maximize toggle) */
-.board .card-head h2 {
-  cursor: pointer;
+.page-ha-tiles {
+  max-height: 44vh;
 }
 
-/* edit mode: the per-tile control row above the card: the move label and
-   drag grip, and the settings/remove buttons. App renders it only while
-   the board is in edit mode, so the normal board stays free of editing
-   affordances. Sizing lives in the tile's settings modal (the size step)
-   and the corner resize handle. */
-.tile-edit {
-  flex: none;
+.ha-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.ha-page-grid .ha-card {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
+  flex-direction: column;
+  min-height: 0;
 }
 
-/* the edit-mode group label (e.g. "Move" before the drag grip): the same
-   small caps as the section headings, keeping the row readable */
-.tile-edit-label {
-  font-size: 11px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
+/* the embed section fills the rest of the page height */
+.page-ha-embed {
+  flex: 1 1 0;
+  min-height: 260px;
 }
 
-/* the edit-mode move affordance: the drag grip (the corner resize handle
-   covers sizing). */
-.tile-grip {
-  flex: none;
-  padding: 1px 7px;
-  font-size: 13px;
-  line-height: 1.4;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-card-2);
-  color: var(--text-dim);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
+.page-ha-embed .ha-iframe {
+  flex: 1 1 0;
 }
 
-.tile-grip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
+/* --- Home Assistant tiles ---------------------------------------------- */
 
-/* the edit-mode settings affordance: opens the tile's settings modal
-   (the type-specific options for that tile, saved through the same
-   board-views path as the settings screen). */
-.tile-edit-open {
-  flex: none;
-  padding: 1px 7px;
-  font-size: 12px;
-  line-height: 1.5;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-card-2);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.tile-edit-open:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/* the edit-mode remove affordance: one press drops the tile from the
-   board (a Home Assistant tile leaves views.ha_tiles, a built-in view is
-   hidden — the tile's entity/data are never touched). No confirm: the
-   tile can be added back from the settings screen. */
-.tile-remove {
-  flex: none;
-  padding: 1px 7px;
-  font-size: 12px;
-  line-height: 1.5;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-card-2);
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.tile-remove:hover:not(:disabled) {
-  border-color: var(--err);
-  color: var(--err);
-}
-
-.tile-remove:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.board[data-edit] .tile-grip:active {
-  cursor: grabbing;
-}
-
-/* the corner resize handle (bottom-right of the tile; width + height) */
-.tile-resize {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-left: none;
-  border-top: none;
-  border-bottom-right-radius: 8px;
-  background: var(--bg-card-2);
-  color: var(--text-dim);
-  cursor: nwse-resize;
-  touch-action: none;
-}
-
-.tile-resize::after {
-  content: '';
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 5px;
-  height: 5px;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-}
-
-.tile-resize:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/* the live snap preview while a drag/resize is in flight */
-.tile.dragging {
-  opacity: 0.9;
-}
-
-.tile.preview-invalid {
-  outline: 2px solid var(--danger, #e5534b);
-  outline-offset: 2px;
-}
-
-/* Home Assistant board tiles: a button tile fires the allowlisted action
-   (toggle) through the backend's guarded service endpoint; a visual tile
-   shows the entity's polled state. */
+/* an HA tile: a button tile fires the allowlisted action (toggle) through
+   the backend's guarded service endpoint; a visual tile shows the
+   entity's polled state. */
 .ha-card .card-scroll {
   display: flex;
   flex-direction: column;
@@ -444,8 +500,7 @@ body {
   white-space: nowrap;
 }
 
-/* the settings Home Assistant section: the existing tiles and the add
-   form (entity picker, kind, optional label). */
+/* the module settings' tile list and add form */
 .ha-list {
   display: flex;
   flex-direction: column;
@@ -485,70 +540,18 @@ body {
 }
 
 .btn.danger {
-  border-color: var(--danger, #e5534b);
-  color: var(--danger, #e5534b);
+  border-color: var(--err);
+  color: var(--err);
   background: transparent;
 }
 
-/* the header's edit-mode toggle shows its pressed state */
-.btn[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--bg-card-2);
-}
-
-/* a size-save failure, reported above the board */
-.board-err {
+/* the HA tile's card head does not need the page's flex column (the
+   tile is a fixed-height card inside its page grid) */
+.ha-page-grid .ha-card .card-head {
   flex: none;
-  margin: 0 2px 10px;
 }
 
-/* stacked mobile fallback: a single column of full-width tiles, each
-   getting an equal share of the board's height (the board still fills the
-   viewport; the tiles keep their board order). The explicit grid rows
-   are reset so the auto-placed tiles (grid-row: auto) each take one
-   equal row of their own. */
-.board[data-narrow] {
-  grid-template-columns: 1fr;
-  grid-template-rows: none;
-}
-
-.board[data-narrow] .tile {
-  grid-column: 1 / -1 !important;
-  grid-row: auto !important;
-}
-
-/* scrollable content region inside a card */
-.card-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-
-.card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px 16px;
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.card-head h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-/* buttons & notes */
+/* --- buttons & notes ---------------------------------------------------- */
 
 .btn {
   background: var(--bg-card-2);
@@ -581,6 +584,13 @@ body {
   font-size: 12px;
 }
 
+/* the pressed state (aria-pressed toggles) */
+.btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-card-2);
+}
+
 .fs-btn {
   display: inline-flex;
   align-items: center;
@@ -589,311 +599,6 @@ body {
 
 .fs-btn svg {
   display: block;
-}
-
-/* settings screen (overlay: the dashboard stays mounted and keeps polling
-   underneath, so a saved interval is adopted live via the refresh bus) */
-
-.settings-wrap {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  overflow-y: auto;
-  display: flex;
-  justify-content: center;
-  padding: 40px 20px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(3px);
-}
-
-.settings {
-  width: 100%;
-  max-width: 760px;
-}
-
-/* the per-tile settings modal: a small dialog over the live board (above
-   the settings overlay's z-index, so it can sit over a tile). A click on
-   the backdrop (outside the card) closes it. */
-.tile-modal-wrap {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(3px);
-}
-
-.tile-modal {
-  width: 100%;
-  max-width: 460px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-}
-
-.tile-modal-body {
-  display: flex;
-  flex-direction: column;
-}
-
-.tile-modal-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-/* the settings page: a left sidebar menu and one active section. The card
-   sits on the .settings-wrap backdrop; a click on the backdrop (outside the
-   card) closes the page. */
-.settings-page-body {
-  display: flex;
-  gap: 24px;
-  align-items: flex-start;
-}
-
-.settings-nav {
-  flex: none;
-  width: 150px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.settings-nav button {
-  text-align: left;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.settings-nav button:hover {
-  background: var(--bg-card-2);
-  color: var(--text);
-}
-
-.settings-nav button.on {
-  background: var(--bg-card-2);
-  color: var(--text);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.settings-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.settings-content > .settings-section {
-  margin-top: 0;
-}
-
-/* tiles section: one row per dashboard tile, with its current size step,
-   a show/hide toggle, and up/down reorder controls */
-.view-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.view-row:last-of-type {
-  border-bottom: none;
-}
-
-.view-name {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.view-size {
-  font-size: 11.5px;
-  color: var(--text-dim);
-  margin-top: 2px;
-}
-
-.view-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-
-.view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-dim);
-  cursor: pointer;
-  user-select: none;
-}
-
-.view-toggle input {
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.view-move {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.view-move button {
-  padding: 1px 8px;
-  line-height: 1.3;
-}
-
-/* schedule summary: a chronological list of upcoming events */
-.schedule {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.schedule-day-label {
-  font-size: 11.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-  margin: 10px 0 4px;
-}
-
-.schedule-day-label:first-child {
-  margin-top: 0;
-}
-
-.schedule-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 4.5px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.schedule-time {
-  flex: none;
-  min-width: 108px;
-  font-size: 12px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.schedule-title {
-  font-size: 13px;
-  font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.schedule-cal {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--text-dim);
-}
-
-.settings-section {
-  margin-top: 16px;
-}
-
-.settings-section h3 {
-  margin: 0 0 6px;
-  font-size: 12.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-dim);
-}
-
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.settings-section .settings-row:last-of-type {
-  border-bottom: none;
-}
-
-.settings-row-label {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.settings-row-desc {
-  font-size: 12px;
-  color: var(--text-dim);
-  margin-top: 2px;
-  max-width: 440px;
-}
-
-.settings-interval {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-/* the service-settings field rows (settings UI > .env > default): the
-   status pill (secret fields), the input, and the clear affordance */
-.service-field-inputs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.service-input {
-  width: 280px;
-  max-width: 100%;
-  padding: 6px 10px;
-  font-size: 13px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-card-2);
-  color: var(--text);
-}
-
-.service-input:focus {
-  border-color: var(--accent);
-}
-
-.settings-interval-unit {
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
-.num-input {
-  width: 84px;
-  background: var(--bg-card-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  padding: 5px 8px;
-  font-size: 13.5px;
-  outline: none;
-}
-
-.num-input:focus {
-  border-color: var(--accent);
-}
-
-.note.saved {
-  color: var(--good);
 }
 
 .note {
@@ -913,7 +618,311 @@ body {
   color: var(--err);
 }
 
-/* tabs */
+.note.saved {
+  color: var(--good);
+}
+
+/* --- the bottom menu bar ------------------------------------------------ */
+
+/* one button for the dashboard home, one per installed module, and
+   Settings: the app's navigation. Tapping a module's button switches the
+   view to that module's page. */
+.bottombar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 5px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  position: relative;
+  z-index: 5;
+}
+
+.bar-btn {
+  flex: 1 1 0;
+  max-width: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.bar-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.bar-btn svg {
+  display: block;
+}
+
+.bar-btn:hover {
+  color: var(--text);
+  background: var(--bg-card-2);
+}
+
+.bar-btn.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.bar-spacer {
+  flex: 1 1 0;
+}
+
+/* --- the Hermes chat button (the floating orb) -------------------------- */
+
+/* The module's chat button: floating above the menu bar, available on
+   every view. Tapping it opens the Siri-style voice overlay on top of
+   the current page (which stays mounted and untouched). */
+.hermes-orb {
+  position: fixed;
+  right: 22px;
+  bottom: 78px;
+  z-index: 40;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--orb-1), var(--orb-2));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--orb-1) 45%, transparent);
+  transition: transform 0.15s ease;
+}
+
+.hermes-orb:hover {
+  transform: scale(1.06);
+}
+
+.hermes-orb svg {
+  display: block;
+}
+
+/* --- the voice chat overlay (Siri-style) --------------------------------- */
+
+.chat-overlay-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+/* the overlay card: the orb, the captions, and the fallback input. The
+   main page underneath is untouched (the overlay is a modal on top). */
+.chat-overlay {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 26px 22px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.chat-overlay-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 2px 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.chat-overlay-close:hover {
+  color: var(--text);
+}
+
+/* the orb inside the overlay: the listening toggle. It pulses while
+   listening and glows while the reply is on its way. */
+.chat-orb {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--orb-1), var(--orb-2));
+  transition: transform 0.15s ease;
+}
+
+.chat-orb:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.chat-orb:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.chat-orb.listening {
+  animation: orb-pulse 1.6s ease-out infinite;
+}
+
+.chat-overlay.thinking .chat-orb {
+  animation: orb-breathe 1.2s ease-in-out infinite;
+}
+
+@keyframes orb-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--orb-2) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 22px color-mix(in srgb, var(--orb-2) 0%, transparent);
+  }
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+/* the captions: the question (what the user said — the live interim
+   transcript while listening, the final question once asked) and the
+   answer (the reply, or the error text). */
+.chat-caption {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 34px;
+  padding: 8px 14px;
+  background: var(--bg-card-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.chat-caption-role {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+}
+
+.chat-caption-text {
+  font-size: 15.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.chat-caption-q .chat-caption-text {
+  color: var(--accent);
+}
+
+.chat-caption-a .chat-caption-text {
+  color: var(--text);
+}
+
+.chat-caption-text.muted {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.chat-caption-text.error {
+  color: var(--err);
+}
+
+.chat-dots::after {
+  content: '…';
+  display: inline-block;
+  animation: chat-dots 1.2s steps(4, end) infinite;
+}
+
+@keyframes chat-dots {
+  to {
+    opacity: 0;
+  }
+}
+
+.overlay-form {
+  width: 100%;
+}
+
+/* --- cards ---------------------------------------------------------------- */
+
+/* scrollable content region inside a card */
+.card-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px 16px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.card-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* actions pushed to the right side of a card's title row */
+.card-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* --- tabs ------------------------------------------------------------------ */
 
 .tabs {
   display: flex;
@@ -937,18 +946,19 @@ body {
   background: rgba(76, 194, 255, 0.12);
 }
 
-.tabs-small .tab {
-  padding: 3px 9px;
-  font-size: 11.5px;
+.tab:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
-/* calendar */
+/* --- calendar --------------------------------------------------------------- */
 
 .month-nav {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 
 .month-title {
@@ -1084,7 +1094,63 @@ body {
   white-space: pre-wrap;
 }
 
-/* home assistant: full dashboard in an iframe (fills the card body; the
+/* schedule summary: a chronological list of upcoming events */
+.schedule-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.schedule {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.schedule-day-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+  margin: 10px 0 4px;
+}
+
+.schedule-day-label:first-child {
+  margin-top: 0;
+}
+
+.schedule-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4.5px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.schedule-time {
+  flex: none;
+  min-width: 108px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-title {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-cal {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* Home Assistant: full dashboard in an iframe (fills the card body; the
    embed actions live in the card header, to the right of the title) */
 
 .ha-iframe {
@@ -1096,15 +1162,7 @@ body {
   background: var(--bg-card-2);
 }
 
-/* actions pushed to the right side of a card's title row */
-.card-head-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* chat (fills its card; the log scrolls inside) */
+/* --- chat ------------------------------------------------------------------ */
 
 .chat {
   display: flex;
@@ -1174,6 +1232,7 @@ body {
 
 .chat-form input {
   flex: 1;
+  min-width: 0;
   background: var(--bg-card-2);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1204,112 +1263,324 @@ body {
   color: var(--err);
 }
 
-/* pushes / markdown (fills its card; the body scrolls inside) */
+/* --- settings ---------------------------------------------------------------- */
 
-.push-body {
-  flex: 1;
-  min-height: 0;
+/* the settings page (overlay: the dashboard stays mounted and keeps
+   polling underneath, so a saved interval is adopted live via the
+   refresh bus) */
+
+.settings-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
   overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  padding: 40px 20px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(3px);
 }
 
-.push-meta {
-  color: var(--text-dim);
-  font-size: 12px;
-  margin: 0 0 8px;
+.settings {
+  width: 100%;
+  max-width: 760px;
 }
 
-.markdown {
-  font-size: 14px;
+/* the settings page: a left sidebar menu and one active section. The
+   card sits on the .settings-wrap backdrop; a click on the backdrop
+   (outside the card) closes the page. */
+.settings-page-body {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
 }
 
-.markdown h1,
-.markdown h2,
-.markdown h3 {
-  margin: 10px 0 6px;
-  line-height: 1.3;
+.settings-nav {
+  flex: none;
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.markdown h1 {
-  font-size: 19px;
-}
-
-.markdown h2 {
-  font-size: 16.5px;
-}
-
-.markdown h3 {
-  font-size: 14.5px;
-}
-
-.markdown p {
-  margin: 6px 0;
-}
-
-.markdown ul,
-.markdown ol {
-  margin: 6px 0;
-  padding-left: 22px;
-}
-
-.markdown code {
-  background: var(--bg-card-2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 12.5px;
-  font-family: 'SF Mono', SFMono-Regular, Consolas, monospace;
-}
-
-.markdown pre {
-  background: var(--bg-card-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  overflow-x: auto;
-}
-
-.markdown pre code {
+.settings-nav button {
+  text-align: left;
+  padding: 7px 10px;
   border: none;
-  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.markdown table {
-  border-collapse: collapse;
-  margin: 8px 0;
+.settings-nav button:hover {
+  background: var(--bg-card-2);
+  color: var(--text);
 }
 
-.markdown th,
-.markdown td {
-  border: 1px solid var(--border);
-  padding: 4px 9px;
+.settings-nav button.on {
+  background: var(--bg-card-2);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.settings-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-content > .settings-section {
+  margin-top: 0;
+}
+
+.settings-section {
+  margin-top: 16px;
+}
+
+.settings-section h3 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+}
+
+.settings-section .module-config-body h3 {
+  margin-top: 14px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-section .settings-row:last-of-type {
+  border-bottom: none;
+}
+
+.settings-row-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.settings-row-desc {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 2px;
+  max-width: 440px;
+}
+
+.settings-interval {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.settings-interval-unit {
+  color: var(--text-dim);
   font-size: 13px;
 }
 
-.markdown blockquote {
-  margin: 8px 0;
-  padding: 4px 12px;
-  border-left: 3px solid var(--accent);
-  color: var(--text-dim);
+/* the service-settings field rows (settings UI > .env > default): the
+   status pill (secret fields), the input, and the clear affordance */
+.service-field-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
-.markdown a {
-  color: var(--accent);
-}
-
-.markdown img {
+.service-input {
+  width: 280px;
   max-width: 100%;
+  padding: 6px 10px;
+  font-size: 13px;
   border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card-2);
+  color: var(--text);
 }
 
-/* scrollbars */
+.service-input:focus {
+  border-color: var(--accent);
+}
 
+.num-input {
+  width: 84px;
+  background: var(--bg-card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 5px 8px;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.num-input:focus {
+  border-color: var(--accent);
+}
+
+/* --- the Modules settings page --------------------------------------------- */
+
+/* one row per installed module: its name and status, its toggles
+   (installed/removed, the widget option), and its configuration
+   (expandable). */
+.module {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  background: var(--bg-card-2);
+}
+
+.module-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.module-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.module-name {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.module-desc {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  max-width: 560px;
+}
+
+.module-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.module-config {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.module-config-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.module-calendars {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.module-calendar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.module-calendar-label {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.module-calendar-id {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.module-calendars-add {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+/* the shared toggle rows (module toggles, the embed token flag) */
+.view-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.view-row:last-of-type {
+  border-bottom: none;
+}
+
+.view-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.view-size {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
+.view-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.view-toggle input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* --- scrollbars --------------------------------------------------------------- */
+
+.content::-webkit-scrollbar,
+.card-scroll::-webkit-scrollbar,
 .chat-log::-webkit-scrollbar,
-.push-body::-webkit-scrollbar {
+.chat-caption-text::-webkit-scrollbar {
   width: 8px;
 }
 
+.content::-webkit-scrollbar-thumb,
+.card-scroll::-webkit-scrollbar-thumb,
 .chat-log::-webkit-scrollbar-thumb,
-.push-body::-webkit-scrollbar-thumb {
+.chat-caption-text::-webkit-scrollbar-thumb {
   background: var(--border);
   border-radius: 4px;
 }

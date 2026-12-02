@@ -5,13 +5,9 @@ import type {
   CalendarInfo,
   CalendarMode,
   ChatMessage,
-  GridDims,
   HABoardTile,
-  Push,
   ServiceSettings,
   ServiceSettingsUpdate,
-  TileGeometry,
-  TileSize,
 } from './types'
 
 /** A Home Assistant entity from GET /api/ha/entities. */
@@ -38,6 +34,17 @@ export interface HAServiceResult {
   entity_id: string
   action: HAServiceAction
   result: Record<string, unknown> | null
+}
+
+/** One HA dashboard (GET /api/ha/dashboards). */
+export interface HADashboard {
+  url_path: string
+  title: string
+  icon?: string
+  require_admin?: boolean
+  require_auth?: boolean
+  show_in_sidebar?: boolean
+  type?: string
 }
 
 /** Error returned by the backend as {error, detail}. */
@@ -118,37 +125,54 @@ export const api = {
     }).then((b) => b.board),
 
   /**
-   * Persist the board's tile grid dimensions (board.grid, cols x rows
-   * units) server-side; the response carries the whole board section.
+   * Persist part of the board's views section (board.views) server-side:
+   * the Calendar module's render mode (calendar_mode) and the Home
+   * Assistant module's tile list (ha_tiles, a full-list replacement).
+   * Omitted fields keep their current server-side value; the answer
+   * carries the saved board (adopt it).
    */
-  setGrid: (grid: GridDims) =>
-    request<{ board: ApiBoard }>('/config/grid', {
+  setViews: (views: { calendar_mode?: CalendarMode; ha_tiles?: HABoardTile[] }) =>
+    request<{ board: ApiBoard }>('/config/views', {
       method: 'PUT',
-      body: JSON.stringify(grid),
+      body: JSON.stringify(views),
     }).then((b) => b.board),
 
   /**
-   * Persist part of the tile layout (board.views) server-side: the board
-   * order of the tiles (the four views plus any Home Assistant tile ids),
-   * which are hidden, how the Calendar tile renders, per-tile size steps
-   * (a map of the tiles to resize; tiles it omits keep their current
-   * size), per-tile grid placements (`geometry`: a map of the tiles to
-   * place; a `null` entry clears that tile's placement, restoring
-   * automatic placement), and the Home Assistant tiles (`ha_tiles`: the
-   * full list, a replacement). Omitted fields keep their current
-   * server-side value.
+   * Persist the dashboard's module state (board.modules) server-side. The
+   * section is owned by the frontend (which modules are enabled and which
+   * widgets are on); the backend stores the JSON object verbatim and
+   * preserves it across every other board-file write. The answer carries
+   * the saved board (adopt it).
    */
-  setViews: (views: {
-    order?: string[]
-    hidden?: string[]
-    calendar_mode?: CalendarMode
-    sizes?: Partial<Record<string, TileSize>>
-    geometry?: Record<string, TileGeometry | null>
-    ha_tiles?: HABoardTile[]
-  }) => request<{ board: ApiBoard }>('/config/views', {
-    method: 'PUT',
-    body: JSON.stringify(views),
-  }).then((b) => b.board),
+  setModules: (modules: unknown) =>
+    request<{ board: ApiBoard }>('/config/modules', {
+      method: 'PUT',
+      body: JSON.stringify(modules),
+    }).then((b) => b.board),
+
+  /**
+   * Replace the configured calendar list (board.calendars) server-side.
+   * An empty list restores "show every calendar visible to the
+   * credentials". The answer carries the saved board (adopt it).
+   */
+  setCalendars: (calendars: { id: string; label: string }[]) =>
+    request<{ board: ApiBoard }>('/config/calendars', {
+      method: 'PUT',
+      body: JSON.stringify({ calendars }),
+    }).then((b) => b.board),
+
+  /**
+   * Persist the full-dashboard embed settings (board.ha_embed)
+   * server-side: which HA dashboard the Home Assistant module embeds
+   * (url_path, null = the default dashboard) and whether the token rides
+   * in the embed URL (assembled server-side, so it never lands in the
+   * board file). The answer carries the saved board (adopt it).
+   */
+  setHAAEmbed: (embed: { url_path: string | null; token_url: boolean }) =>
+    request<{ board: ApiBoard }>('/config/ha-embed', {
+      method: 'PUT',
+      body: JSON.stringify(embed),
+    }).then((b) => b.board),
 
   getCalendars: () =>
     request<{ calendars: CalendarInfo[] }>('/calendars').then((b) => b.calendars),
@@ -160,7 +184,7 @@ export const api = {
     ).then((b) => b.events),
 
   /**
-   * Fully-formed iframe URL for the Home card's dashboard embed, assembled
+   * Fully-formed iframe URL for the HA dashboard embed, assembled
    * server-side (token only when token_url is enabled, so the token never
    * lands in the board file or browser storage).
    */
@@ -172,24 +196,15 @@ export const api = {
       body: JSON.stringify({ message, conversation }),
     }).then((b) => b.reply),
 
-  getLatestPush: () =>
-    request<{ push: Push }>('/hermes/pushes/latest').then((b) => b.push),
-
-  getPushes: (limit = 50) =>
-    request<{ pushes: Push[] }>(`/hermes/pushes?limit=${limit}`).then((b) => b.pushes),
-
-  getPush: (id: string) =>
-    request<{ push: Push }>(`/hermes/pushes/${encodeURIComponent(id)}`).then((b) => b.push),
-
   /** Home Assistant entities (for the settings picker and board tiles).
    *  503 = not configured, 502 = HA unreachable. */
   getHAEntities: () => request<HAEntitiesResponse>('/ha/entities'),
 
   /**
-   * Fire an allowlisted service action on one entity (the board's button
-   * tiles). The backend accepts only the fixed toggle/turn_on/turn_off
-   * actions — never a free-form service or data payload — and no secret
-   * crosses the boundary. 400 = bad action, 404 = unknown entity,
+   * Fire an allowlisted service action on one entity (the button tiles).
+   * The backend accepts only the fixed toggle/turn_on/turn_off actions —
+   * never a free-form service or data payload — and no secret crosses
+   * the boundary. 400 = bad action, 404 = unknown entity,
    * 502/503 = HA unavailable.
    */
   callHAService: (entityId: string, action: HAServiceAction) =>
@@ -197,4 +212,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ entity_id: entityId, action }),
     }),
+
+  /** The HA instance's dashboards (metadata only, read-only proxy). */
+  getHADashboards: () =>
+    request<{ dashboards: HADashboard[] }>('/ha/dashboards').then((b) => b.dashboards),
 }

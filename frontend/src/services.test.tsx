@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { normalizeModulesState } from './modules'
 import type { ApiBoard, ApiConfig, ServiceSettings, ServiceSettingsUpdate } from './types'
-import { normalizeGrid, normalizeViews } from './utils'
 import type { Theme } from './theme'
 import SettingsPanel from './components/SettingsPanel'
 
@@ -111,8 +111,7 @@ function renderServices(onIntegrations?: (i: ApiConfig['integrations']) => void,
       cfg={fixtureConfig}
       theme={'dark' as Theme}
       onThemeChange={onThemeChange}
-      views={normalizeViews(null)}
-      grid={normalizeGrid(fixtureConfig.board.grid)}
+      modules={normalizeModulesState(fixtureConfig.board.modules, fixtureConfig.board.views ?? null)}
       onBoard={onBoard}
       onIntegrations={onIntegrations}
       onClose={onClose}
