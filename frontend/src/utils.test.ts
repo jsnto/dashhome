@@ -4,47 +4,13 @@ import {
   fmtWhen,
   haTileLabel,
   haTileState,
-  isHATileId,
   nextHATileId,
-  normalizeHATiles,
   tileName,
   upcomingEvents,
 } from './utils'
 import type { ApiEvent } from './types'
 
-describe('normalizeHATiles', () => {
-  it('keeps valid tiles and drops malformed ones (id, entity, kind)', () => {
-    const out = normalizeHATiles([
-      { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
-      { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
-      { id: 'nope', entity: 'light.x', kind: 'button' }, // bad id shape
-      { id: 'ha-a', entity: '', kind: 'button' }, // empty entity
-      { id: 'ha-b', entity: 'light.x', kind: 'explode' }, // bad kind
-      { id: 'ha-c', entity: 'light.x' }, // missing kind
-      'garbage',
-      { id: 'ha-livingroom', entity: 'light.other', kind: 'visual' }, // duplicate id
-    ])
-    expect(out).toEqual([
-      { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
-      { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
-    ])
-  })
-
-  it('is a no-op on non-list input', () => {
-    expect(normalizeHATiles(undefined)).toEqual([])
-    expect(normalizeHATiles({})).toEqual([])
-  })
-})
-
-describe('isHATileId / haTileLabel / haTileState / tileName / nextHATileId', () => {
-  it('recognizes the ha- id shape', () => {
-    expect(isHATileId('ha-livingroom')).toBe(true)
-    expect(isHATileId('ha-1a')).toBe(true)
-    expect(isHATileId('calendar')).toBe(false)
-    expect(isHATileId('HA-x')).toBe(false)
-    expect(isHATileId('ha-' + 'a'.repeat(17))).toBe(false)
-  })
-
+describe('haTileLabel / haTileState / tileName / nextHATileId', () => {
   it('labels a tile from the tile label, else the entity label, else the entity id', () => {
     expect(haTileLabel({ id: 'ha-a', entity: 'light.x', kind: 'button' }, null)).toBe('light.x')
     expect(

@@ -8,8 +8,7 @@ The board-layout domain is implemented twice — the Go server
 (`backend/config/config.go`, the source of truth for the board-file
 rules) and the Android client
 (`android/.../ui/state/BoardLayout.kt`, the port of the web's former
-`tileGrid.ts`) — plus a JSON data model (the web keeps the HA tile-ID
-rules in `frontend/src/utils.ts`). These fixture files are the shared
+`tileGrid.ts`). These fixture files are the shared
 golden vectors: the **same input/expected-output pairs, asserted by the
 Go and Android suites**, so a rule change that lands in one language
 without the others fails the shared vectors.

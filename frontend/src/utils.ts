@@ -1,47 +1,5 @@
 import type { ApiEvent, HABoardTile, LegacyViews } from './types'
 
-/**
- * The Home Assistant tile rules (the web's copy of the server's rules —
- * backend/config is the source of truth). The shared board-layout vectors
- * in frontend/test-fixtures/board-layout/ pin the HA tile-ID rules
- * (ha-tiles.json); the Go and Android suites assert them.
- */
-
-/** A valid Home Assistant tile id: "ha-" + 1–16 lowercase alphanumerics. */
-const HA_TILE_ID = /^ha-[a-z0-9]{1,16}$/
-
-function isHABoardTile(t: unknown): t is HABoardTile {
-  if (typeof t !== 'object' || t === null) return false
-  const o = t as Record<string, unknown>
-  if (typeof o.id !== 'string' || !HA_TILE_ID.test(o.id)) return false
-  if (typeof o.entity !== 'string' || o.entity.trim() === '') return false
-  if (o.kind !== 'button' && o.kind !== 'visual') return false
-  if (o.label !== undefined && typeof o.label !== 'string') return false
-  return true
-}
-
-/** Repair a raw ha_tiles list: valid entries only, duplicate ids deduped (first wins). */
-export function normalizeHATiles(raw: unknown): HABoardTile[] {
-  if (!Array.isArray(raw)) return []
-  const seen = new Set<string>()
-  const out: HABoardTile[] = []
-  for (const t of raw) {
-    if (!isHABoardTile(t) || seen.has(t.id)) continue
-    seen.add(t.id)
-    out.push({
-      id: t.id,
-      entity: t.entity,
-      ...(typeof t.label === 'string' && t.label !== '' ? { label: t.label } : {}),
-      kind: t.kind,
-    })
-  }
-  return out
-}
-
-export function isHATileId(id: string): boolean {
-  return HA_TILE_ID.test(id)
-}
-
 /** The display label for an HA tile: the tile's label (non-blank), else
  *  the entity's own label, else the entity id. */
 export function haTileLabel(tile: HABoardTile, entity: { label?: string } | null): string {
