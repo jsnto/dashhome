@@ -19,7 +19,7 @@ describe('HAFullPanel', () => {
     expect(iframe.classList.contains('ha-iframe')).toBeTruthy()
 
     // The static embed bar (note + buttons) is gone: the panel is just the
-    // frame that fills the card body; the buttons live in HAPanel's title
+    // frame that fills the card body; the buttons live in HAPage's title
     // row. No embed-URL fetch of its own either.
     expect(screen.queryByText(/Loads Home Assistant directly in this frame/i)).toBeNull()
     expect(document.querySelector('.ha-full-bar')).toBeNull()

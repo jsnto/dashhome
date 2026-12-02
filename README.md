@@ -55,14 +55,15 @@ the backend stores verbatim); a Services section (the integrations in use
 and their status — including the full-dashboard embed settings — and each
 integration's service settings, editable and persisted to `dashhome.json`
 as `board.services`; see Configuration below); and an Updates section (the
-live-update interval — how often the dashboard's quick views re-fetch from
-the backend, persisted to `dashhome.json`). The menu bar's *Settings*
+live-update interval — how often the calendar widget re-fetches from the
+backend, persisted to `dashhome.json`). The menu bar's *Settings*
 button opens the page; Escape or a click on the backdrop closes it.
 
-Live updates: the dashboard's quick views (the calendar widget, the Home
-Assistant tiles) poll the backend on the configured interval; the backend
-fetches fresh data from each configured service on every request — except
-the read-only HA dashboard-config proxy, which caches with a short TTL.
+Live updates: the calendar widget polls the backend on the configured
+interval; the Home Assistant module polls entity states on its own fixed
+cadence; the backend fetches fresh data from each configured service on
+every request — except the read-only HA dashboard-config proxy, which
+caches with a short TTL.
 
 The React frontend talks only to the backend API; all integrations live in
 the backend.

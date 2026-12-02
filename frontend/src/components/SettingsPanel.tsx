@@ -94,8 +94,8 @@ export default function SettingsPanel({
       const applied = board.refresh_seconds || n
       setSeconds(String(applied))
       seededRef.current = String(applied)
-      setSavedMsg(`Saved — the dashboard widgets now poll every ${applied} seconds.`)
-      // Let the polling widgets re-arm their timers without a reload.
+      setSavedMsg(`Saved — the calendar widget now refreshes every ${applied} seconds.`)
+      // Let the calendar widget re-arm its timer without a reload.
       emitRefreshSeconds(applied)
     } catch (err) {
       setSaveErr(
