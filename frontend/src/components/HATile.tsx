@@ -14,10 +14,9 @@ interface Props {
 }
 
 /**
- * A Home Assistant board tile: first-class like the view tiles (geometry,
- * order, hide all apply) but bound to one HA entity. `button` tiles fire
- * the board's allowlisted action (toggle) through POST /api/ha/service;
- * `visual` tiles show the entity's state.
+ * A Home Assistant board tile (views.ha_tiles), bound to one HA entity.
+ * `button` tiles fire the board's allowlisted action (toggle) through
+ * POST /api/ha/service; `visual` tiles show the entity's state.
  */
 export default function HATile({ tile, entity, haOff, onService }: Props) {
   const [busy, setBusy] = useState(false)

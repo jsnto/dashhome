@@ -108,9 +108,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 function legacyWidgetOn(legacy: LegacyViews | null): Record<ModuleId, boolean> {
   const lv = legacy ?? {}
   const hidden = Array.isArray(lv.hidden) ? lv.hidden : []
-  const tiles: HABoardTile[] = Array.isArray(lv.ha_tiles)
-    ? lv.ha_tiles
-    : []
+  const tiles: HABoardTile[] = Array.isArray(lv.ha_tiles) ? lv.ha_tiles : []
   return {
     calendar: !hidden.includes('calendar'),
     home_assistant: tiles.some(

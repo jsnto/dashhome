@@ -5,25 +5,25 @@ web dashboard shows, usable from a phone or a tablet.
 
 The layout adapts to the display: phones use a bottom navigation bar and
 stacked panes; wide displays (screen width ≥ 600 dp, e.g. tablets) get
-the web dashboard's one-page tile board: the four dashboard views (and
-any Home Assistant tiles) are tiles on a cols × rows unit grid
-(12 × 12 by default), laid out from the board file — `board.grid` and
-`board.views` from `GET /api/config` — each tile either at its stored
-placement or auto-flowed (the pure math in `ui/state/BoardLayout`, the
-port of the web's tileGrid.ts). The board's Edit tiles mode, the
-per-tile settings modal, and the Home Assistant tiles work the same as
-on the web (drag/resize with grid snapping and a refusal snap-back, the
-tile's size step / Calendar view mode / HA entity·kind·label, the remove
-control, and the editable grid dimensions in Settings) — see the board
-description in the [main README](../README.md). Every tile shows its
+the one-page tile board (the legacy board layout stored in the board
+file, which the web's module dashboard no longer renders): the four
+dashboard views (and any Home Assistant tiles) are tiles on a cols ×
+rows unit grid (12 × 12 by default), laid out from the board file —
+`board.grid` and `board.views` from `GET /api/config` — each tile either
+at its stored placement or auto-flowed (the pure math in
+`ui/state/BoardLayout`, the port of the web's former tileGrid.ts). The
+board's Edit tiles mode, the per-tile settings modal, and the Home
+Assistant tiles (drag/resize with grid snapping and a refusal snap-back,
+the tile's size step / Calendar view mode / HA entity·kind·label, the
+remove control, and the editable grid dimensions in Settings) — see the
+board description in the [main README](../README.md). Every tile shows its
 real section content inline and carries a title bar; a built-in view's
 title opens that section's existing full-screen view (drill down, back
 returns to the board) — inside those views the Calendar's month grid and
 selected day sit side by side, and the Hermes chat and push feed sit
 side by side — while a Home Assistant tile's title fills the board with
 that tile. Long content scrolls inside its own tile; the board itself
-fits the display. Settings is reachable from the board's top bar, like
-the web header's Settings button.
+fits the display. Settings is reachable from the board's top bar.
 
 - **Calendar** — the same tabs/summary as the web: a Summary tab combining
   the calendars plus one tab per calendar, over the render the board's
@@ -31,7 +31,7 @@ the web header's Settings button.
   default) or the schedule summary of upcoming events ("schedule")
   (`GET /api/calendars`, `GET /api/events`).
 - **Home** — the real Home Assistant dashboard, same embed as the web's
-  Home card. The URL comes from `GET /api/ha/embed-url` (assembled
+  Home Assistant page. The URL comes from `GET /api/ha/embed-url` (assembled
   server-side; the token only appears when `ha_embed.token_url` is set)
   and is shown in a WebView. A WebView is a top-level page, so HA's
   `X-Frame-Options: SAMEORIGIN` header does not block it the way it can
@@ -47,8 +47,8 @@ the web header's Settings button.
   unavailable — and the markdown push feed: the latest push plus date
   tabs for previous pushes, polled on the board's `refresh_seconds`
   interval (`GET /api/hermes/pushes[/:id]`). Markdown is rendered
-  without raw-HTML support, matching the web.
-- **Settings** — the web's settings panel sections: Appearance (the
+  without raw-HTML support.
+- **Settings** — the app's settings sections: Appearance (the
   light/dark theme pick, persisted client-side; the OS preference
   applies and is followed live until the user picks one), Tiles (the
   board's tile set and order, size steps, the Calendar tile's view mode,

@@ -91,8 +91,9 @@ export default function ChatOverlay({
   }
 
   const voice = useVoice(
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     useCallback((text: string) => sendText(text, true), [msgs]),
-  ) // eslint-disable-line react-hooks/exhaustive-deps
+  )
   stopVoiceRef.current = voice.stop
 
   // Siri-style: activating the overlay starts listening (when the

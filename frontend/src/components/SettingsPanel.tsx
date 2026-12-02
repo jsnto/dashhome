@@ -77,6 +77,7 @@ export default function SettingsPanel({
     // `seconds` is deliberately not a dependency: the field is adopted
     // only on config changes, and re-running on every keystroke would
     // re-seed an untouched field mid-typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg])
 
   const save = async (e: FormEvent) => {
