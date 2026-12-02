@@ -12,6 +12,8 @@ const MESSAGES: Record<string, string> = {
     'Hermes is not configured. Set the Hermes chat settings in Settings → Services.',
   push_not_configured:
     'Hermes pushes are not configured. Set the Hermes push token in Settings → Services.',
+  immich_not_configured:
+    'Immich is not configured. Set the Immich server address in Settings → Modules → Immich.',
 }
 
 export function loginHref(err: ApiError): string | null {

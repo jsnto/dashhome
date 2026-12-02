@@ -6,7 +6,7 @@ import type { Theme } from './theme'
 import SettingsPanel from './components/SettingsPanel'
 
 /** Fixture: HA + push configured, Google configured but awaiting sign-in,
- *  chat off (the same integrations the settings tests use). */
+ *  chat and Immich off (the same integrations the settings tests use). */
 const integrations = {
   homeassistant: true,
   google: {
@@ -17,6 +17,7 @@ const integrations = {
   },
   hermes_chat: false,
   hermes_push: true,
+  immich: false,
 }
 
 const board: ApiBoard = { ha_entities: [], ha_labels: {}, calendars: [], refresh_seconds: 30 }

@@ -136,13 +136,13 @@ func (f *fakeHermes) Chat(ctx context.Context, req hermes.ChatRequest) (string, 
 
 // --- helpers ---------------------------------------------------------------
 
-func newServer(t *testing.T, cfg *config.Config, google GoogleAPI, haC ha.StatesClient, haSvc ha.ServiceCaller, herm hermes.Chatter, haDash ha.DashboardsClient) *gin.Engine {
+func newServer(t *testing.T, cfg *config.Config, google GoogleAPI, haC ha.StatesClient, haSvc ha.ServiceCaller, herm hermes.Chatter, haDash ha.DashboardsClient, imm ImmichClient) *gin.Engine {
 	t.Helper()
 	pushes, err := store.NewFileStore(filepath.Join(t.TempDir(), "pushes"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewServer(cfg, google, haC, haSvc, haDash, herm, pushes).Engine()
+	return NewServer(cfg, google, haC, haSvc, haDash, herm, pushes, imm).Engine()
 }
 
 func do(r *gin.Engine, method, path string, body any, hdr map[string]string) *httptest.ResponseRecorder {
@@ -197,7 +197,7 @@ func testTime(s string) time.Time {
 // --- config / health ---------------------------------------------------------
 
 func TestHealthz(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/healthz", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d", w.Code)
@@ -209,7 +209,7 @@ func TestGetConfig(t *testing.T) {
 	cfg.HAURL, cfg.HAToken = "https://ha.local", "tok"
 	cfg.HermesBaseURL = "https://hermes.local"
 	g := &fakeGoogle{hasToken: true, cals: []calendar.Calendar{{ID: "personal@example.com", Summary: "Personal"}}}
-	r := newServer(t, cfg, g, &fakeHA{}, &fakeHA{}, &fakeHermes{}, nil)
+	r := newServer(t, cfg, g, &fakeHA{}, &fakeHA{}, &fakeHermes{}, nil, nil)
 	w := do(r, "GET", "/api/config", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -241,7 +241,7 @@ func TestGetConfig(t *testing.T) {
 }
 
 func TestGetConfigUnconfiguredGoogle(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/config", nil, nil)
 	var resp struct {
 		Integrations struct {
@@ -269,7 +269,7 @@ func TestGetConfigSecretFree(t *testing.T) {
 	cfg.Google.ClientSecret = "super-secret-google-client"
 	cfg.Google.AccessToken = "ya29.super-secret-google-access"
 	g := &fakeGoogle{hasToken: true, cals: []calendar.Calendar{{ID: "personal@example.com", Summary: "Personal"}}}
-	r := newServer(t, cfg, g, &fakeHA{}, &fakeHA{}, &fakeHermes{}, nil)
+	r := newServer(t, cfg, g, &fakeHA{}, &fakeHA{}, &fakeHermes{}, nil, nil)
 	w := do(r, "GET", "/api/config", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -296,7 +296,7 @@ func TestPutConfigRefresh(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	// Valid update: accepted, in-memory and on-disk, and visible via GET.
 	w := do(r, "PUT", "/api/config/refresh", map[string]any{"refresh_seconds": 45}, nil)
@@ -342,7 +342,7 @@ func TestPutConfigRefreshInvalid(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	cases := []struct {
 		name string
@@ -374,7 +374,7 @@ func TestPutConfigRefreshInvalid(t *testing.T) {
 func TestPutConfigRefreshNoBoardFile(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = ""
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "PUT", "/api/config/refresh", map[string]any{"refresh_seconds": 45}, nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("code = %d, want 503: %s", w.Code, w.Body.String())
@@ -395,7 +395,7 @@ func TestPutConfigRefreshBoardFileNotWritable(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 15
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/refresh", map[string]any{"refresh_seconds": 45}, nil)
 	if w.Code != http.StatusServiceUnavailable {
@@ -427,7 +427,7 @@ func TestGetConfigViewsDefault(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "GET", "/api/config", nil, nil)
 	if w.Code != 200 {
@@ -472,7 +472,7 @@ func TestPutConfigViews(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 45
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	// Full update: order, hidden, calendar mode, and per-tile sizes in one
 	// request.
@@ -594,7 +594,7 @@ func TestPutConfigViewsInvalid(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	cases := []struct {
 		name string
@@ -643,7 +643,7 @@ func TestPutConfigViewsInvalid(t *testing.T) {
 func TestPutConfigViewsNoBoardFile(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = ""
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "PUT", "/api/config/views", map[string]any{"hidden": []string{"push"}}, nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("code = %d, want 503: %s", w.Code, w.Body.String())
@@ -666,7 +666,7 @@ func TestPutConfigViewsBoardFileNotWritable(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 15
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/views", map[string]any{"hidden": []string{"push"}}, nil)
 	if w.Code != http.StatusServiceUnavailable {
@@ -698,7 +698,7 @@ func TestPutConfigGrid(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 45
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	// Persist the grid dimensions; the board file's other fields are kept.
 	w := do(r, "PUT", "/api/config/grid", map[string]any{"cols": 8, "rows": 10}, nil)
@@ -752,7 +752,7 @@ func TestPutConfigGridInvalid(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	cases := []struct {
 		name string
@@ -802,7 +802,7 @@ func TestPutConfigGridRepairsViews(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/grid", map[string]any{"cols": 6, "rows": 6}, nil)
 	if w.Code != 200 {
@@ -830,7 +830,7 @@ func TestPutConfigViewsGeometryAndHATiles(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 45
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	type viewsJSON struct {
 		Order        []string                  `json:"order"`
@@ -941,7 +941,7 @@ func TestPutConfigViewsGeometryHATilesInvalid(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	cases := []struct {
 		name string
@@ -992,7 +992,7 @@ func TestPutConfigViewsGeometryHATilesInvalid(t *testing.T) {
 
 func TestHAServiceCall(t *testing.T) {
 	f := &fakeHA{states: []ha.EntityState{{EntityID: "light.kitchen", State: "on"}}}
-	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil)
+	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil, nil)
 
 	for _, tc := range []struct {
 		action string
@@ -1024,7 +1024,7 @@ func TestHAServiceCall(t *testing.T) {
 
 func TestHAServiceCallInvalidAction(t *testing.T) {
 	f := &fakeHA{}
-	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil)
+	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil, nil)
 
 	// A free-form service or data payload is refused: only the fixed
 	// allowlist of standard actions is offered.
@@ -1045,7 +1045,7 @@ func TestHAServiceCallInvalidAction(t *testing.T) {
 }
 
 func TestHAServiceCallNotConfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/ha/service", map[string]any{"entity_id": "light.kitchen", "action": "toggle"}, nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("code = %d, want 503: %s", w.Code, w.Body.String())
@@ -1059,7 +1059,7 @@ func TestHAServiceCallNotConfigured(t *testing.T) {
 
 func TestHAServiceCallUnknownEntity(t *testing.T) {
 	f := &fakeHA{svcErr: fmt.Errorf("%w: no such entity", ha.ErrEntityNotFound)}
-	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil)
+	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil, nil)
 
 	w := do(r, "POST", "/api/ha/service", map[string]any{"entity_id": "light.nope", "action": "toggle"}, nil)
 	if w.Code != http.StatusNotFound {
@@ -1080,7 +1080,7 @@ func TestHAServiceCallUnknownEntity(t *testing.T) {
 
 func TestHAServiceCallUpstreamError(t *testing.T) {
 	f := &fakeHA{svcErr: errors.New("home assistant returned status 500: boom")}
-	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil)
+	r := newServer(t, haCfgFor(t), nil, f, f, nil, nil, nil)
 
 	w := do(r, "POST", "/api/ha/service", map[string]any{"entity_id": "light.kitchen", "action": "toggle"}, nil)
 	if w.Code != http.StatusBadGateway {
@@ -1110,7 +1110,7 @@ func eventCal(id, calID, summary string, start, end string, allDay bool) calenda
 }
 
 func TestListCalendarsNotConfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 503 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1124,7 +1124,7 @@ func TestListCalendarsNotConfigured(t *testing.T) {
 
 func TestListCalendarsLoginRequired(t *testing.T) {
 	g := &fakeGoogle{hasToken: false, loginURL: "https://accounts.google.example/login"}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 503 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1144,7 +1144,7 @@ func TestListCalendarsFilterAndLabels(t *testing.T) {
 		},
 	}
 	cfg := cfgFor(t)
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1182,7 +1182,7 @@ func TestListCalendarsConfiguredIDsNotInGoogleList(t *testing.T) {
 	cfg := cfgFor(t) // filter: personal@example.com (label "Personal")
 	cfg.Board.Calendars = append(cfg.Board.Calendars,
 		config.CalendarRef{ID: "captain@example.com", Label: "Captain's"})
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1226,7 +1226,7 @@ func TestListCalendarsConfiguredMergeWithGoogleList(t *testing.T) {
 		{ID: "personal@example.com", Label: "Personal"},
 		{ID: "ghost@example.com"}, // no label, not in the list either
 	}
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1266,7 +1266,7 @@ func TestListCalendarsNoConfiguredArrayShowsAllVisible(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.Board.Calendars = nil // no filter
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1313,7 +1313,7 @@ func TestDuplicateConfiguredCalendarIDDeduped(t *testing.T) {
 		{ID: "a@example.com"},
 		{ID: "dup@example.com"},
 	}
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
@@ -1369,7 +1369,7 @@ func TestListEventsSummaryCombined(t *testing.T) {
 	}
 	cfg := cfgFor(t)
 	cfg.Board.Calendars = []config.CalendarRef{} // no filter: all calendars
-	r := newServer(t, cfg, g, nil, nil, nil, nil)
+	r := newServer(t, cfg, g, nil, nil, nil, nil, nil)
 
 	w := do(r, "GET", "/api/events?start=2026-03-01T00:00:00Z&end=2026-03-31T23:59:59Z", nil, nil)
 	if w.Code != 200 {
@@ -1399,7 +1399,7 @@ func TestListEventsSummaryCombined(t *testing.T) {
 	}
 	// Date-only inputs must be accepted and mapped onto a sane range.
 	g2 := &fakeGoogle{hasToken: true, cals: g.cals, events: g.events}
-	r2 := newServer(t, cfg, g2, nil, nil, nil, nil)
+	r2 := newServer(t, cfg, g2, nil, nil, nil, nil, nil)
 	w2 := do(r2, "GET", "/api/events?start=2026-03-01&end=2026-03-31", nil, nil)
 	if w2.Code != 200 {
 		t.Fatalf("date-only range: code = %d: %s", w2.Code, w2.Body.String())
@@ -1421,7 +1421,7 @@ func TestListEventsSingleCalendar(t *testing.T) {
 			},
 		},
 	}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/events?calendar=work%40example.com&start=2026-03-01T00:00:00Z&end=2026-03-31T23:59:59Z", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1439,7 +1439,7 @@ func TestListEventsSingleCalendar(t *testing.T) {
 }
 
 func TestListEventsNotConfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/events", nil, nil)
 	if w.Code != 503 {
 		t.Fatalf("code = %d", w.Code)
@@ -1448,7 +1448,7 @@ func TestListEventsNotConfigured(t *testing.T) {
 
 func TestListEventsBadRange(t *testing.T) {
 	g := &fakeGoogle{hasToken: true}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/events?start=garbage", nil, nil)
 	if w.Code != 400 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1457,7 +1457,7 @@ func TestListEventsBadRange(t *testing.T) {
 
 func TestListEventsAllFail(t *testing.T) {
 	g := &fakeGoogle{hasToken: true, err: context.DeadlineExceeded}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/events", nil, nil)
 	if w.Code != 502 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1474,7 +1474,7 @@ func TestHAEntitiesAll(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.HAURL, cfg.HAToken = "https://ha.local", "tok"
 	cfg.Board.HAEntityIDs = nil // no filter
-	r := newServer(t, cfg, nil, &fakeHA{states: states}, nil, nil, nil)
+	r := newServer(t, cfg, nil, &fakeHA{states: states}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/entities", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1515,7 +1515,7 @@ func TestHAEntitiesFiltered(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.HAURL, cfg.HAToken = "https://ha.local", "tok"
 	cfg.Board.HAEntityIDs = []string{"binary_sensor.door", "climate.thermo", "sensor.missing"}
-	r := newServer(t, cfg, nil, &fakeHA{states: states}, nil, nil, nil)
+	r := newServer(t, cfg, nil, &fakeHA{states: states}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/entities", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1539,7 +1539,7 @@ func TestHAEntitiesFiltered(t *testing.T) {
 }
 
 func TestHANotConfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/entities", nil, nil)
 	if w.Code != 503 {
 		t.Fatalf("code = %d", w.Code)
@@ -1571,7 +1571,7 @@ func haCfg(t *testing.T) *config.Config {
 }
 
 func TestHAEmbedURLDefault(t *testing.T) {
-	r := newServer(t, haCfg(t), nil, &fakeHA{}, nil, nil, nil)
+	r := newServer(t, haCfg(t), nil, &fakeHA{}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/embed-url", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1588,7 +1588,7 @@ func TestHAEmbedURLDefault(t *testing.T) {
 func TestHAEmbedURLPathAndToken(t *testing.T) {
 	cfg := haCfg(t)
 	cfg.Board.HAEmbed = &config.HAEmbed{URLPath: spStr("/energy/"), TokenURL: true}
-	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil)
+	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/embed-url", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1605,7 +1605,7 @@ func TestHAEmbedURLPathAndToken(t *testing.T) {
 func TestHAEmbedURLNoTokenByDefault(t *testing.T) {
 	cfg := haCfg(t)
 	cfg.Board.HAEmbed = &config.HAEmbed{URLPath: spStr("energy")} // token_url unset = false
-	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil)
+	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/embed-url", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1622,7 +1622,7 @@ func TestHAEmbedURLNoTokenByDefault(t *testing.T) {
 func TestHAEmbedURLNullPath(t *testing.T) {
 	cfg := haCfg(t)
 	cfg.Board.HAEmbed = &config.HAEmbed{URLPath: nil, TokenURL: true} // explicit null = default dashboard
-	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil)
+	r := newServer(t, cfg, nil, &fakeHA{}, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/ha/embed-url", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1643,7 +1643,7 @@ func TestHADashboards(t *testing.T) {
 		{ID: "default", Title: "My Home", Mode: "storage"},
 		{ID: "energy", URLPath: spStr("energy"), Title: "Energy", RequireAdmin: true, Mode: "yaml"},
 	}}
-	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d)
+	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d, nil)
 	w := do(r, "GET", "/api/ha/dashboards", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1671,7 +1671,7 @@ func TestHADashboards(t *testing.T) {
 
 func TestHADashboardsUpstreamError(t *testing.T) {
 	d := &fakeDash{listErr: context.DeadlineExceeded}
-	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d)
+	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d, nil)
 	w := do(r, "GET", "/api/ha/dashboards", nil, nil)
 	if w.Code != 502 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1686,7 +1686,7 @@ func TestHADashboardsUpstreamError(t *testing.T) {
 func TestHADashboardConfigPassthrough(t *testing.T) {
 	raw := json.RawMessage(`{"views":[{"title":"Overview","cards":[{"type":"entities"}]}]}`)
 	d := &fakeDash{configRaw: raw}
-	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d)
+	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d, nil)
 
 	w := do(r, "GET", "/api/ha/dashboard/energy", nil, nil)
 	if w.Code != 200 {
@@ -1738,7 +1738,7 @@ func TestHADashboardConfigPassthrough(t *testing.T) {
 
 func TestHADashboardConfigUpstreamError(t *testing.T) {
 	d := &fakeDash{configErr: errors.New("home assistant lovelace/config failed: No dashboard found")}
-	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d)
+	r := newServer(t, haCfg(t), nil, &fakeHA{}, &fakeHA{}, nil, d, nil)
 	w := do(r, "GET", "/api/ha/dashboard/nope", nil, nil)
 	if w.Code != 502 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1756,7 +1756,7 @@ func TestHermesChat(t *testing.T) {
 	h := &fakeHermes{reply: "hi from hermes"}
 	cfg := cfgFor(t)
 	cfg.HermesBaseURL = "https://hermes.local"
-	r := newServer(t, cfg, nil, nil, nil, h, nil)
+	r := newServer(t, cfg, nil, nil, nil, h, nil, nil)
 	w := do(r, "POST", "/api/hermes/chat", map[string]any{
 		"message":      "hello",
 		"conversation": []map[string]string{{"role": "user", "content": "earlier"}},
@@ -1777,7 +1777,7 @@ func TestHermesChat(t *testing.T) {
 }
 
 func TestHermesChatNotConfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/hermes/chat", map[string]string{"message": "hi"}, nil)
 	if w.Code != 503 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1788,7 +1788,7 @@ func TestHermesChatEmptyMessage(t *testing.T) {
 	h := &fakeHermes{reply: "x"}
 	cfg := cfgFor(t)
 	cfg.HermesBaseURL = "https://hermes.local"
-	r := newServer(t, cfg, nil, nil, nil, h, nil)
+	r := newServer(t, cfg, nil, nil, nil, h, nil, nil)
 	w := do(r, "POST", "/api/hermes/chat", map[string]string{"message": "  "}, nil)
 	if w.Code != 400 {
 		t.Fatalf("code = %d", w.Code)
@@ -1799,7 +1799,7 @@ func TestHermesChatUpstreamError(t *testing.T) {
 	h := &fakeHermes{err: context.DeadlineExceeded}
 	cfg := cfgFor(t)
 	cfg.HermesBaseURL = "https://hermes.local"
-	r := newServer(t, cfg, nil, nil, nil, h, nil)
+	r := newServer(t, cfg, nil, nil, nil, h, nil, nil)
 	w := do(r, "POST", "/api/hermes/chat", map[string]string{"message": "hi"}, nil)
 	if w.Code != 502 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1819,7 +1819,7 @@ func pushJSON(markdown, source string) map[string]string {
 func TestPushNotConfigured(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.PushToken = ""
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/hermes/push", pushJSON("# hi", ""), map[string]string{"Authorization": "Bearer whatever"})
 	if w.Code != 503 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1827,7 +1827,7 @@ func TestPushNotConfigured(t *testing.T) {
 }
 
 func TestPushUnauthorized(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/hermes/push", pushJSON("# hi", ""), map[string]string{"Authorization": "Bearer wrong"})
 	if w.Code != 401 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1841,7 +1841,7 @@ func TestPushAuthStyles(t *testing.T) {
 		{"X-Token-Query": ""}, // use ?token=
 	}
 	for i, hdr := range modes {
-		r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+		r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 		var w *httptest.ResponseRecorder
 		if i == 2 {
 			w = do(r, "POST", "/api/hermes/push?token=push-tok", pushJSON("# via query", ""), map[string]string{"Content-Type": "application/json"})
@@ -1855,7 +1855,7 @@ func TestPushAuthStyles(t *testing.T) {
 }
 
 func TestPushEmptyMarkdown(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/hermes/push", pushJSON("", ""), map[string]string{"Authorization": "Bearer push-tok"})
 	if w.Code != 400 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1863,7 +1863,7 @@ func TestPushEmptyMarkdown(t *testing.T) {
 }
 
 func TestPushLifecycle(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	hdr := map[string]string{"Authorization": "Bearer push-tok"}
 
 	w1 := do(r, "POST", "/api/hermes/push", pushJSON("# one", "hermes"), hdr)
@@ -1948,7 +1948,7 @@ func TestPushLifecycle(t *testing.T) {
 }
 
 func TestPushLatestEmpty(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/hermes/pushes/latest", nil, nil)
 	if w.Code != 404 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -1956,7 +1956,7 @@ func TestPushLatestEmpty(t *testing.T) {
 }
 
 func TestPushListEmpty(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/hermes/pushes", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d", w.Code)
@@ -1991,7 +1991,7 @@ func TestGoogleCallbackFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newTestGoogleOAuth: %v", err)
 	}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 
 	// Missing code.
 	w := do(r, "GET", "/api/auth/google/callback", nil, nil)
@@ -2013,7 +2013,7 @@ func TestGoogleCallbackFlow(t *testing.T) {
 }
 
 func TestGoogleLoginEndpointUnconfigured(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/auth/google/login", nil, nil)
 	if w.Code != 404 {
 		t.Fatalf("code = %d (route should not exist without google): %s", w.Code, w.Body.String())
@@ -2022,7 +2022,7 @@ func TestGoogleLoginEndpointUnconfigured(t *testing.T) {
 
 func TestGoogleLoginAlreadyAuthorized(t *testing.T) {
 	g := &fakeGoogle{hasToken: true}
-	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), g, nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/auth/google/login", nil, nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "already_authorized") {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -2048,7 +2048,7 @@ func TestStaticServing(t *testing.T) {
 	}
 
 	cfg := cfgFor(t)
-	r := NewServer(cfg, nil, nil, nil, nil, nil, mustStore(t)).Engine()
+	r := NewServer(cfg, nil, nil, nil, nil, nil, mustStore(t), nil).Engine()
 	ServeStatic(r, dist)
 
 	// API still works.
@@ -2084,7 +2084,7 @@ func TestStaticServing(t *testing.T) {
 }
 
 func TestStaticMissing(t *testing.T) {
-	r := NewServer(cfgFor(t), nil, nil, nil, nil, nil, mustStore(t)).Engine()
+	r := NewServer(cfgFor(t), nil, nil, nil, nil, nil, mustStore(t), nil).Engine()
 	ServeStatic(r, filepath.Join(t.TempDir(), "nope"))
 	w := do(r, "GET", "/", nil, nil)
 	if w.Code != 404 {
@@ -2130,7 +2130,7 @@ func TestGetConfigServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "GET", "/api/config/services", nil, nil)
 	if w.Code != 200 {
@@ -2188,7 +2188,7 @@ func TestPutConfigServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	// Set the HA url + token and the push token; everything else is left
 	// untouched.
@@ -2211,8 +2211,8 @@ func TestPutConfigServices(t *testing.T) {
 	if resp.Board == nil || resp.Board.RefreshSeconds != 30 {
 		t.Errorf("board not echoed: %+v", resp.Board)
 	}
-	if len(resp.Integrations) != 4 {
-		t.Errorf("integrations = %v, want 4 rows", resp.Integrations)
+	if len(resp.Integrations) != 5 {
+		t.Errorf("integrations = %v, want 5 rows", resp.Integrations)
 	}
 	if resp.Services.HomeAssistant.URL.Value != "https://ui.local" || resp.Services.HomeAssistant.URL.Fallback != "https://env.local" {
 		t.Errorf("HA url after PUT = %+v", resp.Services.HomeAssistant.URL)
@@ -2271,7 +2271,7 @@ func TestPutConfigServicesClearsToEnvFallback(t *testing.T) {
 		t.Fatalf("setup: effective url = %q, want the UI value", url)
 	}
 
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "PUT", "/api/config/services", map[string]any{
 		"homeassistant": map[string]any{"url": ""},
 	}, nil)
@@ -2293,7 +2293,7 @@ func TestPutConfigServicesClearsToEnvFallback(t *testing.T) {
 }
 
 func TestPutConfigServicesNoBoardFile(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w := do(r, "PUT", "/api/config/services", map[string]any{
 		"hermes_push": map[string]any{"token": "x"},
 	}, nil)
@@ -2308,7 +2308,7 @@ func TestPutConfigServicesNoBoardFile(t *testing.T) {
 }
 
 func TestPutConfigServicesBadBody(t *testing.T) {
-	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil)
+	r := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	// A non-string field value is refused (the board file is strictly
 	// parsed).
 	w := do(r, "PUT", "/api/config/services", map[string]any{
@@ -2336,7 +2336,7 @@ func TestPutConfigServicesIgnoresUnknownGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "PUT", "/api/config/services", map[string]any{
 		"carrier_pigeon": map[string]any{"token": "x"},
 		"hermes_push":    map[string]any{"token": "ui-push"},
@@ -2374,7 +2374,7 @@ func TestPushAuthorizedByUISettingsOnly(t *testing.T) {
 	if cfg.PushToken != "" {
 		t.Fatal("setup: env push token must be empty (the UI value is the only source)")
 	}
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 	w := do(r, "POST", "/api/hermes/push", pushJSON("hello", "watchdog"), map[string]string{"Authorization": "Bearer ui-push"})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -2404,7 +2404,7 @@ func TestHAEntitiesWithUISettingsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &fakeHA{states: []ha.EntityState{{EntityID: "climate.thermo", State: "21"}}}
-	r := newServer(t, cfg, nil, f, f, nil, nil)
+	r := newServer(t, cfg, nil, f, f, nil, nil, nil)
 
 	w := do(r, "GET", "/api/ha/entities", nil, nil)
 	if w.Code != 200 {
@@ -2447,7 +2447,7 @@ func TestHermesChatWithUISettingsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &fakeHermes{reply: "hi"}
-	r := newServer(t, cfg, nil, nil, nil, h, nil)
+	r := newServer(t, cfg, nil, nil, nil, h, nil, nil)
 
 	w := do(r, "POST", "/api/hermes/chat", map[string]string{"message": "hello"}, nil)
 	if w.Code != 200 {
@@ -2484,7 +2484,7 @@ func TestGoogleCalendarViaProviderUISettingsOnly(t *testing.T) {
 
 	// Unconfigured provider: 503 (not 404) and no login URL.
 	empty := &config.Config{}
-	r := newServer(t, empty, calendar.NewProvider(func() config.GoogleConfig { return config.GoogleConfig{} }), nil, nil, nil, nil)
+	r := newServer(t, empty, calendar.NewProvider(func() config.GoogleConfig { return config.GoogleConfig{} }), nil, nil, nil, nil, nil)
 	if w := do(r, "GET", "/api/calendars", nil, nil); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured: code = %d, want 503: %s", w.Code, w.Body.String())
 	}
@@ -2505,7 +2505,7 @@ func TestGoogleCalendarViaProviderUISettingsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r = newServer(t, cfg, calendar.NewProvider(cfg.GoogleSettings), nil, nil, nil, nil)
+	r = newServer(t, cfg, calendar.NewProvider(cfg.GoogleSettings), nil, nil, nil, nil, nil)
 	w := do(r, "GET", "/api/calendars", nil, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())

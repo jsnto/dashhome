@@ -46,6 +46,12 @@ function serviceRows(cfg: ApiConfig): {
       state: cfg.integrations.hermes_push ? 'ok' : 'off',
       stateText: cfg.integrations.hermes_push ? 'Configured' : 'Not configured',
     },
+    {
+      label: 'Immich',
+      desc: 'The slideshow of the Immich module (all of the library’s images, or one album); the address and the slideshow settings live in the module’s configuration.',
+      state: cfg.integrations.immich ? 'ok' : 'off',
+      stateText: cfg.integrations.immich ? 'Configured' : 'Not configured',
+    },
   ]
 }
 

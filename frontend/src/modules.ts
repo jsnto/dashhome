@@ -2,12 +2,14 @@ import type { HABoardTile, LegacyViews } from './types'
 
 /**
  * The dashboard's module architecture: a module is a menu-bar button, a
- * full page, and a dashboard-home widget the user can enable. The three
+ * full page, and a dashboard-home widget the user can enable. The four
  * installed modules subsume the legacy board views: the Calendar module
  * the calendar tile, the Home Assistant module the HA tile views (and the
- * Home tile's dashboard embed), and the Hermes module the chat tile. The
- * legacy "home" and "push" views have no module — their stored data is
- * preserved by the backend but no longer rendered.
+ * Home tile's dashboard embed), the Hermes module the chat tile, and the
+ * Immich module has no legacy view (it is a new integration: the
+ * slideshow of an Immich photo server). The legacy "home" and "push" views
+ * have no module — their stored data is preserved by the backend but no
+ * longer rendered.
  *
  * The state of the installed modules (which are enabled, which widgets
  * are on) persists in the board file's `modules` section — an opaque
@@ -18,7 +20,12 @@ import type { HABoardTile, LegacyViews } from './types'
  * modulesPayload builds the complete section a save persists.
  */
 
-export const MODULE_IDS = ['calendar', 'home_assistant', 'hermes'] as const
+export const MODULE_IDS = [
+  'calendar',
+  'home_assistant',
+  'hermes',
+  'immich',
+] as const
 
 export type ModuleId = (typeof MODULE_IDS)[number]
 
@@ -78,6 +85,18 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
       description: 'The latest Hermes messages, on the dashboard home.',
     },
   },
+  immich: {
+    id: 'immich',
+    label: 'Immich',
+    description:
+      'Your Immich photo library: a slideshow of its images (all of them, or one album), cycled at the configured interval with optional shuffle.',
+    widget: {
+      key: 'slideshow',
+      label: 'Slideshow',
+      description:
+        'The slideshow, cycling your Immich images, on the dashboard home.',
+    },
+  },
 }
 
 /** One installed module's state. */
@@ -103,7 +122,9 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  * Assistant widget on; the chat tile visible ⇒ the Hermes widget on. A
  * fresh board (no legacy views at all) shows the Calendar and Hermes
  * widgets; the Home Assistant widget stays off until tiles are
- * configured (a pure tile display with no tiles has nothing to show).
+ * configured (a pure tile display with no tiles has nothing to show), and
+ * the Immich widget stays off until the module is configured (no server
+ * address, no images to show).
  */
 function legacyWidgetOn(legacy: LegacyViews | null): Record<ModuleId, boolean> {
   const lv = legacy ?? {}
@@ -115,6 +136,8 @@ function legacyWidgetOn(legacy: LegacyViews | null): Record<ModuleId, boolean> {
       (t) => typeof t?.id === 'string' && t.id !== '' && !hidden.includes(t.id),
     ),
     hermes: !hidden.includes('chat'),
+    // Immich has no legacy view: nothing to derive from.
+    immich: false,
   }
 }
 

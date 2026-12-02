@@ -11,6 +11,7 @@ import {
 import CalendarModuleConfig from './modules/CalendarModuleConfig'
 import HAModuleConfig from './modules/HAModuleConfig'
 import HermesModuleConfig from './modules/HermesModuleConfig'
+import ImmichModuleConfig from './modules/ImmichModuleConfig'
 
 /**
  * The Modules page: the installed modules, one row each. A module is a
@@ -93,7 +94,9 @@ export default function SettingsModulesSection({
         ? i.google.configured
         : id === 'home_assistant'
           ? i.homeassistant
-          : i.hermes_chat
+          : id === 'hermes'
+            ? i.hermes_chat
+            : i.immich
     return (
       <span
         className={`dot ${ok ? 'ok' : 'off'}`}
@@ -185,6 +188,9 @@ export default function SettingsModulesSection({
                     busy={busy}
                     onClearChat={onClearChat}
                   />
+                )}
+                {id === 'immich' && (
+                  <ImmichModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
                 )}
               </div>
             )}

@@ -6,11 +6,13 @@ import {
   type ModulesState,
   widgetOn,
 } from '../modules'
+import { effectiveImmichSettings } from '../utils'
 import type { HAEntity } from '../api'
 import type { UiMsg } from './ChatPanel'
 import CalendarWidget from './CalendarWidget'
 import HAWidget from './HAWidget'
 import HermesWidget from './HermesWidget'
+import ImmichWidget from './ImmichWidget'
 
 /**
  * The dashboard home (the main page): the date and time up top, the
@@ -58,6 +60,7 @@ export default function DashboardHome({
   const calOk = cfg.integrations.google.configured
   const haOk = cfg.integrations.homeassistant
   const hermesOk = cfg.integrations.hermes_chat
+  const immichOk = cfg.integrations.immich
   const anyWidget = MODULE_IDS.some((id) => widgetOn(modules, id))
 
   return (
@@ -81,6 +84,9 @@ export default function DashboardHome({
         </span>
         <span className={`dot ${hermesOk ? 'ok' : 'off'}`} title="Hermes">
           {hermesOk ? 'Hermes' : 'Hermes — not configured'}
+        </span>
+        <span className={`dot ${immichOk ? 'ok' : 'off'}`} title="Immich">
+          {immichOk ? 'Immich' : 'Immich — not configured'}
         </span>
       </div>
 
@@ -107,6 +113,13 @@ export default function DashboardHome({
                 msgs={chatMsgs}
                 onOpenChat={onOpenChat}
                 onOpenHermes={() => onOpenModule('hermes')}
+              />
+            )}
+            {widgetOn(modules, 'immich') && (
+              <ImmichWidget
+                configured={cfg.integrations.immich === true}
+                settings={effectiveImmichSettings(cfg.board)}
+                onOpenImmich={() => onOpenModule('immich')}
               />
             )}
           </>

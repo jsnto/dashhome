@@ -48,7 +48,19 @@
       "widgets": {
         "chat": true
       }
+    },
+    "immich": {
+      "enabled": true,
+      "widgets": {
+        "slideshow": false
+      }
     }
+  },
+  "immich": {
+    "url": "http://your-immich-server:2283",
+    "source": "all",
+    "interval_seconds": 8,
+    "shuffle": true
   },
   "views": {
     "calendar_mode": "month",

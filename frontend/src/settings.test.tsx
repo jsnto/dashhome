@@ -8,7 +8,7 @@ import type { Theme } from './theme'
 import SettingsPanel from './components/SettingsPanel'
 
 /** Fixture: HA configured, Google configured but awaiting sign-in, chat
- *  and push off. */
+ *  and push off, Immich unconfigured (no server address). */
 const fixtureConfig: ApiConfig = {
   board: {
     ha_entities: [],
@@ -18,6 +18,7 @@ const fixtureConfig: ApiConfig = {
     views: { order: [], hidden: [], calendar_mode: 'month', sizes: {}, ha_tiles: [] },
     modules: null,
     ha_embed: null,
+    immich: null,
   },
   integrations: {
     homeassistant: true,
@@ -29,6 +30,7 @@ const fixtureConfig: ApiConfig = {
     },
     hermes_chat: false,
     hermes_push: false,
+    immich: false,
   },
 }
 
@@ -99,7 +101,8 @@ const haEntity = {
 /** Stub the module-related endpoints against a mutable in-memory board:
  *  the modules section (stored verbatim), the views merge
  *  (calendar_mode / ha_tiles), the calendar list, the HA embed settings,
- *  and the HA metadata the module config fetches. */
+ *  the Immich settings (a complete section replaces the stored one),
+ *  and the HA/Immich metadata the module configs fetch. */
 function stubModuleApis(initial: ApiBoard) {
   const board: ApiBoard = { ...initial }
   const calls: { url: string; body: unknown }[] = []
@@ -123,11 +126,20 @@ function stubModuleApis(initial: ApiBoard) {
       }
       if (url === '/api/config/calendars') board.calendars = body.calendars as never
       if (url === '/api/config/ha-embed') board.ha_embed = body as never
+      if (url === '/api/config/immich') board.immich = body as never
       return json({ board })
     }
     if (url === '/api/ha/entities') return json({ entities: [haEntity], total: 1 })
     if (url === '/api/ha/dashboards') {
       return json({ dashboards: [{ url_path: 'energy', title: 'Energy' }] })
+    }
+    if (url === '/api/immich/albums') {
+      return json({
+        albums: [
+          { id: 'a1', name: 'Vacation', asset_count: 12 },
+          { id: 'a2', name: 'Kids', asset_count: 3 },
+        ],
+      })
     }
     return json({ error: 'not_configured', detail: 'integration not configured' }, 503)
   })
@@ -136,7 +148,7 @@ function stubModuleApis(initial: ApiBoard) {
 }
 
 /** The module row in the Modules section (menu-bar order: Calendar, Home
- *  Assistant, Hermes). */
+ *  Assistant, Hermes, Immich). */
 function moduleRow(index: number): HTMLElement {
   const rows = document.querySelectorAll('.module')
   expect(rows.length).toBeGreaterThanOrEqual(index + 1)
@@ -220,22 +232,27 @@ describe('settings: the Modules page', () => {
   it('lists the installed modules with their installed and widget toggles', () => {
     renderPanel()
     // One row per installed module, in menu-bar order.
-    expect(document.querySelectorAll('.module')).toHaveLength(3)
+    expect(document.querySelectorAll('.module')).toHaveLength(4)
     expect(screen.getByRole('checkbox', { name: 'Calendar module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Hermes module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Hermes Conversation widget' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Immich module installed' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Immich Slideshow widget' })).toBeTruthy()
     // The legacy fixture showed every legacy view except the (absent) HA
     // tiles: every module installed, the Calendar and Hermes widgets on,
-    // the HA widget off (the legacy board had no HA tiles to show).
+    // the HA widget off (the legacy board had no HA tiles to show), the
+    // Immich widget off (no legacy view to derive it from).
     expect((screen.getByRole('checkbox', { name: 'Calendar module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Home Assistant module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('checkbox', { name: 'Hermes module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Hermes Conversation widget' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Immich module installed' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Immich Slideshow widget' }) as HTMLInputElement).checked).toBe(false)
   })
 
   it('removing a module uninstalls it and persists the complete section', async () => {
@@ -254,6 +271,8 @@ describe('settings: the Modules page', () => {
         // no HA tiles), and the flag persists as-is
         home_assistant: { enabled: false, widgets: { tiles: false } },
         hermes: { enabled: true, widgets: { chat: true } },
+        // the Immich widget derives off (no legacy view), persisted as-is
+        immich: { enabled: true, widgets: { slideshow: false } },
       }),
     )
     // …and the saved state re-renders live: the row reads Removed and the
@@ -383,6 +402,101 @@ describe('settings: the Modules page', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Clear conversation' }))
     expect(onClearChat).toHaveBeenCalledTimes(1)
     expect(within(row).getByText('Conversation cleared.')).toBeTruthy()
+  })
+
+  it('the Immich configuration saves the address, source, interval, and shuffle', async () => {
+    const { board, calls } = stubModuleApis(fixtureConfig.board)
+    renderPanelLive(fixtureConfig)
+
+    // Expand the Immich row's configuration (the fourth row).
+    const row = moduleRow(3)
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    // The status dot (in the address row) reports the unconfigured module.
+    const addrRow = within(row)
+      .getByLabelText('Immich server address')
+      .closest('.settings-row') as HTMLElement
+    expect(within(addrRow).getByText('Not configured')).toBeTruthy()
+
+    // Set the address, switch the source to one album, load the server's
+    // album list (Refresh — the stored address was empty, so the picker
+    // starts empty), pick an album, set the interval and shuffle, and
+    // save the complete section.
+    fireEvent.change(within(row).getByLabelText('Immich server address'), {
+      target: { value: 'http://immich.local:2283' },
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Refresh albums' }))
+    await within(row).findByText('Vacation (12)')
+    fireEvent.change(within(row).getByLabelText('Album'), { target: { value: 'a1' } })
+    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+      target: { value: '12' },
+    })
+    fireEvent.click(within(row).getByLabelText('Shuffle the slides'))
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+
+    await waitFor(() =>
+      expect(board.immich).toEqual({
+        url: 'http://immich.local:2283',
+        source: 'album',
+        album_id: 'a1',
+        interval_seconds: 12,
+        shuffle: false,
+      }),
+    )
+    expect(calls.find((c) => c.url === '/api/config/immich')?.body).toEqual({
+      url: 'http://immich.local:2283',
+      source: 'album',
+      album_id: 'a1',
+      interval_seconds: 12,
+      shuffle: false,
+    })
+
+    // The 'All images' source drops the album from the saved section.
+    fireEvent.click(within(row).getByRole('button', { name: 'All images' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect(board.immich).toMatchObject({ source: 'all', album_id: '' }),
+    )
+
+    // An out-of-bounds interval is blocked client-side with a message.
+    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+      target: { value: '9000' },
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    expect(within(row).getByText(/bad_interval/)).toBeTruthy()
+  })
+
+  it('the Immich configuration shows the album list from the server', async () => {
+    const immichBoard: ApiBoard = {
+      ...fixtureConfig.board,
+      immich: {
+        url: 'http://immich.local:2283',
+        source: 'album',
+        album_id: 'a1',
+        interval_seconds: 8,
+        shuffle: true,
+      },
+    }
+    stubModuleApis(immichBoard)
+    renderPanel({ cfg: { ...fixtureConfig, board: immichBoard } })
+
+    const row = moduleRow(3)
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    // The stored settings are seeded into the form…
+    expect(
+      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+    ).toBe('http://immich.local:2283')
+    expect(
+      (within(row).getByLabelText('Interval (seconds)') as HTMLInputElement).value,
+    ).toBe('8')
+    expect(within(row).getByRole('button', { name: 'Album' }).getAttribute('aria-pressed')).toBe('true')
+    expect(
+      (within(row).getByRole('checkbox', { name: 'Shuffle the slides' }) as HTMLInputElement).checked,
+    ).toBe(true)
+    // …and the picker loads the server's albums (the stored address is set).
+    await within(row).findByText('Vacation (12)')
+    expect(within(row).getByText('Kids (3)')).toBeTruthy()
+    expect(within(row).getByText('2 albums on the server.')).toBeTruthy()
   })
 
   it('shows the not-configured note in the HA configuration when HA is off', async () => {

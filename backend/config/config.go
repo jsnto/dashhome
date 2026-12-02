@@ -61,6 +61,12 @@ type Board struct {
 	// absent section (older board files) simply stays absent until the
 	// frontend persists one (PUT /api/config/modules).
 	Modules json.RawMessage `json:"modules,omitempty"`
+	// Immich configures the Immich module's slideshow (board.immich): the
+	// server address, the image source, the interval, the shuffle. The
+	// address is a pure settings value (never discovered, never
+	// defaulted); an absent section (board files predating the module)
+	// repairs to the documented defaults (unconfigured).
+	Immich *ImmichSettings `json:"immich,omitempty"`
 }
 
 // Services is the settings screen's service configuration (board
@@ -216,6 +222,43 @@ func (c *Config) SetCalendars(refs []CalendarRef) error {
 	return nil
 }
 
+// SetImmich validates and persists the Immich module's settings
+// (board.immich): the server address (a pure settings value; empty
+// leaves the module unconfigured), the source ("all" or "album" - the
+// album source needs a non-empty album id), and the interval (within the
+// bounds). A save is always a complete statement of the section. Mirrors
+// SetHAEmbed: a validation error is returned as-is, the in-memory board
+// is updated only after the write succeeds, and a persistence failure is
+// wrapped in ErrBoardFileNotWritable (an absent board file path is
+// ErrNoBoardFile).
+func (c *Config) SetImmich(s ImmichSettings) error {
+	if s.Source != ImmichSourceAll && s.Source != ImmichSourceAlbum {
+		return fmt.Errorf("immich.source must be %q or %q", ImmichSourceAll, ImmichSourceAlbum)
+	}
+	if s.Source == ImmichSourceAlbum && strings.TrimSpace(s.AlbumID) == "" {
+		return fmt.Errorf("immich.album_id is required when the source is %q", ImmichSourceAlbum)
+	}
+	if s.IntervalSeconds < ImmichIntervalMin || s.IntervalSeconds > ImmichIntervalMax {
+		return fmt.Errorf("immich.interval_seconds must be between %d and %d", ImmichIntervalMin, ImmichIntervalMax)
+	}
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	c.boardMu.Lock()
+	updated := c.Board
+	stored := normalizeImmich(&s)
+	updated.Immich = &stored
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
+}
+
 // SetHAEmbed replaces the full-dashboard embed settings (board.ha_embed)
 // with embed, persists the whole board to the board file, and updates the
 // in-memory board only after the write succeeds, so a failed write leaves
@@ -248,6 +291,38 @@ func (c *Config) SetHAEmbed(embed *HAEmbed) error {
 	}
 	return nil
 }
+
+// ImmichSettings configures the Immich module's slideshow: the Immich
+// server the images come from (a pure settings value - the address is
+// never discovered or defaulted), the source (all of the library's
+// images, or one album), the interval between slides, and the shuffle.
+// The board file is a freehand-editable surface, so the effective
+// accessor repairs a stored section to a valid setting.
+type ImmichSettings struct {
+	// URL is the Immich server's base URL (e.g. http://immich.local:2283).
+	// Empty means the module is unconfigured.
+	URL string `json:"url"`
+	// Source selects the slideshow's images: ImmichSourceAll (the
+	// library's most recent images) or ImmichSourceAlbum (one album).
+	Source string `json:"source"`
+	// AlbumID is the album's ID when Source is ImmichSourceAlbum.
+	AlbumID string `json:"album_id,omitempty"`
+	// IntervalSeconds is the slideshow's interval between slides.
+	IntervalSeconds int `json:"interval_seconds"`
+	// Shuffle randomizes the slide order on every load.
+	Shuffle bool `json:"shuffle"`
+}
+
+// The Immich module's slideshow sources, defaults, and interval bounds.
+const (
+	ImmichSourceAll   = "all"
+	ImmichSourceAlbum = "album"
+
+	ImmichIntervalDefault = 8
+	ImmichIntervalMin     = 2
+	ImmichIntervalMax     = 600
+	ImmichShuffleDefault  = true
+)
 
 // HAEmbed configures the Home section's dashboard iframe. The token itself
 // never appears in the board file: when TokenURL is set, the backend
@@ -547,6 +622,13 @@ func (c *Config) HermesConfigured() bool {
 // using the effective settings (UI value, then environment).
 func (c *Config) PushConfigured() bool { return c.PushTokenEffective() != "" }
 
+// ImmichConfigured reports whether the Immich module is configured using
+// the effective settings (the board.immich value; the address is a pure
+// settings value with no environment layer).
+func (c *Config) ImmichConfigured() bool {
+	return c.ImmichSettings().URL != ""
+}
+
 // firstNonEmpty returns the first non-empty of vals (or "").
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
@@ -781,6 +863,44 @@ func (c *Config) HAEntityLabel(id, friendlyName string) string {
 		return friendlyName
 	}
 	return id
+}
+
+// ImmichSettings returns the effective Immich module settings: the stored
+// board.immich repaired to a valid setting (an absent section repairs to
+// the defaults: no address, all images, eight seconds, shuffle on). The
+// address is a pure settings value (resolved on use, so a value changed
+// in the settings UI takes effect without a restart). Safe to read while
+// the board mutates.
+func (c *Config) ImmichSettings() ImmichSettings {
+	c.boardMu.RLock()
+	defer c.boardMu.RUnlock()
+	return normalizeImmich(c.Board.Immich)
+}
+
+// normalizeImmich repairs a stored (or provided) settings section to a
+// valid one: the address trimmed, the source one of the two known values
+// (anything else repairs to "all"), the album ID kept only for the album
+// source, the interval inside the bounds (an out-of-range value repairs
+// to the default), and the stored shuffle as-is.
+func normalizeImmich(s *ImmichSettings) ImmichSettings {
+	out := ImmichSettings{
+		Source:          ImmichSourceAll,
+		IntervalSeconds: ImmichIntervalDefault,
+		Shuffle:         ImmichShuffleDefault,
+	}
+	if s == nil {
+		return out
+	}
+	out.URL = strings.TrimSpace(s.URL)
+	if s.Source == ImmichSourceAlbum {
+		out.Source = ImmichSourceAlbum
+		out.AlbumID = strings.TrimSpace(s.AlbumID)
+	}
+	if n := s.IntervalSeconds; n >= ImmichIntervalMin && n <= ImmichIntervalMax {
+		out.IntervalSeconds = n
+	}
+	out.Shuffle = s.Shuffle
+	return out
 }
 
 // ValidateRefreshSeconds reports whether n is a sane UI polling interval.

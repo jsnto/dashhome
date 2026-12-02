@@ -1,4 +1,10 @@
-import type { ApiEvent, HABoardTile, LegacyViews } from './types'
+import type {
+  ApiBoard,
+  ApiEvent,
+  EffectiveImmichSettings,
+  HABoardTile,
+  LegacyViews,
+} from './types'
 
 /** The display label for an HA tile: the tile's label (non-blank), else
  *  the entity's own label, else the entity id. */
@@ -72,4 +78,45 @@ export function upcomingEvents(
   const includesToday = todayStart >= rs && todayStart <= re
   if (!includesToday) return events
   return events.filter((e) => (e.all_day ? e.end.slice(0, 10) > todayDate : new Date(e.end) >= todayStart))
+}
+
+/**
+ * The effective Immich module settings: the stored board.immich with the
+ * documented defaults filled in (an absent or partial section: no address
+ * — the module is unconfigured — all images, eight seconds, shuffle on).
+ */
+export function effectiveImmichSettings(
+  board: Pick<ApiBoard, 'immich'>,
+): EffectiveImmichSettings {
+  const s = board.immich
+  const interval =
+    typeof s?.interval_seconds === 'number' && s.interval_seconds >= 2 && s.interval_seconds <= 600
+      ? s.interval_seconds
+      : 8
+  return {
+    url: typeof s?.url === 'string' ? s.url : '',
+    source: s?.source === 'album' ? 'album' : 'all',
+    album_id: typeof s?.album_id === 'string' ? s.album_id : '',
+    interval_seconds: interval,
+    shuffle: s?.shuffle !== false,
+  }
+}
+
+/**
+ * The slideshow deck's order: as served (the server's most-recent order)
+ * or shuffled (a Fisher–Yates pass with the provided rng, so tests are
+ * deterministic). Returns a new list; the input is not mutated.
+ */
+export function slideshowOrder<T>(
+  slides: readonly T[],
+  shuffle: boolean,
+  rng: () => number = Math.random,
+): T[] {
+  const deck = [...slides]
+  if (!shuffle) return deck
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+  return deck
 }

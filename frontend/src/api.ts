@@ -6,6 +6,7 @@ import type {
   CalendarMode,
   ChatMessage,
   HABoardTile,
+  ImmichSettings,
   ServiceSettings,
   ServiceSettingsUpdate,
 } from './types'
@@ -43,6 +44,22 @@ export interface HADashboard {
   icon?: string
   require_admin?: boolean
   show_in_sidebar?: boolean
+}
+
+/** One of the Immich server's albums (GET /api/immich/albums). */
+export interface ImmichAlbum {
+  id: string
+  name: string
+  asset_count?: number
+}
+
+/** One image of the configured Immich slideshow (GET /api/immich/slideshow). */
+export interface ImmichSlide {
+  id: string
+  /** The full-size image URL on the Immich server (assembled by the backend). */
+  url: string
+  /** When the image was created (known for the album source). */
+  created_at?: string | null
 }
 
 /** Error returned by the backend as {error, detail}. */
@@ -214,4 +231,33 @@ export const api = {
   /** The HA instance's dashboards (metadata only, read-only proxy). */
   getHADashboards: () =>
     request<{ dashboards: HADashboard[] }>('/ha/dashboards').then((b) => b.dashboards),
+
+  /**
+   * The Immich module's albums (the settings' album picker). 503 = the
+   * module is not configured (no server address), 502 = the server
+   * unreachable.
+   */
+  getImmichAlbums: () =>
+    request<{ albums: ImmichAlbum[] }>('/immich/albums').then((b) => b.albums),
+
+  /**
+   * The configured Immich slideshow's image list (the deck the module's
+   * page and dashboard-home widget cycle, under the same settings). 503
+   * = the module is not configured, 502 = the Immich server unreachable.
+   */
+  getImmichSlides: () =>
+    request<{ slides: ImmichSlide[] }>('/immich/slideshow').then((b) => b.slides),
+
+  /**
+   * Persist the Immich module's settings (board.immich) server-side: the
+   * server address (a pure settings value; empty leaves the module
+   * unconfigured), the source, the album, the interval, the shuffle. A
+   * save is a complete statement of the section. The answer carries the
+   * saved board (adopt it).
+   */
+  setImmich: (settings: ImmichSettings) =>
+    request<{ board: ApiBoard }>('/config/immich', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }).then((b) => b.board),
 }

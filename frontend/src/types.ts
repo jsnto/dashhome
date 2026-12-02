@@ -51,6 +51,38 @@ export interface LegacyViews {
 /** The kinds of Home Assistant tiles. */
 export type HAKind = 'button' | 'visual'
 
+/** The Immich module's slideshow source: all of the library's images, or
+ *  one of the server's albums. */
+export type ImmichSource = 'all' | 'album'
+
+/** The Immich module's settings (board.immich): the server address (a
+ *  pure settings value; empty = the module is unconfigured), the
+ *  slideshow's source, and its interval and shuffle. The board file is a
+ *  freehand-editable surface, so a stored section may be partial —
+ *  effectiveImmichSettings repairs it to a complete one (the documented
+ *  defaults). A save (setImmich) is always complete. */
+export interface ImmichSettings {
+  /** The Immich server's base URL (e.g. http://immich.local:2283). */
+  url: string
+  source: ImmichSource
+  /** The album's ID, when the source is one album. */
+  album_id?: string
+  /** Seconds between slides (2–600; default 8). */
+  interval_seconds?: number
+  /** Randomize the slide order on every load (default on). */
+  shuffle?: boolean
+}
+
+/** A complete (repaired) Immich settings: every field present and valid
+ *  (what effectiveImmichSettings returns; what the slideshow runs under). */
+export interface EffectiveImmichSettings {
+  url: string
+  source: ImmichSource
+  album_id: string
+  interval_seconds: number
+  shuffle: boolean
+}
+
 /** A Home Assistant tile: bound to exactly one HA entity. */
 export interface HABoardTile {
   /** Tile id: "ha-" + 1–16 lowercase alphanumerics (e.g. "ha-1"). */
@@ -75,6 +107,10 @@ export interface ApiBoard {
   /** The dashboard's module state (opaque JSON, owned by the web
    *  frontend; absent on board files predating the module dashboard). */
   modules?: unknown
+  /** The Immich module's settings (board.immich; absent on board files
+   *  predating the module — the effective settings are the defaults,
+   *  unconfigured). */
+  immich?: ImmichSettings | null
 }
 
 export interface ApiConfig {
@@ -89,6 +125,7 @@ export interface ApiConfig {
     }
     hermes_chat: boolean
     hermes_push: boolean
+    immich: boolean
   }
 }
 
