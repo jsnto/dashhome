@@ -52,6 +52,15 @@ type Board struct {
 	// here with the same local trust boundary as .env: the file is
 	// git-ignored and never leaves the host.
 	Services *Services `json:"services,omitempty"`
+	// Modules is the dashboard's module state (which of the app's modules
+	// are installed/enabled and which of their widgets are on), as owned
+	// and interpreted by the web frontend. The backend treats it as an
+	// opaque JSON value: it loads it from the board file and preserves it
+	// across every board-file write (a save through any config endpoint
+	// must not drop it), but never reads or validates its contents. An
+	// absent section (older board files) simply stays absent until the
+	// frontend persists one (PUT /api/config/modules).
+	Modules json.RawMessage `json:"modules,omitempty"`
 }
 
 // Services is the settings screen's service configuration (board
@@ -143,6 +152,101 @@ type ServiceHermesPushUpdate struct {
 type CalendarRef struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+// SetModules stores the dashboard's module state (board.modules) verbatim
+// and persists the whole board to the board file. The value is a JSON
+// object owned by the web frontend (the handler validates the shape); the
+// backend does not interpret it, so new module fields need no backend
+// change. Mirrors SetRefreshSeconds: the in-memory board is updated only
+// after the write succeeds, and a persistence failure is wrapped in
+// ErrBoardFileNotWritable (an absent board file path is ErrNoBoardFile).
+func (c *Config) SetModules(raw json.RawMessage) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	stored := make(json.RawMessage, len(raw))
+	copy(stored, raw)
+	c.boardMu.Lock()
+	updated := c.Board
+	updated.Modules = stored
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
+}
+
+// SetCalendars replaces the configured calendar list (board.calendars)
+// with refs, persists the whole board to the board file, and updates the
+// in-memory board only after the write succeeds, so a failed write leaves
+// the running config (and the file) unchanged. An empty list is valid: it
+// restores "show every calendar visible to the credentials". Mirrors
+// SetRefreshSeconds: a persistence failure is wrapped in
+// ErrBoardFileNotWritable (an absent board file path is ErrNoBoardFile).
+func (c *Config) SetCalendars(refs []CalendarRef) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	out := make([]CalendarRef, 0, len(refs))
+	seen := make(map[string]bool, len(refs))
+	for _, r := range refs {
+		id := strings.TrimSpace(r.ID)
+		if id == "" || seen[id] {
+			continue // drop blank/duplicate IDs; CalendarFilter dedupes anyway
+		}
+		seen[id] = true
+		out = append(out, CalendarRef{ID: id, Label: r.Label})
+	}
+	c.boardMu.Lock()
+	updated := c.Board
+	updated.Calendars = out
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
+}
+
+// SetHAEmbed replaces the full-dashboard embed settings (board.ha_embed)
+// with embed, persists the whole board to the board file, and updates the
+// in-memory board only after the write succeeds, so a failed write leaves
+// the running config (and the file) unchanged. A nil embed stores "no
+// embed section" (the default dashboard, no token in the URL). Mirrors
+// SetRefreshSeconds: a persistence failure is wrapped in
+// ErrBoardFileNotWritable (an absent board file path is ErrNoBoardFile).
+func (c *Config) SetHAEmbed(embed *HAEmbed) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	c.boardMu.Lock()
+	updated := c.Board
+	if embed != nil {
+		e := *embed
+		if e.URLPath != nil && strings.TrimSpace(*e.URLPath) == "" {
+			e.URLPath = nil // an empty path means the default dashboard
+		}
+		updated.HAEmbed = &e
+	} else {
+		updated.HAEmbed = nil
+	}
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
 }
 
 // HAEmbed configures the Home section's dashboard iframe. The token itself

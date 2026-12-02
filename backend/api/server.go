@@ -3,8 +3,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -67,6 +69,9 @@ func (s *Server) Engine() *gin.Engine {
 	api.PUT("/config/refresh", s.putConfigRefresh)
 	api.PUT("/config/grid", s.putConfigGrid)
 	api.PUT("/config/views", s.putConfigViews)
+	api.PUT("/config/modules", s.putConfigModules)
+	api.PUT("/config/calendars", s.putConfigCalendars)
+	api.PUT("/config/ha-embed", s.putConfigHAAEmbed)
 	api.GET("/config/services", s.getConfigServices)
 	api.PUT("/config/services", s.putConfigServices)
 	api.GET("/calendars", s.listCalendars)
@@ -299,6 +304,133 @@ func (s *Server) putConfigViews(c *gin.Context) {
 	if err := s.cfg.SetViews(req.Order, req.Hidden, req.CalendarMode, req.Sizes, req.Geometry, req.HATiles); err != nil {
 		status := http.StatusBadRequest
 		code := "bad_views"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
+}
+
+// putConfigModules persists the dashboard's module state (board.modules)
+// to the board file. The section is owned and interpreted by the web
+// frontend (which of the app's modules are enabled and which of their
+// widgets are on); the backend treats it as an opaque JSON value — it
+// must be a JSON object (the section shape), is stored verbatim, and is
+// preserved across every other board-file write. The size bound keeps a
+// hostile caller from growing the board file without bound.
+// Same exposure as the other config endpoints: the dashboard itself has no
+// login; the board file is deliberately a non-secret config surface.
+const modulesSectionMaxBytes = 64 * 1024
+
+func (s *Server) putConfigModules(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, modulesSectionMaxBytes+4096)
+	var raw json.RawMessage
+	if err := c.ShouldBindJSON(&raw); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			"body must be a JSON object of module state (the dashboard's modules section)")
+		return
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		fail(c, http.StatusBadRequest, "bad_modules", "modules must be a JSON object")
+		return
+	}
+	if len(trimmed) > modulesSectionMaxBytes {
+		fail(c, http.StatusBadRequest, "bad_modules", "modules is too large")
+		return
+	}
+	if err := s.cfg.SetModules(trimmed); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_modules"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
+}
+
+// putConfigCalendars replaces the configured calendar list (board.calendars)
+// with the provided entries ({id, label} pairs; an empty list restores
+// "show every calendar visible to the credentials"), persists the whole
+// board to the board file, and answers with the saved board. Duplicate IDs
+// are dropped (first occurrence wins); a blank ID is refused with
+// 400 bad_calendars. Same exposure as the other config endpoints.
+func (s *Server) putConfigCalendars(c *gin.Context) {
+	var req struct {
+		Calendars []config.CalendarRef `json:"calendars"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Calendars == nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"calendars": [{"id": "family@example.com", "label": "Family"}, ...]}`)
+		return
+	}
+	for _, r := range req.Calendars {
+		if strings.TrimSpace(r.ID) == "" {
+			fail(c, http.StatusBadRequest, "bad_calendars", "every calendar entry needs a non-empty id")
+			return
+		}
+	}
+	if err := s.cfg.SetCalendars(req.Calendars); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_calendars"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
+}
+
+// putConfigHAAEmbed persists the full-dashboard embed settings
+// (board.ha_embed) to the board file: url_path (a dashboard url_path, null
+// or empty = Home Assistant's default dashboard) and token_url (put the
+// long-lived token in the embed URL, assembled server-side). Both fields
+// are required so a save is always a complete statement of the section.
+// Same exposure as the other config endpoints.
+func (s *Server) putConfigHAAEmbed(c *gin.Context) {
+	// Decoded as raw messages: an explicit null url_path (the default
+	// dashboard) must be distinguishable from a missing field.
+	var m map[string]json.RawMessage
+	if err := c.ShouldBindJSON(&m); err != nil || m == nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"url_path": "path"|null, "token_url": true|false}`)
+		return
+	}
+	urlRaw, okURL := m["url_path"]
+	tokRaw, okTok := m["token_url"]
+	if !okURL || !okTok {
+		fail(c, http.StatusBadRequest, "bad_request", "url_path (string or null) and token_url (boolean) are required")
+		return
+	}
+	var tokenURL bool
+	if err := json.Unmarshal(tokRaw, &tokenURL); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request", "token_url must be a boolean")
+		return
+	}
+	var urlPath *string
+	if !bytes.Equal(bytes.TrimSpace(urlRaw), []byte("null")) {
+		var s string
+		if err := json.Unmarshal(urlRaw, &s); err != nil {
+			fail(c, http.StatusBadRequest, "bad_request", "url_path must be a string or null")
+			return
+		}
+		urlPath = &s
+	}
+	embed := config.HAEmbed{URLPath: urlPath, TokenURL: tokenURL}
+	if err := s.cfg.SetHAEmbed(&embed); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_ha_embed"
 		if errors.Is(err, config.ErrNoBoardFile) {
 			status, code = http.StatusServiceUnavailable, "no_board_file"
 		} else if errors.Is(err, config.ErrBoardFileNotWritable) {

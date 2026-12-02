@@ -7,53 +7,21 @@ export interface HAEmbed {
   token_url?: boolean
 }
 
-/** The four dashboard views (the board's tiles), in the default board order (the tile grid's reading order: row by row, left to right). */
-export const VIEW_IDS = ['calendar', 'chat', 'home', 'push'] as const
-
-export type ViewId = (typeof VIEW_IDS)[number]
-
-/** Whether a tile ID is one of the four view IDs (as opposed to an HA tile ID). */
-export const isViewId = (id: string): id is ViewId =>
-  (VIEW_IDS as readonly string[]).includes(id)
-
-/** How the Calendar view renders. */
+/** How the Calendar module's page renders: the month grid or a schedule. */
 export type CalendarMode = 'month' | 'schedule'
 
-/** The board's tile grid dimensions: cols x rows units, each unit split
- *  evenly (1/cols of the width, 1/rows of the height). */
+/** The board's tile grid dimensions (a legacy tile-board setting; the
+ *  new module dashboard has no tile grid, so the app never edits it —
+ *  the backend keeps the value for the board file's backward
+ *  compatibility). */
 export interface GridDims {
   cols: number
   rows: number
 }
 
-/** The tile size steps (fractions of the grid's width), smallest to widest. */
-export const TILE_SIZES = ['s', 'm', 'l', 'xl'] as const
-
-export type TileSize = (typeof TILE_SIZES)[number]
-
-/** The board's tile layout (the optional `views` object of the board file).
- *  The tile IDs are the four view IDs plus any `views.ha_tiles` ids. */
-export interface BoardViews {
-  /** Tile IDs in board order (the four view IDs plus every ha_tiles id). */
-  order: string[]
-  /** Tile IDs hidden from the board. */
-  hidden: string[]
-  /** How the Calendar view renders: 'month' (grid) or 'schedule' (list). */
-  calendar_mode: CalendarMode
-  /** Per-tile size step (every tile ID, a valid step). */
-  sizes: Record<string, TileSize>
-  /** Explicit per-tile grid placements; missing = automatic placement. */
-  geometry?: Record<string, TileGeometry>
-  /** Home Assistant board tiles (button or visual), bound to entities. */
-  ha_tiles?: HABoardTile[]
-}
-
-/** A tile's explicit placement on the board's tile grid (cols x rows
- *  units). 1-based: `x` is the starting column, `y` the starting row, `w`
- *  and `h` the spans in columns and rows. The cell must stay inside the
- *  grid (1 <= w <= cols, 1 <= x <= cols-w+1, 1 <= h <= rows,
- *  1 <= y <= rows-h+1). A tile without a placement is placed
- *  automatically (it flows in board order at its size step's width). */
+/** A legacy tile placement (board.views.geometry); kept so the board
+ *  file's stored placements parse. The new app never renders or edits
+ *  them. */
 export interface TileGeometry {
   x: number
   y: number
@@ -61,21 +29,29 @@ export interface TileGeometry {
   h: number
 }
 
-/**
- * A fully repaired views section: what normalizeViews returns (and what
- * the API answers always are). The raw board file / API input may omit
- * the geometry and ha_tiles sections (older files); the normalized form
- * always has both, so consumers can index them directly.
- */
-export type NormalizedViews = Omit<BoardViews, 'geometry' | 'ha_tiles'> & {
-  geometry: Record<string, TileGeometry>
-  ha_tiles: HABoardTile[]
+/** The board file's `views` section: the legacy tile-board layout. The
+ *  new module dashboard reads three things out of it:
+ *  - `calendar_mode`: the Calendar module's render mode (carried over);
+ *  - `ha_tiles`: the Home Assistant module's entity tiles (carried over);
+ *  - `hidden`: the first-load widget derivation when no `modules`
+ *    section exists yet (a hidden legacy tile ⇒ that module's widget
+ *    starts off).
+ *  The rest (`order`, `sizes`, `geometry`) is legacy tile-board data the
+ *  app no longer renders; the backend preserves it, and the app never
+ *  writes it. */
+export interface LegacyViews {
+  order?: string[]
+  hidden?: string[]
+  calendar_mode?: CalendarMode
+  sizes?: Record<string, string>
+  geometry?: Record<string, TileGeometry>
+  ha_tiles?: HABoardTile[]
 }
 
-/** The kinds of Home Assistant board tiles. */
+/** The kinds of Home Assistant tiles. */
 export type HAKind = 'button' | 'visual'
 
-/** A Home Assistant board tile: bound to exactly one HA entity. */
+/** A Home Assistant tile: bound to exactly one HA entity. */
 export interface HABoardTile {
   /** Tile id: "ha-" + 1–16 lowercase alphanumerics (e.g. "ha-1"). */
   id: string
@@ -92,11 +68,13 @@ export interface ApiBoard {
   calendars: { id: string; label: string }[]
   refresh_seconds: number
   ha_embed?: HAEmbed | null
-  /** The tile grid's dimensions (default 12x12); absent when the board
-   *  file sets no grid. */
+  /** Legacy tile grid dimensions; absent when the board file sets none. */
   grid?: GridDims | null
-  /** View layout; the backend always sends a complete effective layout. */
-  views?: BoardViews | null
+  /** The legacy views section; the backend always sends a complete one. */
+  views?: LegacyViews | null
+  /** The dashboard's module state (opaque JSON, owned by the web
+   *  frontend; absent on board files predating the module dashboard). */
+  modules?: unknown
 }
 
 export interface ApiConfig {
@@ -197,13 +175,6 @@ export interface ApiEvent {
   start: string
   end: string
   all_day: boolean
-}
-
-export interface Push {
-  id: string
-  received_at: string
-  source?: string
-  markdown: string
 }
 
 export interface ChatMessage {

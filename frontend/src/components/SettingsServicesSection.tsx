@@ -23,26 +23,26 @@ function serviceRows(cfg: ApiConfig): {
   return [
     {
       label: 'Google Calendar',
-      desc: 'Events shown in the Calendar panel.',
+      desc: 'Events shown in the Calendar module.',
       state: !g.configured ? 'off' : g.login_required ? 'pending' : 'ok',
       stateText: !g.configured ? 'Not configured' : g.login_required ? 'Sign-in required' : 'Configured',
       href: g.configured && g.login_required ? g.login_url || '/api/auth/google/login' : undefined,
     },
     {
       label: 'Home Assistant',
-      desc: `Real HA dashboard in an iframe in the Home panel. ${embedDesc}`,
+      desc: `The HA dashboard is embedded in the Home Assistant module page. ${embedDesc}`,
       state: cfg.integrations.homeassistant ? 'ok' : 'off',
       stateText: cfg.integrations.homeassistant ? 'Configured' : 'Not configured',
     },
     {
       label: 'Hermes chat',
-      desc: 'Chat box in the dashboard.',
+      desc: 'The Hermes module’s chat page and the voice chat overlay.',
       state: cfg.integrations.hermes_chat ? 'ok' : 'off',
       stateText: cfg.integrations.hermes_chat ? 'Configured' : 'Not configured',
     },
     {
       label: 'Hermes push',
-      desc: 'Markdown pushed to the dashboard by Hermes.',
+      desc: 'Markdown pushed to the backend by Hermes (stored; no UI view).',
       state: cfg.integrations.hermes_push ? 'ok' : 'off',
       stateText: cfg.integrations.hermes_push ? 'Configured' : 'Not configured',
     },

@@ -2,10 +2,11 @@ import type { FormEvent } from 'react'
 import type { ApiError } from '../api'
 
 /**
- * The Updates section: the live-update interval — how often the Hermes push
- * panel re-fetches from the backend. Saved to the dashboard config
- * (board.refresh_seconds) server-side; the panel adopts the new cadence
- * immediately (the refresh bus, no reload).
+ * The Updates section: the live-update interval — how often the calendar
+ * widget re-fetches from the backend (the other modules keep their own
+ * cadences). Saved to the dashboard config (board.refresh_seconds)
+ * server-side; the widget adopts the new cadence immediately (the
+ * refresh bus, no reload).
  *
  * The interval field's state (the current value, the save round-trip) is
  * owned by the settings page (SettingsPanel): it must survive switching
@@ -36,9 +37,9 @@ export default function SettingsUpdatesSection({
         <div>
           <div className="settings-row-label">Live-update interval</div>
           <div className="settings-row-desc">
-            How often the Hermes push panel re-fetches from the backend
-            (5–3600 seconds). Saved to the dashboard config; the panel
-            adopts the new cadence immediately.
+            How often the calendar widget re-fetches from the backend (5–3600 seconds); the other
+            modules keep their own cadences. Saved to the dashboard config; the widget adopts the
+            new cadence immediately.
           </div>
         </div>
         <form className="settings-interval" onSubmit={onSubmit}>

@@ -55,27 +55,27 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /**
- * The tablet one-page board - the Android counterpart of the web
- * dashboard's board (frontend/src/App.tsx): the four dashboard views
- * (plus any Home Assistant tiles) are the tiles of a grid of cols x rows
- * units (12x12 by default, editable in Settings and persisted to the
- * board file as board.grid). The layout comes from the board file -
- * `board.grid`/`board.views` from GET /api/config, which the backend
- * returns normalized - rendered as the stored placements
+ * The tablet one-page board (the legacy board layout stored in the board
+ * file, which the web's module dashboard no longer renders): the four
+ * dashboard views (plus any Home Assistant tiles) are the tiles of a
+ * grid of cols x rows units (12x12 by default, editable in Settings and
+ * persisted to the board file as board.grid). The layout comes from the
+ * board file - `board.grid`/`board.views` from GET /api/config, which the
+ * backend returns normalized - rendered as the stored placements
  * (views.geometry) plus the auto flow of the rest (the pure math in
- * [BoardLayout], the port of the web's tileGrid.ts). A tile either flows
- * automatically (its size step's fraction of the grid's width) or sits at
- * its stored placement.
+ * [BoardLayout], the port of the web's former tileGrid.ts). A tile either
+ * flows automatically (its size step's fraction of the grid's width) or
+ * sits at its stored placement.
  *
- * Edit mode exposes the placement affordances, mirroring the web: drag
+ * Edit mode exposes the placement affordances: drag
  * the grip or the corner resize handle (both snapping to the grid, with a
  * live preview and a refusal snap-back), the settings button (the
  * per-tile modal), and the remove button. The title tap keeps the board's
- * drill-down affordance as the web's maximize: a built-in view's title
- * opens that section's full-screen view, and a Home Assistant tile's
- * title fills the board with that tile (the web's data-max; its live
- * content keeps composing). Saves go through PUT /api/config/views
- * (partial update; the server re-normalized layout is adopted).
+ * drill-down affordance: a built-in view's title opens that section's
+ * full-screen view, and a Home Assistant tile's title fills the board
+ * with that tile (its live content keeps composing). Saves go through
+ * PUT /api/config/views (partial update; the server re-normalized layout
+ * is adopted).
  *
  * [state] is the shared board state the Settings drill-down writes back
  * through (the board adopts every board the settings screen persists,

@@ -1,33 +1,30 @@
 # Board-layout golden vectors (cross-language contract fixtures)
 
 Location: `frontend/test-fixtures/board-layout/` — inside the web
-package so the web image build (whose Docker context is the package
-directory) can type-check the web vector test, which imports the files.
+package's tree (the Go suite walks up to the repository root to read
+them; the Android test reads them from the unit-test classpath).
 
-The board-layout domain is implemented three times — the Go server
+The board-layout domain is implemented twice — the Go server
 (`backend/config/config.go`, the source of truth for the board-file
-rules), the web client (`frontend/src/utils.ts` +
-`frontend/src/tileGrid.ts`), and the Android client
-(`android/.../ui/state/BoardLayout.kt`, the port of the web's
-`tileGrid.ts`) — plus a JSON data model. These fixture files are the
-shared golden vectors: the **same input/expected-output pairs, asserted
-by all three suites**, so a rule change that lands in one language
+rules) and the Android client
+(`android/.../ui/state/BoardLayout.kt`, the port of the web's former
+`tileGrid.ts`). These fixture files are the shared
+golden vectors: the **same input/expected-output pairs, asserted by the
+Go and Android suites**, so a rule change that lands in one language
 without the others fails the shared vectors.
 
 - Go: `backend/config/board_vectors_test.go`
-- web: `frontend/src/boardVectors.test.ts`
 - Android: `android/app/src/test/kotlin/com/jsnto/dashhome/ui/state/BoardVectorTest.kt`
 
 Each suite loads these files verbatim (Go walks up to the repository
-root and reads them under the web package, the web test resolves them
-relative to the source tree, the Android test reads them from the
-unit-test classpath — see `android/app/build.gradle.kts`). No suite
-keeps its own copy of a vector.
+root and reads them under the web package, the Android test reads them
+from the unit-test classpath — see `android/app/build.gradle.kts`). No
+suite keeps its own copy of a vector.
 
 The vectors encode **currently verified behavior**, with the Go server
 as the source of truth: every expected output is what the server's
 normalization produces, and every vector passes against the current
-web/Android implementations (the suites are the proof). A vector that
+Go/Android implementations (the suites are the proof). A vector that
 would require changing server or client behavior is not a vector — the
 only sanctioned behavior change is the tile-label convergence below.
 
@@ -41,7 +38,7 @@ empty (the web Settings panel and the Android `tileName`); both now
 converge on the server's no-trim rule. The vectors that pin it:
 
 - `ha-tiles.json` → `display_names` (the `ha-4` vector: a whitespace
-  label is shown as stored) — asserted by the web and Android suites;
+  label is shown as stored) — asserted by the Android suite;
 - `ha-tiles.json` → `server_label_fallback` (the `keeps-a-blank-label`
   vector: the server keeps a whitespace label) — asserted by the Go
   suite, the source of truth the convergence follows.
@@ -53,8 +50,8 @@ converge on the server's no-trim rule. The vectors that pin it:
 `input` is the stored `board.grid` (an object with integer `cols`/`rows`,
 or `null`); `expected` is the repaired grid. JSON-level repair of a
 non-integer or string dimension (the Go `BoardGrid.UnmarshalJSON` /
-web `Number.isInteger` / Android `optIntIfInt` boundaries) is a
-parser-level rule and is tested per language, not here: the vectors
+Android `optIntIfInt` boundaries) is a parser-level rule and is tested
+per language, not here: the vectors
 exercise the shared per-axis repair of already-parsed dimensions.
 
 ### `geometry.json` — `normalizeGeometry`
@@ -98,7 +95,7 @@ language, not here.
   first-free rule the clients use when adding a tile; the server side
   is `config.nextHATileID`).
 - `display_names`: `tileName` (the board-tile display name) — asserted
-  by the web and Android suites.
+  by the Android suite.
 - `server_label_fallback`: the server's `HAEntityLabel` rule
   (stored label → entity's own label → entity id, no trim) — asserted
   by the Go suite.
@@ -110,12 +107,12 @@ their documented fraction of the grid width, and the human label
 (`TILE_SIZE_LABELS`). `rejects` pins the out-of-vocabulary step IDs:
 the Go suite asserts the server rejects each one (`isViewSize` over the
 `viewSizes` set — the accepted step set `checkViewSizes` validates
-against) and the web and Android suites assert each carries no
+against) and the Android suite asserts each carries no
 `TILE_SIZE_LABELS` entry. `widths` pins `stepWidth` (the column span an
 auto-placed tile takes at each step on a `cols`-column grid, rounded to
-whole units and clamped into the grid). The web and Android suites
-assert the labels and the widths; the server does not compute step
-widths or auto placement — those are client rendering rules.
+whole units and clamped into the grid). The Android suite asserts the
+labels and the widths; the server does not compute step widths or auto
+placement — those are client rendering rules.
 
 ### `auto-layout.json` — the auto-flow placement (`autoLayout`)
 
@@ -124,6 +121,6 @@ the per-tile size steps, and the stored (fixed) placements; `expected`
 is the deterministic sparse auto flow every auto-placed tile lands in
 (stored placements act as obstacles without advancing the cursor; the
 cursor only moves forward; gaps behind it are never backfilled).
-Asserted by the web and Android suites — the two implementations of
-the cursor (the Go server persists placements but never computes the
-rendered auto flow).
+Asserted by the Android suite — the only remaining implementation of
+the rendered auto flow (the Go server persists placements but never
+computes it; the web no longer lays out the legacy tile grid).

@@ -8,75 +8,71 @@ dashhome is a single Go process (Gin) on port **3000** that integrates with
 - **Google Calendar** — each calendar in its own tab, plus a
   **Summary** tab that combines all of them into one month view;
 - **Home Assistant** — the real HA dashboard embedded in an iframe in the
-  Home card, the entity-state API, and a read-only API proxy for the
-  dashboard inventory and their config;
-- **Hermes (chat)** — a chat box that forwards messages to your Hermes API
-  and keeps the conversation thread visible; the mic button also accepts
-  spoken commands (browser speech recognition), which go through the same
-  path as typed messages, with the reply read aloud;
+  Home Assistant module's page, the entity-state API, and a read-only API
+  proxy for the dashboard inventory and their config;
+- **Hermes (chat)** — the Hermes module's chat page, plus the module's
+  chat button (a floating orb on every page) that opens a Siri-style
+  voice overlay: it listens to your question, gets the reply, and captions
+  both — without leaving the page you are on; the typed and spoken
+  questions take the same path, and the reply is read aloud;
 - **Hermes (push)** — an authenticated endpoint for Hermes to push markdown
-  to. Pushes are recorded durably, the **latest push is always shown** on the
-  dashboard, and previous pushes are browsable in tabs (newest first).
+  to. Pushes are recorded durably under `DATA_DIR/hermes_pushes/` and
+  browsable through the API (`GET /api/hermes/pushes*`); the web dashboard
+  keeps no push view (the Hermes module subsumed the legacy board's chat
+  and push views).
 
-The board is a **tile grid** on a 12 × 12 unit grid (12 units wide and 12
-units tall by default — each unit an even twelfth of the board's width or
-height — and the board spans its full height): the four views (calendar,
-chat, home, push) are the tiles, each sized to one of the size steps (small
-/ medium / large / full width, in units of the grid width), and the grid
-reflows by tile size and by how many tiles are shown. The grid's dimensions
-(1–24 units per axis) are editable in the settings screen and persisted to
-the board file as `board.grid`. Home Assistant-backed tiles (button / visual,
-each bound to one entity — see the Home Assistant section) join the grid as
-first-class tiles. A tile's position is automatic by default, but it can be
-fixed to a cell (Edit tiles mode or hand-edited `views.geometry`); fixed
-tiles keep their spot while the rest reflow around them. Clicking a tile's
-title fills the board with that tile (click it again to restore the grid).
-A header button toggles the browser's full-screen mode.
+The web board is a **module dashboard**. The main page is the **dashboard
+home**: the date and time, the quick-view integration status, and the
+widget slots — one card per enabled module widget. The **bottom menu bar**
+switches the view to the module pages: the dashboard home, one button per
+**installed module** (Calendar, Home Assistant, Hermes), and Settings. A
+module is a plugin-like unit — a menu-bar button, a full page, and a
+dashboard-home widget the user can enable or turn off. The three installed
+modules subsume the legacy board views: the Calendar module the calendar
+tile, the Home Assistant module the HA tile views and the HA dashboard
+embed, and the Hermes module the chat tile; the legacy "home" and "push"
+views have no module — their stored data (the `ha_embed` settings, the
+push records, the legacy tile-layout fields) is preserved in the board
+file but no longer rendered. Home Assistant tiles (button / visual, each
+bound to one entity — see the Home Assistant section) are the HA module's
+content, on its page and in its dashboard-home widget. A header button
+toggles the browser's full-screen mode.
 
-The dashboard has a **settings screen** (header → *Settings*): light/dark
-theme (persisted per browser, defaults to the OS preference), a Tiles
-section (add or remove the four dashboard tiles — and any Home Assistant
-tiles — to/from the main screen, reorder them, and switch the Calendar
-tile between the month grid and a schedule summary of upcoming events;
-persisted to `dashhome.json`), a Home Assistant section (add or remove the
-HA board tiles — a button or visual tile bound to one entity each, picked
-from `GET /api/ha/entities`; a new tile is placed by default at the first
-free 2 × 2 cell of the board's unit grid; persisted to `dashhome.json` as
-`views.ha_tiles`), a Services section (the integrations in use and their
-status — including the full-dashboard embed settings — and each
+The dashboard has a **settings screen** (menu bar → *Settings*):
+light/dark theme (persisted per browser, defaults to the OS preference), a
+**Modules** section (the default): one row per installed module —
+install it or remove it from the dashboard (its menu button and widget
+leave with it), toggle its dashboard-home widget option, and edit its
+configuration — the Calendar module's page view (month grid or schedule
+summary) and its configured calendar list, the Home Assistant module's
+entity tiles (a button or visual tile bound to one entity each, picked
+from `GET /api/ha/entities`) and its dashboard embed settings (which HA
+dashboard the module page embeds, and whether the token rides in the
+embed URL), and the Hermes module's conversation (clear it) — plus the
+module's state (which modules are installed, which widgets are on),
+persisted to `dashhome.json` as `board.modules` (an opaque JSON section
+the backend stores verbatim); a Services section (the integrations in use
+and their status — including the full-dashboard embed settings — and each
 integration's service settings, editable and persisted to `dashhome.json`
-as `board.services`; see Configuration below), the board grid dimensions
-(how many units wide and tall the tile grid is — `board.grid` in
-`dashhome.json`, default 12 × 12), and the live-update interval (how often
-the Hermes push panel polls the backend, persisted to `dashhome.json`). The header's *Edit tiles* toggle switches the
-board into an edit mode: tiles can be dragged by their grip to
-another cell (or resized by dragging the corner handle — every move snaps to
-the grid, and overlaps and drops off the board are refused and the tile
-snaps back); each tile's edit row also carries a remove
-control (one press, no confirm — a Home Assistant tile leaves
-`views.ha_tiles`, a built-in view is hidden; the tile's entity and data are
-never touched, and the tile can be added back from the settings screen);
-the row's edit button opens a modal with that tile's settings — the
-built-in view tile's size step (the width the board uses when it places the
-tile automatically), the Calendar tile's view mode, a Home Assistant
-tile's entity, label, and kind, grouped in labeled sections (size, content,
-Home Assistant) — saved through the same path; placements, removals, and
-the modal's saves are persisted to
-`dashhome.json` the same way (the tile set and order are managed from the
-settings screen).
+as `board.services`; see Configuration below); and an Updates section (the
+live-update interval — how often the calendar widget re-fetches from the
+backend, persisted to `dashhome.json`). The menu bar's *Settings*
+button opens the page; Escape or a click on the backdrop closes it.
 
-Live updates: the Hermes push panel polls the backend on the configured
-interval; the backend fetches fresh data from each configured service on
-every request — except the read-only HA dashboard-config proxy, which caches
-with a short TTL.
+Live updates: the calendar widget polls the backend on the configured
+interval; the Home Assistant module polls entity states on its own fixed
+cadence; the backend fetches fresh data from each configured service on
+every request — except the read-only HA dashboard-config proxy, which
+caches with a short TTL.
 
 The React frontend talks only to the backend API; all integrations live in
 the backend.
 
 ```
 +--------------------------------------------------------------+
-| nginx (:8000) — serves the React (Vite) build: calendar tabs,|
-|   HA dashboard, chat box, markdown panel + push history tabs.|
+| nginx (:8000) — serves the React (Vite) build: the dashboard |
+|   home (date/time, quick-view widgets) and the module pages    |
+|   (Calendar, Home Assistant, Hermes) + the voice chat overlay. |
 |   /api/* is proxied same-origin to the backend; /assets/     |
 |   bundles are immutable; the client router owns other paths. |
 +--------------------------------------------------------------+
@@ -167,8 +163,9 @@ There is also a native Android app (`android/`) — a mobile client for the
 same backend: Calendar (the same tabs, month grid or schedule summary
 per the board's `calendar_mode`), the real Home Assistant dashboard in a
 WebView, the Hermes chat and markdown push feed,
-and Settings. Same data and sections as the web dashboard, laid out for
-phones with an adaptive layout for tablets and other wide displays. The
+and Settings. It keeps the legacy board layout (the tile grid port of the
+same board-file fields) rather than the web's module dashboard, so the
+two clients read the same `dashhome.json` with their own views of it. The
 app talks to the dashhome API (no backend changes needed); see
 [`android/README.md`](android/README.md) for building (Docker — no Android
 SDK on the host) and tests.
@@ -196,21 +193,22 @@ reload) to change what `GET /api/ha/entities` returns without a code
 change. With an empty or missing `ha_entities`, all entities are
 returned.
 
-**Board tiles.** Home Assistant-backed tiles can be added to the board from
-the settings screen's Home Assistant section (or by hand in `views.ha_tiles`
-below): each tile binds to exactly one entity and is either a **button**
-tile (fires the board's allowlisted `toggle` action — the API also
-accepts `turn_on`/`turn_off`, on any entity domain; the toggle button
-wears the switch's current state — a dark button offering *Turn off*
-while the entity is on, a bright button offering *Turn on* while it is
-off, kept in sync with the tile's state polling) or a **visual**
-tile (shows the entity's current state). Entity states are polled by the browser while a
-HA tile is visible — never stored, and the token stays on the server;
+**Board tiles.** Home Assistant-backed tiles are the HA module's tiles,
+added from the settings screen's Modules → Home Assistant section (or by
+hand in `views.ha_tiles` below): each tile binds to exactly one entity and
+is either a **button** tile (fires the board's allowlisted `toggle` action
+— the API also accepts `turn_on`/`turn_off`, on any entity domain; the
+toggle button wears the switch's current state — a dark button offering
+*Turn off* while the entity is on, a bright button offering *Turn on*
+while it is off, kept in sync with the tile's state polling) or a
+**visual** tile (shows the entity's current state). Entity states are
+polled by the browser while the HA module is on screen (its page or its
+dashboard-home widget) — never stored, and the token stays on the server;
 the only write path to HA is `POST /api/ha/service` with the allowlisted
 actions (see the API table).
 
-**Home (iframe).** The Home card embeds the real HA dashboard in an iframe
-at the `HOMEASSISTANT_URL` origin
+**Dashboard embed (iframe).** The HA module's page embeds the real HA
+dashboard in an iframe at the `HOMEASSISTANT_URL` origin
 (the viewer's browser loads HA directly — dashhome's backend being reachable
 does not make HA reachable to the viewer's browser). Two deployment notes:
 
@@ -330,8 +328,8 @@ curl -X POST https://<host>/api/hermes/push \
 
 The token may also be sent as `X-Hermes-Token: <token>` or `?token=<token>`.
 Each push is stored as a dated JSON record under `DATA_DIR/hermes_pushes/`
-(durable across restarts). The dashboard always renders the latest push;
-the History tabs open any previous one.
+(durable across restarts). The web dashboard keeps no push view; the
+records are browsable through the API (the latest and the history).
 
 ### Dashboard config file (`dashhome.json`)
 
@@ -345,12 +343,13 @@ the History tabs open any previous one.
   ],
   "refresh_seconds": 30,
   "ha_embed": { "url_path": null, "token_url": false },
+  "modules": {
+    "calendar": { "enabled": true, "widgets": { "events": true } },
+    "home_assistant": { "enabled": true, "widgets": { "tiles": true } },
+    "hermes": { "enabled": true, "widgets": { "chat": true } }
+  },
   "views": {
-    "order": ["calendar", "chat", "home", "push", "ha-1"],
-    "hidden": [],
     "calendar_mode": "month",
-    "sizes": { "calendar": "m", "chat": "m", "home": "m", "push": "m" },
-    "geometry": { "home": { "x": 1, "y": 2, "w": 3, "h": 2 } },
     "ha_tiles": [{ "id": "ha-1", "entity": "light.kitchen", "kind": "button" }]
   }
 }
@@ -372,12 +371,11 @@ the History tabs open any previous one.
 - `refresh_seconds` — UI polling interval hint (default 30, range 5–3600).
   Editable from the dashboard's settings screen, which persists it here.
 - `grid` — the tile grid's dimensions in units: `{"cols": N, "rows": M}`
-  (1–24 per axis, default 12 × 12). Each unit is an even `1/cols` slice of
-  the board's width and an even `1/rows` slice of its height; the board
-  always spans its full height, and a tile's stored cell must fit within
-  these bounds. Editable from the settings screen's Tiles section, which
-  persists it here; stored placements that fall outside a shrunken grid
-  are repaired back to automatic placement.
+  (1–24 per axis, default 12 × 12). Used by the Android app's board view
+  (the full board-layout port); the web module dashboard does not render a
+  tile grid and leaves the value untouched. Set via `PUT /api/config/grid`
+  (or by hand); stored placements that fall outside a shrunken grid are
+  repaired back to automatic placement.
 - `ha_embed` — the full-dashboard iframe (optional; missing = default
 dashboard, no token in the URL):
   - `url_path` — dashboard `url_path` to embed (`null` = the default
@@ -385,11 +383,21 @@ dashboard, no token in the URL):
     `GET /api/ha/dashboards`).
   - `token_url` — put the long-lived token in the embed URL (server-side
     only). Default `false`. See the notes above.
-- `views` — the dashboard's tile layout (optional; missing = the default
-  board). Also persisted by the settings screen's Tiles section (tile set,
-  order, Home Assistant tiles) and the board's Edit tiles mode (positions,
-  plus the per-tile settings modal's size step (built-in view tiles),
-  Calendar view mode, and HA tile entity/label/kind):
+- `modules` — the dashboard's module state (optional; missing = the
+  first-load derivation from the legacy `views`: every module installed,
+  each widget following what the legacy board was showing). An opaque JSON
+  section owned by the web frontend — the backend stores and passes it
+  through verbatim without interpreting it. The frontend persists the
+  complete section on each save (Settings → Modules): per installed module
+  an `enabled` flag (installed: the module has a menu-bar button and a
+  page) and a `widgets` map of the module's dashboard-home widget options
+  (Calendar: `events`, Home Assistant: `tiles`, Hermes: `chat`).
+- `views` — the legacy tile-layout section. The web module dashboard reads
+  two of its fields — `calendar_mode` (how the Calendar module's page
+  renders) and `ha_tiles` (the Home Assistant module's tiles) — and writes
+  only those two (Settings → Modules); the rest of the section is legacy
+  board data, preserved for board files and the Android app (which keeps
+  the full board-layout port) and no longer rendered by the web board:
   - `order` — the board tile IDs (the four view IDs `calendar`, `chat`,
     `home`, `push` plus every `views.ha_tiles` id) in the tile grid's
     reading order (row by row, left to right); the API always returns it
@@ -397,9 +405,9 @@ dashboard, no token in the URL):
   - `hidden` — the board tile IDs hidden from the board (a subset of the
     board tile IDs); a hidden tile is not rendered and needs no data
     polling.
-  - `calendar_mode` — how the Calendar tile renders: `"month"` (the
-    month grid) or `"schedule"` (a chronological list of upcoming
-    events).
+  - `calendar_mode` — how the Calendar module's page renders: `"month"`
+    (the month grid) or `"schedule"` (a chronological list of upcoming
+    events). Editable from Settings → Modules → Calendar.
   - `sizes` — a per-tile map of board tile ID to size step: `"s"` (a third of
     the grid width), `"m"` (a half, the default), `"l"` (two thirds),
     or `"xl"` (the full row). The step is a fraction of the grid's
@@ -419,12 +427,12 @@ dashboard, no token in the URL):
     non-object) refuse the request with 400 `bad_request`, and
     overlapping entries are dropped with the tile falling back to auto
     placement — the server never serves a colliding layout.
-  - `ha_tiles` — the Home Assistant board tiles, in board order: an `id`
+  - `ha_tiles` — the Home Assistant module's tiles, in board order: an `id`
     (`ha-<name>`, 1–16 lowercase alphanumerics), the bound `entity`
     (entity ID), a `kind` (`"button"` or `"visual"`), and an optional
-    `label` shown on the tile instead of the entity's own label. The
-    settings screen replaces this list wholesale on each save; IDs
-    dropped from the list are also removed from `order`, `hidden`,
+    `label` shown on the tile instead of the entity's own label. Settings
+    → Modules → Home Assistant replaces this list wholesale on each save;
+    IDs dropped from the list are also removed from `order`, `hidden`,
     `sizes`, and `geometry`.
   Hand-edited values are repaired, not rejected: unknown IDs are dropped
   (missing board tile IDs re-appear in the default order), an unknown
@@ -465,15 +473,18 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /healthz` | Liveness probe |
 | `GET /api/config` | Dashboard config + integration status (no secrets) |
 | `PUT /api/config/refresh` | `{"refresh_seconds": n}` (5–3600) → persist to `dashhome.json` (the board file must be writable by the backend), `200 {board}` |
-| `PUT /api/config/grid` | `{"cols": n, "rows": m}` (1–24 per axis; both required) → set the tile grid's dimensions (each unit an even slice of the board's width/height; the board spans its full height) and persist to `dashhome.json` (the board file must be writable by the backend); stored placements that fall outside the new grid are repaired back to automatic placement, `400 bad_grid` for out-of-range values, `400 bad_request` for missing fields, `503` when the board file is missing or not writable, `200 {board}` |
-| `PUT /api/config/views` | `{"order": [...], "hidden": [...], "calendar_mode": "month"\|"schedule", "sizes": {tile: "s"\|"m"\|"l"\|"xl"}, "geometry": {tile: {"x": n, "y": n, "w": n, "h": n} \| null}, "ha_tiles": [...]}` (any subset of the fields; omitted fields keep their value, `sizes`/`geometry` change only the tiles they list, a `null` geometry entry clears that tile's placement, and `ha_tiles` replaces the list) → persist the dashboard's tile layout to `dashhome.json` (the board file must be writable by the backend); placements that fall outside the board are refused with `400 bad_views` (as are other invalid field values), and overlapping stored entries are dropped on load and on save — the tile falls back to automatic placement — `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/grid` | `{"cols": n, "rows": m}` (1–24 per axis; both required) → set the tile grid's dimensions (used by the Android app's board view; the web module dashboard leaves the value untouched) and persist to `dashhome.json` (the board file must be writable by the backend); stored placements that fall outside the new grid are repaired back to automatic placement, `400 bad_grid` for out-of-range values, `400 bad_request` for missing fields, `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/views` | `{"calendar_mode": "month"\|"schedule", "ha_tiles": [...]}` (any subset; omitted fields keep their value, `ha_tiles` replaces the list) — the web module dashboard's half of the legacy views section (the Calendar module's page view, the Home Assistant module's tiles); the legacy layout fields (`order`, `hidden`, `sizes`, `geometry`) remain accepted and repaired as before (the Android app's board port) → persist to `dashhome.json` (the board file must be writable by the backend); invalid field values are refused with `400 bad_views`, `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/modules` | The dashboard's module state (a JSON object — the section is opaque to the backend, stored and echoed back verbatim; a non-object or > 64 KiB body is refused with `400 bad_modules`) → persist to `dashhome.json` as `board.modules` (the board file must be writable by the backend), `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/calendars` | `{"calendars": [{"id": "…", "label": "…"}]}` (a full-list replacement; an empty list restores "show every calendar visible to the credentials") → persist the Calendar module's configured calendars to `dashhome.json` (the board file must be writable by the backend); bad entries are refused with `400 bad_calendars`, `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |
 | `GET /api/config/services` | Masked service settings for the settings screen: per field the UI-set value, the environment fallback, and whether each layer is set; secret fields (tokens and credentials) carry only the set booleans, never a value |
 | `PUT /api/config/services` | `{"homeassistant": {...}, "google": {...}, "hermes_chat": {...}, "hermes_push": {...}}` (any subset; a field omitted or null keeps its value, an empty string clears the UI value back to the environment fallback, a non-empty string sets it; an update that changes nothing is a no-op) → persist the service settings to `dashhome.json` (`board.services`; the board file must be writable by the backend), `400 bad_request` for a malformed body, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, services, integrations}` |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |
 | `POST /api/ha/service` | `{"entity_id": "light.kitchen", "action": "toggle"\|"turn_on"\|"turn_off"}` → calls the HA service matching the action on that entity (only these three actions are accepted, on any entity domain, via `homeassistant.toggle`/`turn_on`/`turn_off`), `404 ha_entity_not_found`, `502 homeassistant_unavailable` when HA cannot be reached, `503 homeassistant_not_configured`, `200 {ok: true}` |
-| `GET /api/ha/embed-url` | Fully-formed iframe URL for the Home card's dashboard embed (token only when `ha_embed.token_url`) |
+| `GET /api/ha/embed-url` | Fully-formed iframe URL for the Home Assistant module page's dashboard embed (token only when `ha_embed.token_url`) |
 | `GET /api/ha/dashboards?reload=1` | Dashboard inventory (metadata only; `reload` bypasses the TTL cache) |
 | `GET /api/ha/dashboard/:path?reload=1` | One dashboard's full config JSON (pass-through); `:path` empty (i.e. `/api/ha/dashboard[/]`) = default dashboard |
 | `POST /api/hermes/chat` | `{message, conversation}` → `{reply}` |
@@ -494,8 +505,10 @@ into friendly setup notes.
   compare); leaving `HERMES_PUSH_TOKEN` empty disables ingestion.
 - Push record IDs are validated against a strict pattern (no path
   traversal).
-- Markdown from Hermes is rendered with `react-markdown` **without**
-  raw-HTML support, so pushed content cannot inject HTML.
+- Markdown from Hermes is stored as-is under `DATA_DIR/hermes_pushes/`;
+  the web dashboard renders no push view, and where pushed markdown is
+  rendered (the Android app) raw HTML is not enabled, so pushed content
+  cannot inject HTML.
 - `GET /api/config` exposes only non-secret board settings and per-integration
   booleans; tokens and credentials (in `.env` or `dashhome.json`) are never
   included in API responses — `GET /api/config/services` reports only

@@ -53,18 +53,13 @@ describe('api.setRefreshSeconds', () => {
 })
 
 describe('api.setViews', () => {
-  it('PUTs the view layout and returns the persisted board', async () => {
+  it('PUTs the calendar page mode and returns the persisted board', async () => {
     const board: ApiBoard = {
       ha_entities: [],
       ha_labels: {},
       calendars: [],
       refresh_seconds: 45,
-      views: {
-        order: ['chat', 'calendar', 'home', 'push'],
-        hidden: ['push'],
-        calendar_mode: 'schedule',
-        sizes: { calendar: 'm', chat: 'm', home: 'm', push: 'm' },
-      },
+      views: { order: [], hidden: [], calendar_mode: 'schedule', sizes: {}, ha_tiles: [] },
     }
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ board }), {
@@ -74,46 +69,38 @@ describe('api.setViews', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const got = await api.setViews({ order: ['chat', 'calendar', 'home', 'push'] })
-    expect(got.views?.order).toEqual(['chat', 'calendar', 'home', 'push'])
+    const got = await api.setViews({ calendar_mode: 'schedule' })
+    expect(got.views?.calendar_mode).toBe('schedule')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/config/views')
     expect(init.method).toBe('PUT')
-    expect(JSON.parse(String(init.body))).toEqual({ order: ['chat', 'calendar', 'home', 'push'] })
+    expect(JSON.parse(String(init.body))).toEqual({ calendar_mode: 'schedule' })
   })
 
-  it('PUTs a per-tile size change', async () => {
-    const board: ApiBoard = {
-      ha_entities: [],
-      ha_labels: {},
-      calendars: [],
-      refresh_seconds: 45,
-      views: {
-        order: ['calendar', 'chat', 'home', 'push'],
-        hidden: [],
-        calendar_mode: 'month',
-        sizes: { calendar: 'xl', chat: 'm', home: 'm', push: 'm' },
-      },
-    }
+  it('sends the ha_tiles list (a full replacement)', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ board }), {
+      new Response(JSON.stringify({ board: { ha_entities: [], ha_labels: {}, calendars: [], refresh_seconds: 45 } }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const got = await api.setViews({ sizes: { calendar: 'xl' } })
-    expect(got.views?.sizes?.calendar).toBe('xl')
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('/api/config/views')
-    expect(init.method).toBe('PUT')
-    // Only the changed tile's size is sent (the server keeps the rest).
-    expect(JSON.parse(String(init.body))).toEqual({ sizes: { calendar: 'xl' } })
+    await api.setViews({
+      ha_tiles: [
+        { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
+        { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
+      ],
+    })
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({
+      ha_tiles: [
+        { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
+        { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
+      ],
+    })
   })
 
   it('surfaces backend validation errors as ApiError', async () => {
@@ -121,17 +108,153 @@ describe('api.setViews', () => {
       new Response(
         JSON.stringify({
           error: 'bad_views',
-          detail: 'views.order must be a permutation of calendar, chat, home, push',
+          detail: 'views.ha_tiles: bad tile id',
         }),
         { status: 400, headers: { 'Content-Type': 'application/json' } },
       ),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const p = api.setViews({ order: ['calendar', 'chat', 'home'] })
+    const p = api.setViews({ ha_tiles: [{ id: 'nope', entity: 'light.x', kind: 'button' }] })
     await expect(p).rejects.toMatchObject({
       status: 400,
       code: 'bad_views',
+    })
+  })
+
+  it('surfaces a 503 (no board file) as an ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'no_board_file', detail: 'board file not found: dashhome.json' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(api.setViews({ calendar_mode: 'schedule' })).rejects.toMatchObject({
+      status: 503,
+      code: 'no_board_file',
+    })
+  })
+})
+
+describe('api.setModules', () => {
+  it('PUTs the complete modules section and returns the persisted board', async () => {
+    const section = {
+      calendar: { enabled: true, widgets: { events: true } },
+      home_assistant: { enabled: true, widgets: { tiles: false } },
+      hermes: { enabled: true, widgets: { chat: true } },
+    }
+    const board: ApiBoard = {
+      ha_entities: [],
+      ha_labels: {},
+      calendars: [],
+      refresh_seconds: 45,
+      modules: section,
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ board }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setModules(section)
+    expect(got.modules).toEqual(section)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/modules')
+    expect(init.method).toBe('PUT')
+    // the section itself is the body (the backend stores it verbatim)
+    expect(JSON.parse(String(init.body))).toEqual(section)
+  })
+
+  it('surfaces a 503 (no board file) as an ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'no_board_file', detail: 'board file not found' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(api.setModules({})).rejects.toMatchObject({ status: 503, code: 'no_board_file' })
+  })
+})
+
+describe('api.setCalendars', () => {
+  it('PUTs the configured calendars (a full replacement) and returns the board', async () => {
+    const board: ApiBoard = {
+      ha_entities: [],
+      ha_labels: {},
+      calendars: [{ id: 'me@example.com', label: 'Work' }],
+      refresh_seconds: 45,
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ board }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setCalendars([{ id: 'me@example.com', label: 'Work' }])
+    expect(got.calendars).toEqual([{ id: 'me@example.com', label: 'Work' }])
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/calendars')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({
+      calendars: [{ id: 'me@example.com', label: 'Work' }],
+    })
+  })
+})
+
+describe('api.setHAAEmbed', () => {
+  it('PUTs the embed settings and returns the board', async () => {
+    const board: ApiBoard = {
+      ha_entities: [],
+      ha_labels: {},
+      calendars: [],
+      refresh_seconds: 45,
+      ha_embed: { url_path: 'energy', token_url: true },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ board }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    // An empty path is normalized to null by the caller (the HA module's
+    // config); the api layer sends what it is given.
+    const got = await api.setHAAEmbed({ url_path: 'energy', token_url: true })
+    expect(got.ha_embed).toEqual({ url_path: 'energy', token_url: true })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/ha-embed')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ url_path: 'energy', token_url: true })
+  })
+
+  it('surfaces a board-file failure as an ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: 'no_board_file', detail: 'no board file configured (set CONFIG_FILE)' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    await expect(api.setHAAEmbed({ url_path: 'energy', token_url: false })).rejects.toMatchObject({
+      status: 503,
+      code: 'no_board_file',
     })
   })
 })
@@ -150,83 +273,6 @@ describe('api.getHAAEmbedURL', () => {
     expect(url).toBe('https://ha.local/')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/ha/embed-url')
-  })
-})
-
-describe('api.setViews geometry and ha_tiles', () => {
-  const board = {
-    ha_entities: [],
-    ha_labels: {},
-    calendars: [],
-    refresh_seconds: 45,
-    views: {
-      order: ['calendar', 'chat', 'home', 'push', 'ha-livingroom'],
-      hidden: [],
-      calendar_mode: 'month',
-      sizes: { calendar: 'm', chat: 'm', home: 'm', push: 'm', 'ha-livingroom': 's' },
-      geometry: { calendar: { x: 1, y: 1, w: 3, h: 1 } },
-      ha_tiles: [{ id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' }],
-    },
-  }
-  const stub = (status = 200, body: unknown = { board }) => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    return fetchMock
-  }
-
-  it('PUTs a placement change and returns the persisted board', async () => {
-    const saved = {
-      ...board,
-      views: { ...board.views, geometry: { calendar: { x: 4, y: 2, w: 2, h: 2 } } },
-    }
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ board: saved }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-    const got = await api.setViews({ geometry: { calendar: { x: 4, y: 2, w: 2, h: 2 } } })
-    expect(got.views?.geometry?.calendar).toEqual({ x: 4, y: 2, w: 2, h: 2 })
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('/api/config/views')
-    expect(JSON.parse(String(init.body))).toEqual({ geometry: { calendar: { x: 4, y: 2, w: 2, h: 2 } } })
-  })
-
-  it('sends a null geometry entry to clear a placement', async () => {
-    const fetchMock = stub()
-    await api.setViews({ geometry: { calendar: null } })
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual({ geometry: { calendar: null } })
-  })
-
-  it('sends the ha_tiles list (a full replacement) with the order', async () => {
-    const fetchMock = stub()
-    await api.setViews({
-      order: ['calendar', 'chat', 'home', 'push', 'ha-livingroom', 'ha-temp'],
-      ha_tiles: [
-        { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
-        { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
-      ],
-    })
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(JSON.parse(String(init.body))).toEqual({
-      order: ['calendar', 'chat', 'home', 'push', 'ha-livingroom', 'ha-temp'],
-      ha_tiles: [
-        { id: 'ha-livingroom', entity: 'light.living_room', kind: 'button' },
-        { id: 'ha-temp', entity: 'sensor.living_room_temperature', kind: 'visual', label: 'Temp' },
-      ],
-    })
-  })
-
-  it('surfaces a 503 (no board file) as an ApiError', async () => {
-    stub(503, { error: 'no_board_file', detail: 'board file not found: dashhome.json' })
-    await expect(api.setViews({ sizes: { chat: 'l' } })).rejects.toMatchObject({
-      status: 503,
-      code: 'no_board_file',
-    })
   })
 })
 
