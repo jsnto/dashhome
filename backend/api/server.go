@@ -360,9 +360,9 @@ func (s *Server) putConfigModules(c *gin.Context) {
 // putConfigCalendars replaces the configured calendar list (board.calendars)
 // with the provided entries ({id, label} pairs; an empty list restores
 // "show every calendar visible to the credentials"), persists the whole
-// board to the board file, and answers with the saved board. Blank or
-// duplicate IDs are dropped (first occurrence wins). Same exposure as the
-// other config endpoints.
+// board to the board file, and answers with the saved board. Duplicate IDs
+// are dropped (first occurrence wins); a blank ID is refused with
+// 400 bad_calendars. Same exposure as the other config endpoints.
 func (s *Server) putConfigCalendars(c *gin.Context) {
 	var req struct {
 		Calendars []config.CalendarRef `json:"calendars"`

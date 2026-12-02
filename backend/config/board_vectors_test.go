@@ -106,7 +106,7 @@ func TestBoardVectorGeometry(t *testing.T) {
 		t.Run(v.Name, func(t *testing.T) {
 			// The raw map goes through the board file's own tolerant
 			// decode (unknown units dropped entry-wise), the same
-			// boundary the web/Android suites apply to the same JSON.
+			// boundary the Android suite applies to the same JSON.
 			rawData, err := json.Marshal(v.Raw)
 			if err != nil {
 				t.Fatalf("encode raw: %v", err)
@@ -225,7 +225,7 @@ func TestBoardVectorNextHATileID(t *testing.T) {
 // (HAEntityLabel): the stored label as-is (no trim - a blank label is
 // kept, not trimmed away), else the entity's own label, else the entity
 // id. This is the source of truth the client tileName copies converge on
-// (the display_names group, asserted by the web/Android suites).
+// (the display_names group, asserted by the Android suite).
 func TestBoardVectorServerLabelFallback(t *testing.T) {
 	var f struct {
 		ServerLabelFallback []struct {
@@ -248,7 +248,7 @@ func TestBoardVectorServerLabelFallback(t *testing.T) {
 
 // TestBoardVectorStepVocabulary pins the server's side of the size-step
 // vocabulary: the accepted step set is exactly the fixture's steps (the
-// web/Android suites assert the labels, fractions, and the stepWidth
+// Android suite asserts the labels, fractions, and the stepWidth
 // widths from the same file).
 func TestBoardVectorStepVocabulary(t *testing.T) {
 	var f struct {

@@ -104,16 +104,18 @@ export default function HAPage({
       <section className="card page-ha-embed">
         <div className="card-head">
           <h2>Home Assistant dashboard</h2>
-          {url && !err && (
+          {(url && !err) || err ? (
             <div className="card-head-actions">
-              <a
-                className="btn small"
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open in new tab
-              </a>
+              {url && !err && (
+                <a
+                  className="btn small"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open in new tab
+                </a>
+              )}
               <button
                 className="btn ghost small"
                 onClick={() => setKey((k) => k + 1)}
@@ -121,7 +123,7 @@ export default function HAPage({
                 Reload
               </button>
             </div>
-          )}
+          ) : null}
         </div>
         {haOff || !haConfigured ? (
           <p className="note">

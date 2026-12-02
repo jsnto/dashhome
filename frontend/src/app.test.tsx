@@ -483,6 +483,20 @@ describe('Settings: the Modules page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.querySelector('.home-time')).toBeTruthy())
     expect(document.querySelector('.month-grid')).toBeNull()
+
+    // Re-enabling the removed module in the same session must not
+    // re-activate its page without a click (the raw view state fell back
+    // to the dashboard home when the module was removed).
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar module installed' }))
+    await waitFor(() =>
+      expect(
+        (board.modules as Record<string, { enabled: boolean }>).calendar.enabled,
+      ).toBe(true),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(document.querySelector('.home-time')).toBeTruthy())
+    expect(document.querySelector('.month-grid')).toBeNull()
   })
 
   it('persists the module config edits through the module’s own endpoints', async () => {
