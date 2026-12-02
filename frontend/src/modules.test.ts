@@ -8,11 +8,12 @@ import {
   type ModulesState,
 } from './modules'
 
-/** All three modules installed, every widget on: the fresh-board state. */
-const everythingOn: ModulesState = {
+/** The fresh-board state: every module installed; the Calendar and
+ *  Hermes widgets on, the Home Assistant widget off (no tiles to show). */
+const freshBoard: ModulesState = {
   byId: {
     calendar: { enabled: true, widgets: { events: true } },
-    home_assistant: { enabled: true, widgets: { tiles: true } },
+    home_assistant: { enabled: true, widgets: { tiles: false } },
     hermes: { enabled: true, widgets: { chat: true } },
   },
 }
@@ -36,9 +37,9 @@ describe('the module specs', () => {
 })
 
 describe('normalizeModulesState', () => {
-  it('with no section and no legacy board: everything installed, every widget on', () => {
-    expect(normalizeModulesState(undefined, null)).toEqual(everythingOn)
-    expect(normalizeModulesState('garbage', null)).toEqual(everythingOn)
+  it('with no section and no legacy board: every module installed, Calendar and Hermes widgets on, HA widget off (no tiles)', () => {
+    expect(normalizeModulesState(undefined, null)).toEqual(freshBoard)
+    expect(normalizeModulesState('garbage', null)).toEqual(freshBoard)
   })
 
   it('derives the first-load state from the legacy board (what it was showing)', () => {
@@ -76,7 +77,7 @@ describe('normalizeModulesState', () => {
       } as never,
       null,
     )
-    expect(s).toEqual(everythingOn)
+    expect(s).toEqual(freshBoard)
   })
 
   it('honors the section: disabled modules and off widgets', () => {
@@ -99,7 +100,7 @@ describe('normalizeModulesState', () => {
 
   it('ignores unknown module ids (a hand-edited section must not crash the board)', () => {
     const s = normalizeModulesState({ bogus: { enabled: true } } as never, null)
-    expect(s).toEqual(everythingOn)
+    expect(s).toEqual(freshBoard)
     expect('bogus' in s.byId).toBe(false)
   })
 
@@ -148,7 +149,7 @@ describe('modulesPayload', () => {
 
 describe('widgetOn / enabledModules', () => {
   it('a widget is on only when its module is installed and the option is enabled', () => {
-    expect(widgetOn(everythingOn, 'calendar')).toBe(true)
+    expect(widgetOn(freshBoard, 'calendar')).toBe(true)
     const s = normalizeModulesState(
       { home_assistant: { enabled: false, widgets: { tiles: true } } } as never,
       null,
@@ -162,7 +163,7 @@ describe('widgetOn / enabledModules', () => {
   })
 
   it('the menu-bar modules are the installed ones, in menu order', () => {
-    expect(enabledModules(everythingOn).map((m) => m.id)).toEqual([
+    expect(enabledModules(freshBoard).map((m) => m.id)).toEqual([
       'calendar',
       'home_assistant',
       'hermes',

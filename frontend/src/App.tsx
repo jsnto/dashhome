@@ -61,14 +61,21 @@ export default function App() {
   // from the board file).
   const haTiles: HABoardTile[] = useMemo(() => cfg?.board.views?.ha_tiles ?? [], [cfg])
 
+  // A module whose page is on screen gets removed (from Settings →
+  // Modules): fall back to the dashboard home instead of sitting on a
+  // page with no menu button.
+  const currentView: MenuView =
+    view === 'home' || modules.byId[view as ModuleId]?.enabled ? view : 'home'
+
   // Home Assistant entity states are polled while the HA module is on
-  // screen: its page, or its dashboard-home widget.
+  // screen: its page, or its dashboard-home widget (the effective view,
+  // so a removed module's stale page never keeps the poll alive).
   const haActive =
     cfg !== null &&
-    ((view === 'home' &&
+    ((currentView === 'home' &&
       modules.byId.home_assistant.enabled &&
       modules.byId.home_assistant.widgets.tiles === true) ||
-      view === 'home_assistant')
+      currentView === 'home_assistant')
   const { entities, haOff, refresh: refreshHA } = useHAEntities(haActive)
 
   useEffect(() => {
@@ -86,12 +93,6 @@ export default function App() {
       .then(setCfg)
       .catch(() => {})
   }, [showSettings])
-
-  // A module whose page is on screen gets removed (from Settings →
-  // Modules): fall back to the dashboard home instead of sitting on a
-  // page with no menu button.
-  const currentView: MenuView =
-    view === 'home' || modules.byId[view as ModuleId]?.enabled ? view : 'home'
 
   const onBoard = (board: ApiBoard) => setCfg((c) => (c ? { ...c, board } : c))
   const onIntegrations = (integrations: ApiConfig['integrations']) =>
@@ -135,6 +136,8 @@ export default function App() {
             haOff={haOff}
             onService={refreshHA}
             haConfigured={cfg.integrations.homeassistant}
+            haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
+            haEmbedToken={cfg.board.ha_embed?.token_url === true}
           />
         ) : (
           <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />

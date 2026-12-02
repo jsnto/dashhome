@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -57,22 +56,30 @@ func TestModulesPassthroughAcrossWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stored struct {
-		Modules json.RawMessage `json:"modules"`
-	}
+	var stored Board
 	if err := json.Unmarshal(data, &stored); err != nil {
 		t.Fatalf("board file no longer parses: %v\n%s", err, data)
 	}
 	if !modulesSemanticEqual(t, stored.Modules, modulesSection) {
 		t.Errorf("board file modules after SetRefreshSeconds = %s, want %s", stored.Modules, modulesSection)
 	}
-	for _, legacy := range []string{`"climate.thermo"`, `"energy"`, `"ha-1"`, `"calendar_mode": "month"`, `"push"`} {
-		if !strings.Contains(string(data), legacy) {
-			t.Errorf("board file lost legacy data %s after SetRefreshSeconds", legacy)
-		}
+	if len(stored.HAEntityIDs) != 1 || stored.HAEntityIDs[0] != "climate.thermo" ||
+		stored.HALabels["climate.thermo"] != "Living heat" {
+		t.Errorf("board file lost ha_entities/ha_labels after SetRefreshSeconds: %+v", stored)
 	}
-	if !strings.Contains(string(data), `"refresh_seconds": 60`) {
-		t.Errorf("refresh_seconds not saved:\n%s", data)
+	if stored.HAEmbed == nil || stored.HAEmbed.URLPath == nil || *stored.HAEmbed.URLPath != "energy" {
+		t.Errorf("board file lost ha_embed after SetRefreshSeconds: %+v", stored.HAEmbed)
+	}
+	if stored.Views == nil ||
+		stored.Views.CalendarMode != "month" ||
+		!containsString(stored.Views.Order, "push") ||
+		!containsString(stored.Views.Hidden, "push") ||
+		len(stored.Views.HATiles) != 1 || stored.Views.HATiles[0].ID != "ha-1" ||
+		stored.Views.HATiles[0].Entity != "light.kitchen" || stored.Views.HATiles[0].Kind != "button" {
+		t.Errorf("board file lost views after SetRefreshSeconds: %+v", stored.Views)
+	}
+	if stored.RefreshSeconds != 60 {
+		t.Errorf("refresh_seconds = %d, want 60 (saved): %s", stored.RefreshSeconds, data)
 	}
 
 	// And a fresh load sees the same section.
@@ -83,6 +90,16 @@ func TestModulesPassthroughAcrossWrites(t *testing.T) {
 	if !modulesSemanticEqual(t, cfg2.Board.Modules, modulesSection) {
 		t.Fatalf("reloaded modules = %s", cfg2.Board.Modules)
 	}
+}
+
+// containsString reports whether list contains s.
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // modulesSemanticEqual reports whether raw and want decode to the same
@@ -135,8 +152,15 @@ func TestSetModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `"modules"`) || !strings.Contains(string(data), `"refresh_seconds": 30`) {
-		t.Errorf("board file after SetModules = %s", data)
+	var stored Board
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatalf("board file no longer parses: %v\n%s", err, data)
+	}
+	if !modulesSemanticEqual(t, stored.Modules, `{"calendar": {"enabled": true}}`) {
+		t.Errorf("board file modules after SetModules = %s", stored.Modules)
+	}
+	if stored.RefreshSeconds != 30 {
+		t.Errorf("refresh_seconds = %d, want 30 (untouched): %s", stored.RefreshSeconds, data)
 	}
 
 	// Replacing the section overwrites it wholesale.
@@ -243,7 +267,11 @@ func TestSetHAEmbed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), `"ha_embed"`) {
-		t.Errorf("board file kept ha_embed after clearing:\n%s", data)
+	var stored Board
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatalf("board file no longer parses: %v\n%s", err, data)
+	}
+	if stored.HAEmbed != nil {
+		t.Errorf("board file kept ha_embed after clearing: %+v", stored.HAEmbed)
 	}
 }

@@ -42,9 +42,7 @@ export interface HADashboard {
   title: string
   icon?: string
   require_admin?: boolean
-  require_auth?: boolean
   show_in_sidebar?: boolean
-  type?: string
 }
 
 /** Error returned by the backend as {error, detail}. */

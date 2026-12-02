@@ -67,7 +67,15 @@ function stubServer(opts: {
     ha_labels: {},
     calendars: [],
     refresh_seconds: 30,
-    views: (opts.views ?? null) as never,
+    // The real API always sends a complete, normalized views section
+    // (never null): a fresh board has no hidden tiles and no HA tiles.
+    views: (opts.views ?? {
+      order: [],
+      hidden: [],
+      calendar_mode: 'month',
+      sizes: {},
+      ha_tiles: [],
+    }) as never,
     modules: null,
     ha_embed: null,
   }
@@ -177,7 +185,8 @@ describe('the dashboard home (the main page)', () => {
     render(<App />)
 
     // A fresh board (no modules section, no legacy views) installs every
-    // module with every widget on: the three widget cards render.
+    // module: the Calendar and Hermes widgets are on; the Home Assistant
+    // widget is off until tiles are configured (no tiles to show).
     await screen.findByText('Upcoming events')
     await screen.findByText('Standup')
 
@@ -190,10 +199,7 @@ describe('the dashboard home (the main page)', () => {
     expect(screen.getByText('Home Assistant — not configured')).toBeTruthy()
     expect(screen.getByText('Hermes — not configured')).toBeTruthy()
     expect(screen.getByText('Standup').closest('.widget-events')).toBeTruthy()
-    expect(screen.getByText('Tiles')).toBeTruthy()
-    // No HA tiles configured on this board: the widget shows its note
-    // (the entity list alone does not add rows).
-    expect(screen.getByText(/No Home Assistant tiles yet/)).toBeTruthy()
+    expect(screen.queryByText('Tiles')).toBeNull()
     expect(screen.getByText('Conversation')).toBeTruthy()
 
     // The bottom menu bar: the home, the three module buttons, Settings.
@@ -432,7 +438,7 @@ describe('Settings: the Modules page', () => {
     expect(screen.queryByText('Upcoming events')).toBeNull()
     // The other modules are untouched.
     expect(screen.getByRole('button', { name: 'Hermes' })).toBeTruthy()
-    expect(screen.getByText('Tiles')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Home Assistant' })).toBeTruthy()
   })
 
   it('disabling a widget keeps the module installed (the menu button stays)', async () => {

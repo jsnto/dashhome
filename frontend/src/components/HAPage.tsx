@@ -24,6 +24,8 @@ export default function HAPage({
   haOff,
   onService,
   haConfigured,
+  haEmbedPath,
+  haEmbedToken,
 }: {
   tiles: HABoardTile[]
   entities: Record<string, HAEntity>
@@ -31,14 +33,19 @@ export default function HAPage({
   onService: () => void
   /** From the integration status (GET /api/config). */
   haConfigured: boolean
+  /** The saved embed settings (board.ha_embed); the embed URL re-fetches
+   *  when they change (settings saves refresh the board, but nothing
+   *  else would re-fetch the URL for a still-mounted page). */
+  haEmbedPath: string
+  haEmbedToken: boolean
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<ApiError | null>(null)
   const [key, setKey] = useState(0)
 
-  // The embed-URL lifecycle: fetch on mount (and when a reload is
-  // requested via the key); a failed fetch is a friendly note, not a
-  // broken page.
+  // The embed-URL lifecycle: fetch on mount, when the saved embed
+  // settings change, or when a reload is requested via the key; a failed
+  // fetch is a friendly note, not a broken page.
   useEffect(() => {
     if (haOff || !haConfigured) return
     let cancelled = false
@@ -54,7 +61,7 @@ export default function HAPage({
     return () => {
       cancelled = true
     }
-  }, [key, haOff, haConfigured])
+  }, [key, haOff, haConfigured, haEmbedPath, haEmbedToken])
 
   return (
     <div className="page page-ha">

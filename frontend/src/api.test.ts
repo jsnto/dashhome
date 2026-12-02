@@ -242,19 +242,19 @@ describe('api.setHAAEmbed', () => {
     expect(JSON.parse(String(init.body))).toEqual({ url_path: 'energy', token_url: true })
   })
 
-  it('surfaces an invalid url_path as an ApiError', async () => {
+  it('surfaces a board-file failure as an ApiError', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
         new Response(
-          JSON.stringify({ error: 'bad_ha_embed', detail: 'ha_embed.url_path must start with /' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } },
+          JSON.stringify({ error: 'no_board_file', detail: 'no board file configured (set CONFIG_FILE)' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
         ),
       ),
     )
-    await expect(api.setHAAEmbed({ url_path: 'no-slash', token_url: false })).rejects.toMatchObject({
-      status: 400,
-      code: 'bad_ha_embed',
+    await expect(api.setHAAEmbed({ url_path: 'energy', token_url: false })).rejects.toMatchObject({
+      status: 503,
+      code: 'no_board_file',
     })
   })
 })

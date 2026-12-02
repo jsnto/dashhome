@@ -24,6 +24,11 @@ export default function HAModuleConfig({
   const tiles = cfg.board.views?.ha_tiles ?? []
   const [entities, setEntities] = useState<HAEntity[] | null>(null)
   const [haOff, setHaOff] = useState(false)
+  // The component's own saves are in flight (the `busy` prop only tracks
+  // the modules-section save): a full-list save must not issue while its
+  // own previous one is still pending (it would be built from the same
+  // stale board and last-write-wins would drop it).
+  const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<ApiError | null>(null)
   const [entity, setEntity] = useState('')
   const [kind, setKind] = useState<HAKind>('button')
@@ -71,7 +76,7 @@ export default function HAModuleConfig({
         if (!on) return
         setDashboards(
           ds
-            .filter((d) => !d.require_admin || !d.require_auth)
+            .filter((d) => !d.require_admin)
             .map((d) => ({ url_path: d.url_path, title: d.title })),
         )
       })
@@ -87,8 +92,9 @@ export default function HAModuleConfig({
   // list renders from the board, so a failed save needs no rollback: the
   // board is unchanged server-side, and the error surfaces below.
   const persistTiles = (next: HABoardTile[]) => {
-    if (busy) return
+    if (busy || saving) return
     setErr(null)
+    setSaving(true)
     api
       .setViews({ ha_tiles: next })
       .then((board) => {
@@ -101,6 +107,7 @@ export default function HAModuleConfig({
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
         ),
       )
+      .finally(() => setSaving(false))
   }
 
   const add = () => {
@@ -123,8 +130,9 @@ export default function HAModuleConfig({
   }
 
   const saveEmbed = () => {
-    if (busy) return
+    if (busy || saving) return
     setErr(null)
+    setSaving(true)
     const path = embedPath.trim()
     api
       .setHAAEmbed({
@@ -137,6 +145,7 @@ export default function HAModuleConfig({
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
         ),
       )
+      .finally(() => setSaving(false))
   }
 
   const embedDirty =
@@ -168,7 +177,7 @@ export default function HAModuleConfig({
               <div className="view-controls">
                 <button
                   className="btn small danger"
-                  disabled={busy}
+                  disabled={busy || saving}
                   onClick={() => remove(t.id)}
                   aria-label={`Remove ${tileName(t.id, { ha_tiles: tiles })} tile`}
                 >
@@ -209,7 +218,7 @@ export default function HAModuleConfig({
               placeholder="light.kitchen"
               aria-label="Home Assistant entity"
               required
-              disabled={busy}
+              disabled={busy || saving}
             />
           </div>
           <datalist id="ha-entity-options">
@@ -229,7 +238,7 @@ export default function HAModuleConfig({
                 className={kind === 'button' ? 'tab on' : 'tab'}
                 aria-pressed={kind === 'button'}
                 onClick={() => setKind('button')}
-                disabled={busy}
+                disabled={busy || saving}
               >
                 Button
               </button>
@@ -238,7 +247,7 @@ export default function HAModuleConfig({
                 className={kind === 'visual' ? 'tab on' : 'tab'}
                 aria-pressed={kind === 'visual'}
                 onClick={() => setKind('visual')}
-                disabled={busy}
+                disabled={busy || saving}
               >
                 Visual
               </button>
@@ -257,15 +266,15 @@ export default function HAModuleConfig({
               onChange={(e) => setLabel(e.target.value)}
               placeholder="Kitchen"
               aria-label="Tile label"
-              disabled={busy}
+              disabled={busy || saving}
             />
           </div>
           <button
             className="btn"
             type="submit"
-            disabled={busy || entity.trim() === ''}
+            disabled={busy || saving || entity.trim() === ''}
           >
-            {busy ? 'Saving…' : 'Add tile'}
+            {busy || saving ? 'Saving…' : 'Add tile'}
           </button>
         </form>
       )}
@@ -291,7 +300,7 @@ export default function HAModuleConfig({
           onChange={(e) => setEmbedPath(e.target.value)}
           placeholder="Default dashboard"
           aria-label="Embedded HA dashboard url_path"
-          disabled={busy || haOff}
+          disabled={busy || saving || haOff}
         />
       </div>
       <datalist id="ha-dashboard-options">
@@ -316,7 +325,7 @@ export default function HAModuleConfig({
             checked={embedToken}
             onChange={(e) => setEmbedToken(e.target.checked)}
             aria-label="Pass the token in the embed URL"
-            disabled={busy || haOff}
+            disabled={busy || saving || haOff}
           />
           {embedToken ? 'On' : 'Off'}
         </label>
@@ -324,10 +333,10 @@ export default function HAModuleConfig({
       <button
         className="btn"
         type="button"
-        disabled={busy || !embedDirty || haOff}
+        disabled={busy || saving || !embedDirty || haOff}
         onClick={saveEmbed}
       >
-        {busy ? 'Saving…' : 'Save embed settings'}
+        {busy || saving ? 'Saving…' : 'Save embed settings'}
       </button>
 
       {err && (

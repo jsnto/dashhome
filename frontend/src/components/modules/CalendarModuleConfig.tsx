@@ -22,13 +22,19 @@ export default function CalendarModuleConfig({
   const mode: CalendarMode =
     cfg.board.views?.calendar_mode === 'schedule' ? 'schedule' : 'month'
   const calendars = cfg.board.calendars ?? []
+  // The component's own saves are in flight (the `busy` prop only tracks
+  // the modules-section save): a full-list save must not issue while its
+  // own previous one is still pending (it would be built from the same
+  // stale board and last-write-wins would drop it).
+  const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<ApiError | null>(null)
   const [calId, setCalId] = useState('')
   const [calLabel, setCalLabel] = useState('')
 
   const setMode = (m: CalendarMode) => {
-    if (busy || m === mode) return
+    if (busy || saving || m === mode) return
     setErr(null)
+    setSaving(true)
     api
       .setViews({ calendar_mode: m })
       .then((board) => onBoard?.(board))
@@ -37,11 +43,13 @@ export default function CalendarModuleConfig({
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
         ),
       )
+      .finally(() => setSaving(false))
   }
 
   const removeCalendar = (id: string) => {
-    if (busy) return
+    if (busy || saving) return
     setErr(null)
+    setSaving(true)
     api
       .setCalendars(calendars.filter((c) => c.id !== id))
       .then((board) => onBoard?.(board))
@@ -50,13 +58,15 @@ export default function CalendarModuleConfig({
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
         ),
       )
+      .finally(() => setSaving(false))
   }
 
   const addCalendar = (e: FormEvent) => {
     e.preventDefault()
     const id = calId.trim()
-    if (id === '' || busy) return
+    if (id === '' || busy || saving) return
     setErr(null)
+    setSaving(true)
     api
       .setCalendars([...calendars, { id, label: calLabel.trim() }])
       .then((board) => {
@@ -69,6 +79,7 @@ export default function CalendarModuleConfig({
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
         ),
       )
+      .finally(() => setSaving(false))
   }
 
   return (
@@ -86,7 +97,7 @@ export default function CalendarModuleConfig({
             type="button"
             className={mode === 'month' ? 'tab on' : 'tab'}
             aria-pressed={mode === 'month'}
-            disabled={busy}
+            disabled={busy || saving}
             onClick={() => setMode('month')}
           >
             Month grid
@@ -95,7 +106,7 @@ export default function CalendarModuleConfig({
             type="button"
             className={mode === 'schedule' ? 'tab on' : 'tab'}
             aria-pressed={mode === 'schedule'}
-            disabled={busy}
+            disabled={busy || saving}
             onClick={() => setMode('schedule')}
           >
             Schedule
@@ -123,7 +134,7 @@ export default function CalendarModuleConfig({
               </span>
               <button
                 className="btn small danger"
-                disabled={busy}
+                disabled={busy || saving}
                 onClick={() => removeCalendar(c.id)}
                 aria-label={`Remove calendar ${c.label || c.id}`}
               >
@@ -147,7 +158,7 @@ export default function CalendarModuleConfig({
           placeholder="Calendar id (email address)"
           aria-label="Calendar id"
           required
-          disabled={busy}
+          disabled={busy || saving}
         />
         <input
           className="service-input"
@@ -155,14 +166,14 @@ export default function CalendarModuleConfig({
           onChange={(e) => setCalLabel(e.target.value)}
           placeholder="Label (optional)"
           aria-label="Calendar label"
-          disabled={busy}
+          disabled={busy || saving}
         />
         <button
           className="btn"
           type="submit"
-          disabled={busy || calId.trim() === ''}
+          disabled={busy || saving || calId.trim() === ''}
         >
-          {busy ? 'Saving…' : 'Add calendar'}
+          {busy || saving ? 'Saving…' : 'Add calendar'}
         </button>
       </form>
 

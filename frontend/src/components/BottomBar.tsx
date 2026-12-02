@@ -103,9 +103,11 @@ export default function BottomBar({
     label: string,
     icon: ReactNode,
     onClick: () => void,
+    key?: string,
   ) => (
     <button
       type="button"
+      key={key}
       className={`bar-btn ${active ? 'on' : ''}`}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
@@ -119,7 +121,7 @@ export default function BottomBar({
     <nav className="bottombar" aria-label="Dashboard navigation">
       {item(view === 'home', 'Home', ICONS.home, onHome)}
       {enabledModules(modules).map((m) =>
-        item(view === m.id, m.label, ICONS[m.id], () => onModule(m.id)),
+        item(view === m.id, m.label, ICONS[m.id], () => onModule(m.id), m.id),
       )}
       <span className="bar-spacer" />
       {item(false, 'Settings', ICONS.settings, onSettings)}

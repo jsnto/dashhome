@@ -101,16 +101,15 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  * board file has no modules section yet): the Calendar tile visible ⇒ the
  * Calendar widget on; some Home Assistant tile visible ⇒ the Home
  * Assistant widget on; the chat tile visible ⇒ the Hermes widget on. A
- * fresh board (no legacy views at all) shows everything.
+ * fresh board (no legacy views at all) shows the Calendar and Hermes
+ * widgets; the Home Assistant widget stays off until tiles are
+ * configured (a pure tile display with no tiles has nothing to show).
  */
 function legacyWidgetOn(legacy: LegacyViews | null): Record<ModuleId, boolean> {
-  // No legacy views at all: nothing was hidden — show everything.
-  if (legacy === null) {
-    return { calendar: true, home_assistant: true, hermes: true }
-  }
-  const hidden = Array.isArray(legacy.hidden) ? legacy.hidden : []
-  const tiles: HABoardTile[] = Array.isArray(legacy.ha_tiles)
-    ? legacy.ha_tiles
+  const lv = legacy ?? {}
+  const hidden = Array.isArray(lv.hidden) ? lv.hidden : []
+  const tiles: HABoardTile[] = Array.isArray(lv.ha_tiles)
+    ? lv.ha_tiles
     : []
   return {
     calendar: !hidden.includes('calendar'),
