@@ -1,10 +1,10 @@
 import type { ApiEvent, HABoardTile, LegacyViews } from './types'
 
 /**
- * The Home Assistant tile rules (the web's half of the shared
- * board-layout vectors in frontend/test-fixtures/board-layout/ha-tiles.json):
- * the server (backend/config) is the source of truth, and the Android app
- * keeps the full board-layout port.
+ * The Home Assistant tile rules (the web's copy of the server's rules —
+ * backend/config is the source of truth). The shared board-layout vectors
+ * in frontend/test-fixtures/board-layout/ pin the HA tile-ID rules
+ * (ha-tiles.json); the Go and Android suites assert them.
  */
 
 /** A valid Home Assistant tile id: "ha-" + 1–16 lowercase alphanumerics. */
@@ -59,7 +59,9 @@ export function tileName(id: string, views: Pick<LegacyViews, 'ha_tiles'>): stri
 
 /** The next free Home Assistant tile id (ha-1, ha-2, …): the smallest
  *  "ha-" + n not already in the list. The server side is
- *  config.nextHATileID (pinned by frontend/test-fixtures/board-layout/ha-tiles.json). */
+ *  config.nextHATileID; the first-free rule is pinned by the shared
+ *  vectors (frontend/test-fixtures/board-layout/ha-tiles.json, asserted
+ *  by the Go and Android suites). */
 export function nextHATileId(tiles: HABoardTile[]): string {
   const used = new Set(tiles.map((t) => t.id))
   for (let n = 1; ; n++) {

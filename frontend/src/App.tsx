@@ -78,6 +78,16 @@ export default function App() {
       currentView === 'home_assistant')
   const { entities, haOff, refresh: refreshHA } = useHAEntities(haActive)
 
+  // The raw view state cannot outlive the module it names: when the
+  // on-screen module is removed, fall the state back to the dashboard
+  // home as well, so re-enabling the module in the same session cannot
+  // re-activate its page without a click.
+  useEffect(() => {
+    if (view !== 'home' && !modules.byId[view as ModuleId]?.enabled) {
+      setView('home')
+    }
+  }, [modules, view])
+
   useEffect(() => {
     api
       .getConfig()

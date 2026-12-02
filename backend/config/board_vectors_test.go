@@ -10,12 +10,12 @@ import (
 
 // The shared board-layout golden vectors
 // (frontend/test-fixtures/board-layout/): the same
-// input/expected-output pairs the web (frontend/src/boardVectors.test.ts)
-// and Android (BoardVectorTest.kt) suites assert against their ports of
-// the board-layout domain. The Go server is the source of truth for the
-// board-file rules: every expected output is what this package's
-// normalization produces (see the directory's README for the per-file
-// contract and which suite asserts which group).
+// input/expected-output pairs the Android (BoardVectorTest.kt) suite
+// asserts against its port of the board-layout domain. The Go server is
+// the source of truth for the board-file rules: every expected output
+// is what this package's normalization produces (see the directory's
+// README for the per-file contract and which suite asserts which
+// group).
 
 // boardVectorsDir locates the shared fixture directory: go test runs
 // from the package directory, so walk up to the repository root.

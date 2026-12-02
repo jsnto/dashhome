@@ -13,11 +13,10 @@ import org.junit.Test
 /**
  * The shared board-layout golden vectors (frontend/test-fixtures/board-layout/): the same
  * input/expected-output pairs the Go (backend/config/board_vectors_test.go)
- * and web (frontend/src/boardVectors.test.ts) suites assert against the
- * same domain. The fixtures ride the unit-test classpath (the resources
- * srcDir in build.gradle.kts), so this suite reads the very files the
- * other languages read (see the directory's README for the per-file
- * contract and which suite asserts which group).
+ * suite asserts against the same domain. The fixtures ride the unit-test
+ * classpath (the resources srcDir in build.gradle.kts), so this suite
+ * reads the very files the other languages read (see the directory's
+ * README for the per-file contract and which suite asserts which group).
  */
 class BoardVectorTest {
 

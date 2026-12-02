@@ -1,20 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../api'
 import type { ApiEvent, CalendarInfo, CalendarMode } from '../types'
-import { dayKey } from '../utils'
+import { dayKey, fmtWhen, upcomingEvents } from '../utils'
 import MonthGrid from './MonthGrid'
 import Note from './Note'
 
 const SUMMARY = '__summary__'
-
-/** Start–end times for a timed event, or "All day" for all-day events. */
-function fmtWhen(e: ApiEvent): string {
-  if (e.all_day) {
-    return 'All day'
-  }
-  const t = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return `${t(new Date(e.start))} – ${t(new Date(e.end))}`
-}
 
 /**
  * The schedule summary: a chronological list of upcoming events (time,
@@ -123,26 +114,12 @@ export default function CalendarSection({ mode = 'month' }: { mode?: CalendarMod
 
   const shiftMonth = (delta: number) => setNow(new Date(year, month + delta, 1))
 
-  // The schedule summary is a list of upcoming events: when the loaded
-  // range includes today, events that already ended before today drop out
-  // (navigated-to past months list their full month instead). All-day ends
-  // are exclusive dates (end date = last real day + 1) that the backend
-  // emits as midnight, so the all-day branch compares in date space
-  // (zero-padded date prefix vs. local today), not wall-clock time: a
-  // wall-clock compare shifts with the browser's timezone. Timed events
-  // carry explicit offsets, so they compare as absolute times.
+  // The schedule summary lists only upcoming events (the shared
+  // drop-past-events rule, utils.upcomingEvents); the mode guard is
+  // caller context, not part of that rule.
   const upcoming = useMemo(() => {
     if (mode !== 'schedule') return events
-    const t = new Date()
-    const todayStart = new Date(t.getFullYear(), t.getMonth(), t.getDate())
-    const todayDate = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-    const rangeStart = new Date(range.start + 'T00:00:00')
-    const rangeEnd = new Date(range.end + 'T23:59:59')
-    const includesToday = todayStart >= rangeStart && todayStart <= rangeEnd
-    if (!includesToday) return events
-    return events.filter((e) =>
-      e.all_day ? e.end.slice(0, 10) > todayDate : new Date(e.end) >= todayStart,
-    )
+    return upcomingEvents(events, range.start, range.end)
   }, [events, mode, range.start, range.end])
 
   return (
