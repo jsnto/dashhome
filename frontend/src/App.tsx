@@ -36,6 +36,11 @@ export default function App() {
   const [view, setView] = useState<MenuView>('home')
   const [showSettings, setShowSettings] = useState(false)
   const [chatOverlayOpen, setChatOverlayOpen] = useState(false)
+  // How many times Settings → Services saved: the server assembles the HA
+  // embed URL from the saved HA URL/token, so the HA page re-fetches it on
+  // every services save (the booleans in the integration status may not
+  // change, and the secrets never reach the browser).
+  const [servicesSaves, setServicesSaves] = useState(0)
 
   // The Hermes chat transcript lives here rather than in any view: the
   // backend is stateless (the client sends the whole history on every
@@ -105,8 +110,10 @@ export default function App() {
   }, [showSettings])
 
   const onBoard = (board: ApiBoard) => setCfg((c) => (c ? { ...c, board } : c))
-  const onIntegrations = (integrations: ApiConfig['integrations']) =>
+  const onIntegrations = (integrations: ApiConfig['integrations']) => {
     setCfg((c) => (c ? { ...c, integrations } : c))
+    setServicesSaves((n) => n + 1)
+  }
 
   const calendarMode = cfg?.board.views?.calendar_mode === 'schedule' ? 'schedule' : 'month'
   const hermesModuleOn = modules.byId.hermes.enabled
@@ -148,6 +155,7 @@ export default function App() {
             haConfigured={cfg.integrations.homeassistant}
             haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
             haEmbedToken={cfg.board.ha_embed?.token_url === true}
+            servicesSaves={servicesSaves}
           />
         ) : (
           <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />
