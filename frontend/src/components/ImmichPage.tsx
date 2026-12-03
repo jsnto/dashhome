@@ -93,11 +93,16 @@ export default function ImmichPage({
     [count],
   )
 
+  const current = count > 0 ? deck[index % count] : null
+
   // A new slide's media has not decoded yet (a fresh element per slide,
-  // keyed by the slide's id, reports its load below).
+  // keyed by the slide's id, reports its load below). The hold resets
+  // only when the current slide's identity changes: a re-fetch that
+  // keeps the showing slide's id preserves the element — which then
+  // emits no new load — so its (released) hold must stay released.
   useEffect(() => {
     setMediaReady(false)
-  }, [index, slides, reloads])
+  }, [current?.id])
 
   // Advance a slide at the configured interval (a single-slide deck has
   // nothing to cycle to). The timer re-arms on every slide — an
@@ -147,7 +152,6 @@ export default function ImmichPage({
     return () => window.removeEventListener('keydown', onKey)
   }, [configured, count, step])
 
-  const current = count > 0 ? deck[index % count] : null
   const intervalSec = Math.max(1, settings.interval_seconds)
   // The current image's metadata as the API provides it (its
   // file-creation date), presented in the caption.

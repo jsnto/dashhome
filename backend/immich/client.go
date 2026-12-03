@@ -92,6 +92,11 @@ type Client struct {
 	// original at or over the bound is refused); the constructors set
 	// the default (maxVideoBytes).
 	maxOriginalBytes int64
+	// downloadDeadline bounds one DownloadOriginal (a stalled upstream
+	// must fail the download, not block the route and the slide's hold
+	// indefinitely); the constructors set the default
+	// (maxOriginalDownload).
+	downloadDeadline time.Duration
 }
 
 // NewClient builds an Immich client with a fixed server base URL and API
@@ -102,6 +107,7 @@ func NewClient(baseURL, apiKey string) *Client {
 		Settings:         func() ClientSettings { return v },
 		HTTP:             &http.Client{Timeout: 15 * time.Second},
 		maxOriginalBytes: maxVideoBytes,
+		downloadDeadline: maxOriginalDownload,
 	}
 }
 
@@ -112,6 +118,7 @@ func NewClientSettings(settings func() ClientSettings) *Client {
 		Settings:         settings,
 		HTTP:             &http.Client{Timeout: 15 * time.Second},
 		maxOriginalBytes: maxVideoBytes,
+		downloadDeadline: maxOriginalDownload,
 	}
 }
 
@@ -286,6 +293,12 @@ const maxImageBytes = 64 << 20
 // served or cached as the complete file).
 const maxVideoBytes = 2 << 30
 
+// maxOriginalDownload is the default deadline for one original download
+// (minutes-scale: a 2 GiB home-LAN transfer is far shorter — the
+// deadline catches a stalled upstream, which otherwise blocks the body
+// read, the route, and the slide's hold indefinitely).
+const maxOriginalDownload = 10 * time.Minute
+
 // Image fetches one image's bytes from the server (GET
 // /api/assets/{id}/original, the spec's binary response — the
 // backend image route's upstream call): the browser loads the
@@ -334,12 +347,16 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 // memory — and returns it with the upstream's content type: the video
 // route's upstream call (the optional API key rides along as in Image;
 // the key never reaches the browser). The download streams without the
-// client's global deadline (the request's context bounds cancellation —
-// a large original at home-LAN speeds can exceed the 15s JSON/image
-// deadline), and an original at or over the client's size bound is an
-// error (a truncated original must not be served or cached as the
-// complete file). The caller removes the file.
+// client's global deadline: the request's context (a browser abort) and
+// the client's own download deadline bound it (minutes-scale — a 2 GiB
+// home-LAN transfer is far shorter, while a stalled upstream must fail
+// the download, not block the route and the slide's hold indefinitely),
+// and an original at or over the client's size bound is an error (a
+// truncated original must not be served or cached as the complete
+// file). The caller removes the file.
 func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType string, file *os.File, err error) {
+	ctx, cancel := context.WithTimeout(ctx, c.downloadDeadline)
+	defer cancel()
 	base, err := c.base()
 	if err != nil {
 		return "", nil, err
@@ -353,9 +370,9 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 	req.Header.Set("Accept", "*/*")
 	setAPIKey(req, c.Settings().APIKey)
 
-	// No client deadline here: this download is bounded by the request's
-	// context (a large original at home-LAN speeds can exceed the 15s
-	// JSON/image deadline).
+	// No client deadline here: the download's own deadline (wrapped into
+	// the request's context above) bounds it — a large original at
+	// home-LAN speeds can exceed the 15s JSON/image deadline.
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return "", nil, fmt.Errorf("immich original request: %w", err)
@@ -372,7 +389,7 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 	if err != nil {
 		return "", nil, fmt.Errorf("create the original temp file: %w", err)
 	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, maxVideoBytes))
+	n, err := io.Copy(f, io.LimitReader(resp.Body, c.maxOriginalBytes))
 	if cerr := f.Close(); err == nil {
 		// The close flushes the written bytes; the file is reopened
 		// below (a seek on the closed handle would fail).

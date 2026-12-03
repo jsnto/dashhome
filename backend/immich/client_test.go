@@ -765,3 +765,35 @@ func TestDownloadOriginalIsNotBoundedByTheClientTimeout(t *testing.T) {
 		t.Error("a deadline-exceeded context must abort the download")
 	}
 }
+
+// TestDownloadOriginalFailsFastOnAStalledUpstream pins that one download
+// is bounded by the client's own deadline: a stalled upstream (the body
+// never arrives) must fail the download — not block the body read, the
+// route, and the slide's hold indefinitely (the browser's slow video
+// load never aborts the request, so nothing else would).
+func TestDownloadOriginalFailsFastOnAStalledUpstream(t *testing.T) {
+	stall := make(chan struct{})
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		w.(http.Flusher).Flush()
+		<-stall
+	}))
+	defer original.Close()
+	defer close(stall)
+	c := NewClient(original.URL, "k")
+	c.downloadDeadline = 150 * time.Millisecond
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.DownloadOriginal(context.Background(), "stall")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a stalled upstream must fail the download (the client's deadline bounds the body read)")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the download did not fail within its deadline (a stalled upstream must not block it indefinitely)")
+	}
+}

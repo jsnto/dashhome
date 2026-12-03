@@ -62,11 +62,16 @@ export default function ImmichWidget({
     [slides, settings.shuffle],
   )
 
+  const current = deck.length > 0 ? deck[index % deck.length] : null
+
   // A new slide's media has not decoded yet (a fresh element per
-  // slide, keyed by the slide's id, reports its load below).
+  // slide, keyed by the slide's id, reports its load below). The hold
+  // resets only when the current slide's identity changes: a re-fetch
+  // that keeps the showing slide's id preserves the element — which
+  // then emits no new load — so its (released) hold must stay released.
   useEffect(() => {
     setMediaReady(false)
-  }, [index, slides])
+  }, [current?.id])
 
   // Cycle a slide at the configured interval (a single-slide deck has
   // nothing to cycle to), re-arming on every slide once its media has
@@ -80,7 +85,6 @@ export default function ImmichWidget({
     return () => clearInterval(iv)
   }, [deck.length, settings.interval_seconds, index, mediaReady])
 
-  const current = deck.length > 0 ? deck[index % deck.length] : null
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
 
   return (
