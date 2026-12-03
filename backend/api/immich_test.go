@@ -300,9 +300,9 @@ func TestImmichAlbums(t *testing.T) {
 	}
 	var resp struct {
 		Albums []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			AssetCount  int    `json:"asset_count"`
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			AssetCount int    `json:"asset_count"`
 		} `json:"albums"`
 	}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {

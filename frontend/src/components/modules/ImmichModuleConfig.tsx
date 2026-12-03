@@ -158,11 +158,11 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">API key</div>
             <div className="settings-row-desc">
-              Optional. The Immich API key the dashboard's backend presents
-              to the server. It is held server-side only and never shown
-              back: entering a key replaces the stored one, Clear removes
-              it, and leaving the field untouched keeps it. Leave blank
-              for an open-access server.
+              Optional. The Immich API key the dashboard's backend presents to
+              the server. It is held server-side only and never shown back:
+              entering a key replaces the stored one, Clear removes it, and
+              leaving the field untouched keeps it. Leave blank for an
+              open-access server.
             </div>
           </div>
           <div className="service-field-inputs">
@@ -176,7 +176,9 @@ export default function ImmichModuleConfig({
               className="service-input"
               type="password"
               value={keyDraft.value}
-              onChange={(e) => setKeyDraft({ value: e.target.value, dirty: true })}
+              onChange={(e) =>
+                setKeyDraft({ value: e.target.value, dirty: true })
+              }
               placeholder="API key"
               aria-label="Immich API key"
               disabled={busy || saving}

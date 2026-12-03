@@ -156,7 +156,7 @@ func TestPutConfigCalendars(t *testing.T) {
 	}
 	var resp struct {
 		Board struct {
-			Calendars        []struct {
+			Calendars []struct {
 				ID    string `json:"id"`
 				Label string `json:"label"`
 			} `json:"calendars"`
@@ -224,7 +224,7 @@ func TestPutConfigHAAEmbed(t *testing.T) {
 	}
 	var resp struct {
 		Board struct {
-			RefreshSeconds int    `json:"refresh_seconds"`
+			RefreshSeconds int `json:"refresh_seconds"`
 			HAEmbed        *struct {
 				URLPath  *string `json:"url_path"`
 				TokenURL bool    `json:"token_url"`

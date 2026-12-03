@@ -860,7 +860,7 @@ type apiImmichSlide struct {
 	// URL is the dashboard's own image route (the browser loads the
 	// image through the backend, where the API key rides if set — the
 	// key never reaches the browser).
-	URL string `json:"url"`
+	URL       string     `json:"url"`
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 

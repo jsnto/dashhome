@@ -233,7 +233,7 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 }
 
 type rawAlbum struct {
-	ID         string `json:"id"`
+	ID string `json:"id"`
 	// Name comes from the spec's albumName field (AlbumResponseDto has
 	// no "name" field).
 	Name       string `json:"albumName"`

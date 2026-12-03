@@ -50,9 +50,9 @@ type searchBody struct {
 		Field     string `json:"field"`
 		Direction string `json:"direction"`
 	} `json:"orderBy"`
-	Order string `json:"order"`
-	Size  int    `json:"size"`
-	Page  int    `json:"page"`
+	Order  string `json:"order"`
+	Size   int    `json:"size"`
+	Page   int    `json:"page"`
 	Filter struct {
 		AlbumIds struct {
 			All []string `json:"all"`

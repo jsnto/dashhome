@@ -1,7 +1,7 @@
 # dashhome
 
-A home dashboard: your calendars, your Home Assistant, and Hermes —
-on one page.
+A home dashboard: your calendars, your Home Assistant, Hermes, and your
+Immich photos — on one page.
 
 dashhome is a single Go process (Gin) on port **3000** that integrates with
 
@@ -19,19 +19,26 @@ dashhome is a single Go process (Gin) on port **3000** that integrates with
   to. Pushes are recorded durably under `DATA_DIR/hermes_pushes/` and
   browsable through the API (`GET /api/hermes/pushes*`); the web dashboard
   keeps no push view (the Hermes module subsumed the legacy board's chat
-  and push views).
+  and push views);
+- **Immich** — the Immich module's page and dashboard-home widget: a
+  slideshow of the Immich photo library's images (all of them, or one
+  album), cycled at the configured interval with optional shuffle. The
+  backend reaches the server and streams each image to the browser
+  through the dashboard's own image route, so the optional API key —
+  held server-side — never reaches the browser.
 
 The web board is a **module dashboard**. The main page is the **dashboard
 home**: the date and time, the quick-view integration status, and the
 widget slots — one card per enabled module widget. The **bottom menu bar**
 switches the view to the module pages: the dashboard home, one button per
-**installed module** (Calendar, Home Assistant, Hermes), and Settings. A
-module is a plugin-like unit — a menu-bar button, a full page, and a
-dashboard-home widget the user can enable or turn off. The three installed
-modules subsume the legacy board views: the Calendar module the calendar
-tile, the Home Assistant module the HA tile views and the HA dashboard
-embed, and the Hermes module the chat tile; the legacy "home" and "push"
-views have no module — their stored data (the `ha_embed` settings, the
+**installed module** (Calendar, Home Assistant, Hermes, Immich), and
+Settings. A module is a plugin-like unit — a menu-bar button, a full
+page, and a dashboard-home widget the user can enable or turn off. Three
+of the installed modules subsume the legacy board views: the Calendar
+module the calendar tile, the Home Assistant module the HA tile views and
+the HA dashboard embed, and the Hermes module the chat tile (the Immich
+module has no legacy view — it is a new integration); the legacy "home"
+and "push" views have no module — their stored data (the `ha_embed` settings, the
 push records, the legacy tile-layout fields) is preserved in the board
 file but no longer rendered. Home Assistant tiles (button / visual, each
 bound to one entity — see the Home Assistant section) are the HA module's
@@ -48,8 +55,10 @@ summary) and its configured calendar list, the Home Assistant module's
 entity tiles (a button or visual tile bound to one entity each, picked
 from `GET /api/ha/entities`) and its dashboard embed settings (which HA
 dashboard the module page embeds, and whether the token rides in the
-embed URL), and the Hermes module's conversation (clear it) — plus the
-module's state (which modules are installed, which widgets are on),
+embed URL), the Hermes module's conversation (clear it), and the Immich
+module's server address, optional API key, and slideshow source (all
+images or one album) — plus the module's state (which modules are
+installed, which widgets are on),
 persisted to `dashhome.json` as `board.modules` (an opaque JSON section
 the backend stores verbatim); a Services section (the integrations in use
 and their status — including the full-dashboard embed settings — and each
@@ -72,7 +81,8 @@ the backend.
 +--------------------------------------------------------------+
 | nginx (:8000) — serves the React (Vite) build: the dashboard |
 |   home (date/time, quick-view widgets) and the module pages    |
-|   (Calendar, Home Assistant, Hermes) + the voice chat overlay. |
+|   (Calendar, Home Assistant, Hermes, Immich) + the voice       |
+|   chat overlay.                                               |
 |   /api/* is proxied same-origin to the backend; /assets/     |
 |   bundles are immutable; the client router owns other paths. |
 +--------------------------------------------------------------+
@@ -82,6 +92,7 @@ the backend.
 |        ──► Home Assistant    (entity states, dashboards)      |
 |        ──► Hermes chat       (POST message, get reply)        |
 |        ◄── Hermes push       (POST markdown, token-auth)      |
+|        ──► Immich            (albums, slideshow, images)      |
 +--------------------------------------------------------------+
 ```
 
@@ -89,7 +100,7 @@ the backend.
 
 Requirements: Go ≥ 1.26.3, Node 22 (pinned in `frontend/.nvmrc` and the
 frontend `engines` field), and the integrations you want to use
-(Home Assistant, Google Cloud, a Hermes API).
+(Home Assistant, Google Cloud, a Hermes API, an Immich server).
 
 ```sh
 # 1. configure
@@ -331,6 +342,26 @@ Each push is stored as a dated JSON record under `DATA_DIR/hermes_pushes/`
 (durable across restarts). The web dashboard keeps no push view; the
 records are browsable through the API (the latest and the history).
 
+### Immich
+
+The Immich module's settings have no environment-variable layer: they are
+saved from the settings screen (Modules → Immich) and persisted to
+`dashhome.json` as the `immich` section (see below), taking effect
+without a restart.
+
+| Field | Meaning |
+|---|---|
+| `url` | The Immich server's base URL (e.g. `http://10.10.20.210:2283`); empty resolves to the home-lab default |
+| `api_key` | The optional Immich API key (presented as `X-Api-Key`; held server-side only — the board surface reports only whether one is set) |
+| `source` | The slideshow's images: `"all"` (the library's most recent images) or `"album"` (one album) |
+| `album_id` | The album's ID (required when `source` is `"album"`; the settings' album picker lists `GET /api/immich/albums`) |
+| `interval_seconds` | Seconds between slides (2–600, default 8) |
+| `shuffle` | Randomize the slide order on every load (default on) |
+
+The images load through the dashboard's own image route (the backend
+streams them from the Immich server) rather than cross-origin from the
+server, so the API key never reaches the browser.
+
 ### Dashboard config file (`dashhome.json`)
 
 ```json
@@ -346,7 +377,15 @@ records are browsable through the API (the latest and the history).
   "modules": {
     "calendar": { "enabled": true, "widgets": { "events": true } },
     "home_assistant": { "enabled": true, "widgets": { "tiles": true } },
-    "hermes": { "enabled": true, "widgets": { "chat": true } }
+    "hermes": { "enabled": true, "widgets": { "chat": true } },
+    "immich": { "enabled": true, "widgets": { "slideshow": false } }
+  },
+  "immich": {
+    "url": "http://10.10.20.210:2283",
+    "api_key": "",
+    "source": "all",
+    "interval_seconds": 8,
+    "shuffle": true
   },
   "views": {
     "calendar_mode": "month",
@@ -391,7 +430,18 @@ dashboard, no token in the URL):
   complete section on each save (Settings → Modules): per installed module
   an `enabled` flag (installed: the module has a menu-bar button and a
   page) and a `widgets` map of the module's dashboard-home widget options
-  (Calendar: `events`, Home Assistant: `tiles`, Hermes: `chat`).
+  (Calendar: `events`, Home Assistant: `tiles`, Hermes: `chat`,
+  Immich: `slideshow`).
+- `immich` — the Immich module's settings (optional; missing = the
+  documented defaults, including the home-lab default address): `url`
+  (the server's base URL; empty resolves to the home-lab default),
+  `api_key` (optional; the backend presents it as `X-Api-Key` and never
+  includes it in API responses — the board surface reports only
+  `api_key_set`), `source` (`"all"` the library's most recent images, or
+  `"album"` one album), `album_id` (required when `source` is `"album"`),
+  `interval_seconds` (2–600, default 8), and `shuffle` (default `true`).
+  Hand-edited values are repaired to the documented defaults, not
+  rejected.
 - `views` — the legacy tile-layout section. The web module dashboard reads
   two of its fields — `calendar_mode` (how the Calendar module's page
   renders) and `ha_tiles` (the Home Assistant module's tiles) — and writes
@@ -480,6 +530,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |
 | `GET /api/config/services` | Masked service settings for the settings screen: per field the UI-set value, the environment fallback, and whether each layer is set; secret fields (tokens and credentials) carry only the set booleans, never a value |
 | `PUT /api/config/services` | `{"homeassistant": {...}, "google": {...}, "hermes_chat": {...}, "hermes_push": {...}}` (any subset; a field omitted or null keeps its value, an empty string clears the UI value back to the environment fallback, a non-empty string sets it; an update that changes nothing is a no-op) → persist the service settings to `dashhome.json` (`board.services`; the board file must be writable by the backend), `400 bad_request` for a malformed body, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, services, integrations}` |
+| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "interval_seconds": n, "shuffle": bool}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |
@@ -492,6 +543,9 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /api/hermes/pushes?limit=` | Previous pushes, newest first |
 | `GET /api/hermes/pushes/latest` | Latest push |
 | `GET /api/hermes/pushes/:id` | One push by ID |
+| `GET /api/immich/albums` | The Immich server's albums (the module settings' album picker options: `{id, name, asset_count}`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {albums}` |
+| `GET /api/immich/slideshow` | The configured slideshow's image list (up to 200 images, newest first; each entry's `url` is the dashboard's own image route `GET /api/immich/image/:id`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {slides}` |
+| `GET /api/immich/image/:id` | One slide's image bytes, streamed from the Immich server (the browser's image path — the optional API key is presented server-side and never reaches the browser); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
 | `GET /api/auth/google/login` | OAuth login URL (OAuth mode) |
 | `GET /api/auth/google/callback` | OAuth code exchange → redirect to `/` |
 
@@ -539,9 +593,9 @@ make test   # go test ./...  +  golangci-lint (Docker Go image)  +  frontend typ
 - The frontend legs require Node 22 (pinned in `frontend/.nvmrc` and the
   frontend `engines` field): run `nvm use` in `frontend/` first.
 - Backend tests use local fakes (httptest servers + in-memory fakes) — no
-  real HA, Google, or Hermes calls.
+  real HA, Google, Hermes, or Immich calls.
 - Layout: `cmd/dashhome` (entrypoint), `backend/api` (Gin handlers),
   `backend/calendar` (Google client), `backend/ha` (HA client),
-  `backend/hermes` (Hermes client), `backend/store` (push persistence),
-  `backend/config` (env + board config), `frontend/` (React app),
-  `android/` (native Android app).
+  `backend/hermes` (Hermes client), `backend/immich` (Immich client),
+  `backend/store` (push persistence), `backend/config` (env + board
+  config), `frontend/` (React app), `android/` (native Android app).
