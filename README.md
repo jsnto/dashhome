@@ -46,7 +46,11 @@ content, on its page and in its dashboard-home widget. A header button
 toggles the browser's full-screen mode.
 
 The dashboard has a **settings screen** (menu bar → *Settings*):
-light/dark theme (persisted per browser, defaults to the OS preference), a
+light/dark theme (the family-portal wall look - a warm dark green ground
+with a subtle crosshatch, cream cards with gold borders and serif
+small-caps heads, and a bottom row of dark module tiles; the light
+variant is the day-side parchment of the same family - persisted per
+browser, defaults to the OS preference), a
 **Modules** section (the default): one row per installed module —
 install it or remove it from the dashboard (its menu button and widget
 leave with it), toggle its dashboard-home widget option, and edit its

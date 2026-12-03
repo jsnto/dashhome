@@ -10,13 +10,16 @@ import { effectiveImmichSettings } from '../utils'
 import type { HAEntity } from '../api'
 import type { UiMsg } from './ChatPanel'
 import CalendarWidget from './CalendarWidget'
+import FullscreenButton from './FullscreenButton'
 import HAWidget from './HAWidget'
 import HermesWidget from './HermesWidget'
 import ImmichWidget from './ImmichWidget'
 
 /**
- * The dashboard home (the main page): the date and time up top, the
- * quick-view information (integration status), and the widget slots —
+ * The dashboard home (the main page): the wall header - the brand at the
+ * left, the quick-view integration status in the center, and the large
+ * date + clock at the right (the wall-style reference's header
+ * composition, mapped onto the home's content) - over the widget slots:
  * one card per enabled module widget. The module pages (one per
  * installed module, chosen from the bottom menu bar) hold the full
  * views; this page holds the quick view.
@@ -50,11 +53,12 @@ export default function DashboardHome({
     minute: '2-digit',
   })
   const seconds = String(now.getSeconds()).padStart(2, '0')
+  // The wall clock's date: the day, without the year (the reference's
+  // "Saturday 28 November").
   const date = now.toLocaleDateString(undefined, {
     weekday: 'long',
-    month: 'long',
     day: 'numeric',
-    year: 'numeric',
+    month: 'long',
   })
 
   const calOk = cfg.integrations.google.configured
@@ -65,30 +69,46 @@ export default function DashboardHome({
 
   return (
     <div className="home">
-      <section className="home-clock" aria-label="Date and time">
-        <div className="home-date">{date}</div>
-        <div className="home-time">
-          {time}
-          <span className="home-seconds" aria-hidden="true">
-            :{seconds}
+      <header className="home-head">
+        <div className="home-brand">
+          <h1 className="logo">
+            dash<span>home</span>
+            <span className="logo-sub">family dashboard</span>
+          </h1>
+        </div>
+
+        <div className="home-status" aria-label="Integration status">
+          <span
+            className={`dot ${calOk ? 'ok' : 'off'}`}
+            title="Google Calendar"
+          >
+            {calOk ? 'Calendar' : 'Calendar — not configured'}
+          </span>
+          <span className={`dot ${haOk ? 'ok' : 'off'}`} title="Home Assistant">
+            {haOk ? 'Home Assistant' : 'Home Assistant — not configured'}
+          </span>
+          <span className={`dot ${hermesOk ? 'ok' : 'off'}`} title="Hermes">
+            {hermesOk ? 'Hermes' : 'Hermes — not configured'}
+          </span>
+          <span className={`dot ${immichOk ? 'ok' : 'off'}`} title="Immich">
+            {immichOk ? 'Immich' : 'Immich — not configured'}
           </span>
         </div>
-      </section>
 
-      <div className="home-status" aria-label="Integration status">
-        <span className={`dot ${calOk ? 'ok' : 'off'}`} title="Google Calendar">
-          {calOk ? 'Calendar' : 'Calendar — not configured'}
-        </span>
-        <span className={`dot ${haOk ? 'ok' : 'off'}`} title="Home Assistant">
-          {haOk ? 'Home Assistant' : 'Home Assistant — not configured'}
-        </span>
-        <span className={`dot ${hermesOk ? 'ok' : 'off'}`} title="Hermes">
-          {hermesOk ? 'Hermes' : 'Hermes — not configured'}
-        </span>
-        <span className={`dot ${immichOk ? 'ok' : 'off'}`} title="Immich">
-          {immichOk ? 'Immich' : 'Immich — not configured'}
-        </span>
-      </div>
+        <div className="head-actions">
+          <FullscreenButton />
+        </div>
+
+        <section className="home-clock" aria-label="Date and time">
+          <div className="home-date">{date}</div>
+          <div className="home-time">
+            {time}
+            <span className="home-seconds" aria-hidden="true">
+              :{seconds}
+            </span>
+          </div>
+        </section>
+      </header>
 
       <section className="home-widgets" aria-label="Widgets">
         {anyWidget ? (
