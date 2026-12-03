@@ -333,6 +333,10 @@ type ImmichSettings struct {
 	IntervalSeconds int `json:"interval_seconds"`
 	// Shuffle randomizes the slide order on every load.
 	Shuffle bool `json:"shuffle"`
+	// Videos mixes the source's video assets into the slideshow deck
+	// (a nil flag repairs to the default: on — the deck carries photos
+	// and videos alike; a stored false is a deliberate off).
+	Videos *bool `json:"videos,omitempty"`
 }
 
 // The Immich module's slideshow sources, defaults, and interval bounds.
@@ -911,8 +915,9 @@ func (c *Config) ImmichSettings() ImmichSettings {
 // unset), the source one of the two known values (anything else repairs
 // to "all", and the album source repairs to "all" without its album id),
 // the album ID kept only for the album source, the interval inside the
-// bounds (an out-of-range value repairs to the default), and the stored
-// shuffle as-is.
+// bounds (an out-of-range value repairs to the default), the stored
+// shuffle as-is, and the stored videos flag as-is (a nil flag repairs to
+// the default on use — ImmichSettings.VideosEnabled).
 func normalizeImmich(s *ImmichSettings) ImmichSettings {
 	out := ImmichSettings{
 		URL:             ImmichDefaultURL,
@@ -941,7 +946,21 @@ func normalizeImmich(s *ImmichSettings) ImmichSettings {
 		out.IntervalSeconds = n
 	}
 	out.Shuffle = s.Shuffle
+	out.Videos = s.Videos
 	return out
+}
+
+// ImmichVideosDefault is the slideshow's videos default: on (the deck
+// mixes the source's photos and videos).
+const ImmichVideosDefault = true
+
+// VideosEnabled reports the effective videos setting: the stored flag as
+// given, the default (on) when none is stored.
+func (s ImmichSettings) VideosEnabled() bool {
+	if s.Videos == nil {
+		return ImmichVideosDefault
+	}
+	return *s.Videos
 }
 
 // ValidateRefreshSeconds reports whether n is a sane UI polling interval.

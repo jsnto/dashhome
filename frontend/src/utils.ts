@@ -110,6 +110,7 @@ export function effectiveImmichSettings(
     album_id: album ? albumId : '',
     interval_seconds: interval,
     shuffle: s?.shuffle !== false,
+    videos: s?.videos !== false,
   }
 }
 

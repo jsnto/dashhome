@@ -213,7 +213,7 @@ func TestSlidesAlbum(t *testing.T) {
 			{"id": "img-3", "type": "IMAGE", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "a1", 4)
+	slides, err := m.client.Slides(context.Background(), "a1", 4, false)
 	if err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
@@ -268,7 +268,7 @@ func TestSlidesLibrary(t *testing.T) {
 			{"id": "alb-1", "type": "IMAGE", "fileCreatedAt": "2024-06-05T10:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0)
+	slides, err := m.client.Slides(context.Background(), "", 0, false)
 	if err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
@@ -344,7 +344,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 	)
 
 	// Whole library (the source=all slideshow): orderBy + size only.
-	if _, err := m.client.Slides(context.Background(), "", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	libBody, _ := json.Marshal(m.searchRawBody)
@@ -359,7 +359,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 
 	// One album (the source=album slideshow): the modern filter object,
 	// no flat albumIds alongside it.
-	if _, err := m.client.Slides(context.Background(), "a1", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "a1", 10, false); err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
 	albumBody, _ := json.Marshal(m.searchRawBody)
@@ -400,10 +400,10 @@ func TestBasePathMount(t *testing.T) {
 	if _, err := c.Albums(context.Background()); err != nil {
 		t.Fatalf("Albums (mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "a1", 5); err != nil {
+	if _, err := c.Slides(context.Background(), "a1", 5, false); err != nil {
 		t.Fatalf("Slides (album, mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "", 5); err != nil {
+	if _, err := c.Slides(context.Background(), "", 5, false); err != nil {
 		t.Fatalf("Slides (library, mounted base): %v", err)
 	}
 	if _, _, err := c.Image(context.Background(), "i1"); err != nil {
@@ -460,7 +460,7 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 		},
 		nil,
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0)
+	slides, err := m.client.Slides(context.Background(), "", 0, false)
 	if err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
@@ -470,7 +470,9 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 	}
 	// The HEIC/HEIF stills are kept (the image route transcodes them to
 	// JPEG); the undecodable originals drop. Dated slides newest first,
-	// the undated ones (the gate's proven path) after.
+	// the undated ones (the gate's proven path) after. The VIDEO asset
+	// drops with videos off (the deck is photos only); every kept slide
+	// is a photo.
 	want := []string{"jpeg-1", "heic-1", "heif-1", "Heic-1", "live-img", "png-1", "webp-1", "nodate-1"}
 	if len(got) != len(want) {
 		t.Fatalf("slides = %v, want %v (the unpresentable originals dropped)", got, want)
@@ -480,10 +482,83 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
 		}
 	}
+	for _, s := range slides {
+		if s.Kind != SlideKindPhoto {
+			t.Errorf("slide %s kind = %q, want %q (videos off: the deck is photos only)", s.ID, s.Kind, SlideKindPhoto)
+		}
+	}
+}
+
+// TestSlidesMixesVideosWhenEnabled pins the videos deck: with the videos
+// setting on, the source's VIDEO assets ride the deck alongside the
+// photos (mixed by file-creation date — the same source, newest first),
+// every video slide's kind is video, and the video gate drops the VIDEO
+// assets whose original is not a video (no dead cards) while keeping the
+// untyped ones (the route probes them on the way through). The image
+// gate is untouched (the live photo's video part still drops there).
+func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "jpg-1", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-05T09:00:00.000Z"},
+			{"id": "vid-4k", "type": "VIDEO", "originalMimeType": "video/quicktime", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
+			{"id": "heic-1", "type": "IMAGE", "originalMimeType": "image/heic", "fileCreatedAt": "2024-06-03T09:00:00.000Z"},
+			{"id": "vid-mp4", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "vid-mkv", "type": "VIDEO", "originalMimeType": "video/x-matroska", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "vid-untyped", "type": "VIDEO", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+			{"id": "vid-anomaly", "type": "VIDEO", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-05-30T09:00:00.000Z"},
+			{"id": "live-vid", "type": "LIVE_PHOTO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-29T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, err := m.client.Slides(context.Background(), "", 0, true)
+	if err != nil {
+		t.Fatalf("Slides (videos on): %v", err)
+	}
+	var got []string
+	for _, s := range slides {
+		got = append(got, s.ID+":"+s.Kind)
+	}
+	// Photos and videos mixed newest first; the non-video VIDEO original
+	// and the live photo's video part drop (the image gate), the untyped
+	// video stays (the route probes it on the way through).
+	want := []string{
+		"jpg-1:photo", "vid-4k:video", "heic-1:photo", "vid-mp4:video",
+		"vid-mkv:video", "vid-untyped:video",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("slides = %v, want %v (photos and videos mixed, no dead cards)", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
+		}
+	}
+
+	// With the limit, the deck caps at limit slides (photos and videos
+	// together, newest first).
+	m2 := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "v2", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "p2", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "v1", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+		},
+		nil,
+	)
+	capped, err := m2.client.Slides(context.Background(), "", 2, true)
+	if err != nil {
+		t.Fatalf("Slides (limit 2, videos on): %v", err)
+	}
+	var cgot []string
+	for _, s := range capped {
+		cgot = append(cgot, s.ID)
+	}
+	if len(cgot) != 2 || cgot[0] != "v2" || cgot[1] != "p2" {
+		t.Errorf("capped deck = %v, want [v2 p2] (the cap counts photos and videos)", cgot)
+	}
 }
 
 func TestSlidesBaseValidation(t *testing.T) {
-	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10); err == nil {
+	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10, false); err == nil {
 		t.Error("Slides: want an error for a bad base URL, got nil")
 	}
 }
@@ -503,7 +578,7 @@ func TestAPIKeyHeader(t *testing.T) {
 	if m.albumsAPIKey != "secret-key" {
 		t.Errorf("albums request X-Api-Key = %q, want the settings key", m.albumsAPIKey)
 	}
-	if _, err := m.client.Slides(context.Background(), "", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	if m.searchAPIKey != "secret-key" {

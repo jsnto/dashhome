@@ -56,11 +56,16 @@ export interface ImmichAlbum {
 /** One image of the configured Immich slideshow (GET /api/immich/slideshow). */
 export interface ImmichSlide {
   id: string
-  /** The dashboard's own image route (/api/immich/image/…): the image
-   *  streams through the backend, where the API key rides — the browser
-   *  never loads cross-origin from the server. */
+  /** The slide's media kind ("photo" or "video"): the URL is the
+   *  dashboard's route for the kind, and the slideshow renders a video
+   *  slide inline where a photo slide shows today. */
+  kind?: 'photo' | 'video'
+  /** The dashboard's own image or video route (/api/immich/image/… or
+   *  /api/immich/video/…): the slide streams through the backend, where
+   *  the API key rides — the browser never loads cross-origin from the
+   *  server. */
   url: string
-  /** When the image was created (known for the album source). */
+  /** When the slide was created (known for the album source). */
   created_at?: string | null
 }
 

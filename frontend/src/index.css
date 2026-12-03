@@ -757,6 +757,19 @@ body {
   color: var(--text-dim);
 }
 
+/* the video slide's kind badge (the caption marks a video slide among
+   the photos: its date, its kind, and its position) */
+.slideshow-kind {
+  font-size: 11px;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+
 /* the Immich dashboard-home widget: the quick-view slideshow card (the
    card itself is the shortcut to the module's page) */
 .widget-slideshow {

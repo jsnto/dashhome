@@ -7,9 +7,10 @@ import Widget from './Widget'
 
 /**
  * The Immich module's dashboard-home widget: the slideshow under the same
- * settings as the module's page (the configured source, interval, and
- * shuffle) in a quick-view card. The whole card is the shortcut to the
- * module's page.
+ * settings as the module's page (the configured source, interval,
+ * shuffle, and videos) in a quick-view card — a video slide plays inline
+ * where a photo shows (muted, inline). The whole card is the shortcut to
+ * the module's page.
  */
 export default function ImmichWidget({
   configured,
@@ -82,16 +83,31 @@ export default function ImmichWidget({
         slides === null ? (
           <p className="note">Loading your photos…</p>
         ) : (
-          <p className="note">No images in the {sourceName} yet.</p>
+          <p className="note">
+            No {settings.videos ? 'photos or videos' : 'images'} in the{' '}
+            {sourceName} yet.
+          </p>
         )
       ) : (
         <div className="widget-slideshow">
-          <img
-            key={current.id}
-            className="widget-slideshow-img"
-            src={current.url}
-            alt="Current Immich photo"
-          />
+          {current.kind === 'video' ? (
+            <video
+              key={current.id}
+              className="widget-slideshow-img"
+              src={current.url}
+              muted
+              autoPlay
+              playsInline
+              aria-label="Current Immich video"
+            />
+          ) : (
+            <img
+              key={current.id}
+              className="widget-slideshow-img"
+              src={current.url}
+              alt="Current Immich photo"
+            />
+          )}
         </div>
       )}
     </Widget>

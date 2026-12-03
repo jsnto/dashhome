@@ -334,6 +334,11 @@ describe('settings: the Modules page', () => {
     expect(within(page).getByRole('button', { name: 'Album' })).toBeTruthy()
     expect(within(page).getByLabelText('Interval (seconds)')).toBeTruthy()
     expect(within(page).getByLabelText('Shuffle the slides')).toBeTruthy()
+    // The videos mix (the default is on — the deck mixes the source's
+    // photos and videos).
+    expect(
+      (within(page).getByLabelText('Mix videos into the slideshow') as HTMLInputElement).checked,
+    ).toBe(true)
     // The overall view is gone (the sub-page replaced it) …
     expect(document.querySelectorAll('.module')).toHaveLength(0)
     // …and the back affordance returns to it.
@@ -539,6 +544,7 @@ describe('settings: the Modules page', () => {
         album_id: '',
         interval_seconds: 12,
         shuffle: false,
+        videos: true,
         api_key_set: true,
       }),
     )
@@ -551,6 +557,7 @@ describe('settings: the Modules page', () => {
       album_id: '',
       interval_seconds: 12,
       shuffle: false,
+      videos: true,
     })
     const firstSave = responses.find((r) => r.url === '/api/config/immich')
     expect(firstSave?.immich).not.toHaveProperty('api_key')
@@ -595,6 +602,21 @@ describe('settings: the Modules page', () => {
     })
     fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
     expect(within(page).getByText(/bad_interval/)).toBeTruthy()
+
+    // The videos mix off is a deliberate off: the save stores the
+    // false (a complete statement of the section), and the control
+    // reflects it.
+    fireEvent.change(within(page).getByLabelText('Interval (seconds)'), {
+      target: { value: '12' },
+    })
+    fireEvent.click(within(page).getByLabelText('Mix videos into the slideshow'))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect((board.immich as { videos?: boolean }).videos).toBe(false),
+    )
+    expect(
+      (within(page).getByLabelText('Mix videos into the slideshow') as HTMLInputElement).checked,
+    ).toBe(false)
   })
 
   it('the Immich configuration shows the album list from the server', async () => {

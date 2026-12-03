@@ -6,21 +6,27 @@ import Note from './Note'
 
 /**
  * The Immich module's page: the full-screen slideshow — the configured
- * source's images (all of the library's, or one album's), cycled at the
- * configured interval, the order shuffled on every load when shuffle is
- * on. Left/right arrows on the image (tapped or clicked, or the left and
- * right arrow keys) move a slide; clicking the image advances. A thin
- * gold progress bar under the image fills across the current photo's
+ * source's slides (all of the library's photos and videos, or one
+ * album's, mixed by date when the module's videos setting is on — the
+ * default), cycled at the configured interval, the order shuffled on
+ * every load when shuffle is on. A video slide plays inline where a
+ * photo slide shows today (muted, inline, at the slideshow's rhythm: the
+ * slide advances at the interval like a photo). Left/right arrows on the
+ * image (tapped or clicked, or the left and right arrow keys) move a
+ * slide; clicking the image advances. A thin
+ * gold progress bar under the image fills across the current slide's
  * duration (the configured interval — the timer and the bar re-arm
- * together on every slide, so each photo is shown for exactly the
+ * together on every slide, so each slide is shown for exactly the
  * interval; it reflects the interval the slideshow actually uses,
  * shuffle included; no separate setting). The caption carries the
- * current image's metadata as the API provides it (its date) and the
- * position in the deck. The deck loads from the backend (GET
- * /api/immich/slideshow, under the module's settings), and each image
- * loads through the dashboard's own image route (/api/immich/image/…) —
- * the backend streams it from the Immich server (presenting the API key
- * if set), so the key never reaches the browser.
+ * current slide's metadata as the API provides it (its date), its kind
+ * for a video slide, and the position in the deck. The deck loads from
+ * the backend (GET /api/immich/slideshow, under the module's settings),
+ * and each slide loads through the dashboard's own image or video route
+ * (/api/immich/image/…, /api/immich/video/…) — the backend streams it
+ * from the Immich server (presenting the API key if set; a video the
+ * browser cannot play natively is transcoded once to H.264/MP4 and
+ * cached there), so the key never reaches the browser.
  */
 export default function ImmichPage({
   configured,
@@ -148,7 +154,10 @@ export default function ImmichPage({
       ) : slides === null ? (
         <p className="note">Loading your photos…</p>
       ) : slides.length === 0 ? (
-        <p className="note">No images in the {sourceName} yet.</p>
+        <p className="note">
+          No {settings.videos ? 'photos or videos' : 'images'} in the{' '}
+          {sourceName} yet.
+        </p>
       ) : (
         <figure className="slideshow" aria-label="Immich slideshow">
           <div className="slideshow-stage">
@@ -177,18 +186,34 @@ export default function ImmichPage({
               type="button"
               className="slideshow-img-btn"
               onClick={() => step(1)}
-              aria-label="Advance to the next image"
+              aria-label="Advance to the next slide"
             >
-              <img
-                key={current!.id}
-                className="slideshow-img"
-                src={current!.url}
-                alt={
-                  current!.created_at
-                    ? `Photo from ${current!.created_at}`
-                    : 'Photo'
-                }
-              />
+              {current!.kind === 'video' ? (
+                <video
+                  key={current!.id}
+                  className="slideshow-img"
+                  src={current!.url}
+                  muted
+                  autoPlay
+                  playsInline
+                  aria-label={
+                    current!.created_at
+                      ? `Video from ${current!.created_at}`
+                      : 'Video'
+                  }
+                />
+              ) : (
+                <img
+                  key={current!.id}
+                  className="slideshow-img"
+                  src={current!.url}
+                  alt={
+                    current!.created_at
+                      ? `Photo from ${current!.created_at}`
+                      : 'Photo'
+                  }
+                />
+              )}
             </button>
 
             {count > 1 && (
@@ -231,6 +256,9 @@ export default function ImmichPage({
               <span className="slideshow-date">{dateLabel}</span>
             ) : (
               <span className="slideshow-date" />
+            )}
+            {current?.kind === 'video' && (
+              <span className="slideshow-kind">Video</span>
             )}
             <span className="slideshow-count">
               {(index % count) + 1} / {count}

@@ -156,8 +156,9 @@ function stubServer(opts: {
       }
       return json({
         slides: [
-          { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
-          { id: '2', url: '/api/immich/image/2' },
+          { id: '1', kind: 'photo', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+          { id: '2', kind: 'photo', url: '/api/immich/image/2' },
+          { id: 'v1', kind: 'video', url: '/api/immich/video/v1', created_at: '2024-06-03T10:00:00Z' },
         ],
       })
     }
@@ -524,24 +525,24 @@ describe('Immich: the slideshow page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
-    await screen.findByText('1 / 2')
+    await screen.findByText('1 / 3')
     const img = () => document.querySelector('.slideshow-img') as HTMLImageElement
     expect(img().src).toContain('/api/immich/image/1')
     expect(calls).toContain('GET /api/immich/slideshow')
 
     // The arrows on the image move the slide (the counter follows).
     fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
-    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/2')
     fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
-    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('1 / 3')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/1')
 
     // The arrow keys navigate too (left and right on the image).
     fireEvent.keyDown(window, { key: 'ArrowRight' })
-    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
-    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('1 / 3')).toBeTruthy())
 
     // The progress bar tracks the interval the slideshow uses (the
     // configured 2 seconds) and the caption carries the slide's date
@@ -566,7 +567,7 @@ describe('Immich: the slideshow page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
-    await screen.findByText('1 / 2')
+    await screen.findByText('1 / 3')
 
     // A key press that starts in an editable element (the Hermes chat's
     // text input, opened over the page, auto-focuses when voice is
@@ -575,14 +576,48 @@ describe('Immich: the slideshow page', () => {
     document.body.appendChild(input)
     input.focus()
     fireEvent.keyDown(input, { key: 'ArrowRight' })
-    expect(screen.queryByText('2 / 2')).toBeNull()
+    expect(screen.queryByText('2 / 3')).toBeNull()
     fireEvent.keyDown(input, { key: 'ArrowLeft' })
-    expect(screen.getByText('1 / 2')).toBeTruthy()
+    expect(screen.getByText('1 / 3')).toBeTruthy()
     input.remove()
 
     // A key press from the page itself still navigates.
     fireEvent.keyDown(document.body, { key: 'ArrowRight' })
-    await screen.findByText('2 / 2')
+    await screen.findByText('2 / 3')
+  })
+
+  it('plays a video slide inline, with the kind badge and its route', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+    // A photo slide first (an img in the stage).
+    expect(document.querySelector('img.slideshow-img')).toBeTruthy()
+    expect(screen.queryByText('Video')).toBeNull()
+
+    // Step to the video slide (the deck's third slide): a video plays
+    // inline where the photo showed (muted, inline autoplay), the
+    // caption carries the kind badge, and the slide rides the video
+    // route.
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(screen.getByText('3 / 3')).toBeTruthy())
+    const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+    expect(video).toBeTruthy()
+    expect(video.muted).toBe(true)
+    expect(video.hasAttribute('playsinline')).toBe(true)
+    expect(video.src).toContain('/api/immich/video/v1')
+    expect(screen.getByText('Video')).toBeTruthy()
+    // The slide's date metadata carries over to the video slide.
+    expect(screen.getByText('June 3, 2024')).toBeTruthy()
   })
 })
 
