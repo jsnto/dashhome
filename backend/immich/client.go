@@ -2,15 +2,16 @@
 // the slideshow's image lists, and one image's bytes (the backend image
 // route's upstream call), over the server's v1 REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
-// immich v2.2.1, open-api/immich-openapi-specs.json — the same shapes
-// hold in v1.119.1, v1.131.0, and v3.4.2), mounted under /api/v1 by the
-// server: GET /albums, GET /albums/{id} (the assets inline),
-// POST /search/metadata (MetadataSearchDto order/size/page body), and
-// GET /assets/{id}/original. Like the HA dashboard embed, the dashboard
-// reaches the server from the backend; the images stream to the browser
-// through the dashboard's own image route, so the optional API key —
-// held in the settings and sent only by this client — never reaches the
-// browser.
+// immich v3.4.2, the current release — the flat order/size/page, /albums,
+// and /assets/{id}/original shapes verified across v1.119.1 through
+// v3.4.2), mounted under /api/v1 by the server: GET /albums,
+// POST /search/metadata (the MetadataSearchDto body — the modern
+// orderBy/filter fields alongside the flat order/size/page/albumIds
+// fields for older servers), and GET /assets/{id}/original. Like the HA
+// dashboard embed, the dashboard reaches the server from the backend; the
+// images stream to the browser through the dashboard's own image route,
+// so the optional API key — held in the settings and sent only by this
+// client — never reaches the browser.
 package immich
 
 import (
@@ -21,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -99,7 +101,10 @@ func isImageType(t string) bool {
 	return imageTypes[t]
 }
 
-// base resolves the effective server base URL to a URL.
+// base resolves the effective server base URL to the API root: the
+// spec's endpoints are mounted under /api/v1, joined onto the base's
+// existing path (a base with a mount path — a reverse-proxied
+// deployment — keeps it; an origin-only base lands at /api/v1).
 func (c *Client) base() (*url.URL, error) {
 	base := strings.TrimSpace(c.Settings().BaseURL)
 	if base == "" {
@@ -108,6 +113,10 @@ func (c *Client) base() (*url.URL, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("invalid Immich server address %q", base)
+	}
+	u.Path = path.Join(strings.Trim(u.Path, "/"), "api", "v1")
+	if u.Path[0] != '/' {
+		u.Path = "/" + u.Path
 	}
 	return u, nil
 }
@@ -192,7 +201,7 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 		return "", nil, err
 	}
 	u := *base
-	u.Path = "/api/v1/assets/" + url.PathEscape(id) + "/original"
+	u.Path += "/assets/" + url.PathEscape(id) + "/original"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", nil, err
@@ -236,7 +245,7 @@ func (c *Client) Albums(ctx context.Context) ([]Album, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.Path = "/api/v1/albums"
+	u.Path += "/albums"
 
 	var raw []rawAlbum
 	if err := c.getJSON(ctx, u, &raw); err != nil {
@@ -263,46 +272,41 @@ func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide
 	if err != nil {
 		return nil, err
 	}
-	if albumID = strings.TrimSpace(albumID); albumID != "" {
-		return c.albumSlides(ctx, u, albumID, limit)
-	}
-	return c.librarySlides(ctx, u, limit)
+	return c.searchSlides(ctx, u, strings.TrimSpace(albumID), limit)
 }
 
 // rawAsset is one asset entry of the spec's AssetResponseDto (the
-// fields the slides need), as carried by both Slides sources (an
-// album's assets or the search response's items).
+// fields the slides need), as carried by the search response's items.
 type rawAsset struct {
 	ID            string     `json:"id"`
 	Type          string     `json:"type"`
 	FileCreatedAt *time.Time `json:"fileCreatedAt"`
 }
 
-// albumSlides lists an album's image assets (GET /api/v1/albums/{id};
-// the spec's AlbumResponseDto carries the assets inline — the endpoint
-// takes no limit or ordering, so the client orders and caps).
-func (c *Client) albumSlides(ctx context.Context, base *url.URL, albumID string, limit int) ([]Slide, error) {
+// searchSlides lists the slideshow's images from the spec's search
+// endpoint (POST /api/v1/search/metadata): the assets of albumID (the
+// MetadataSearchDto's album filter — the modern filter.albumIds object
+// and the flat albumIds field, so servers that predate the filter object
+// still filter) or, with no album, the library's most recent images. The
+// ordering rides along the same way (the modern orderBy object and the
+// flat order field); the response's assets arrive paged under
+// assets.items, and the client orders and caps.
+func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int) ([]Slide, error) {
 	u := *base
-	u.Path = "/api/v1/albums/" + url.PathEscape(albumID)
-
-	var raw struct {
-		Assets []rawAsset `json:"assets"`
-	}
-	if err := c.getJSON(ctx, &u, &raw); err != nil {
-		return nil, err
-	}
-	return c.buildSlides(limit, raw.Assets)
-}
-
-// librarySlides lists the library's most recent images (POST
-// /api/v1/search/metadata; the spec's MetadataSearchDto order/size/page
-// body, the SearchResponseDto's assets — paged under assets.items).
-func (c *Client) librarySlides(ctx context.Context, base *url.URL, limit int) ([]Slide, error) {
-	u := *base
-	u.Path = "/api/v1/search/metadata"
+	u.Path += "/search/metadata"
 	size := limit
 	if size > maxSearchSize {
 		size = maxSearchSize
+	}
+	body := map[string]any{
+		"orderBy": map[string]any{"field": "fileCreatedAt", "direction": "desc"},
+		"order":   "desc",
+		"size":    size,
+		"page":    1,
+	}
+	if albumID != "" {
+		body["filter"] = map[string]any{"albumIds": map[string]any{"all": []string{albumID}}}
+		body["albumIds"] = []string{albumID}
 	}
 
 	var raw struct {
@@ -310,7 +314,6 @@ func (c *Client) librarySlides(ctx context.Context, base *url.URL, limit int) ([
 			Items []rawAsset `json:"items"`
 		} `json:"assets"`
 	}
-	body := map[string]any{"order": "desc", "size": size, "page": 1}
 	if err := c.requestJSON(ctx, http.MethodPost, &u, body, &raw); err != nil {
 		return nil, err
 	}
