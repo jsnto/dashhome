@@ -254,9 +254,11 @@ export const api = {
   /**
    * Persist the Immich module's settings (board.immich) server-side: the
    * server address (an empty address resolves to the home-lab default),
-   * the optional API key (held server-side only), the source, the album,
-   * the interval, the shuffle. A save is a complete statement of the
-   * section. The answer carries the saved board (adopt it).
+   * the API key (a set/clear field: the stored key never reaches the
+   * browser — null/omitted keeps it, "" clears it), the source, the
+   * album, the interval, the shuffle. A save is a complete statement of
+   * the section, the key excepted. The answer carries the saved board
+   * (masked: adopt it).
    */
   setImmich: (settings: ImmichSettings) =>
     request<{ board: ApiBoard }>('/config/immich', {

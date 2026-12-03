@@ -13,6 +13,10 @@ import (
 // optional API key, the source is "all" or "album", and the section
 // repairs freehand edits the way the other board sections do.
 
+// strPtr returns a pointer to s (the Immich API key's field is a pointer:
+// nil = the stored key is kept on save).
+func strPtr(s string) *string { return &s }
+
 // TestSetImmich pins the settings save: a full section is stored (values
 // trimmed, the other board fields survive), validation errors (bad
 // source, an album source without an album id, an out-of-bounds
@@ -29,15 +33,16 @@ func TestSetImmich(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
+	key := "  key-1  "
 	if err := cfg.SetImmich(ImmichSettings{
 		URL: "  http://immich.local:2283  ", Source: ImmichSourceAll,
-		IntervalSeconds: 8, Shuffle: true, APIKey: "  key-1  ",
+		IntervalSeconds: 8, Shuffle: true, APIKey: &key,
 	}); err != nil {
 		t.Fatalf("SetImmich: %v", err)
 	}
 	s := cfg.ImmichSettings()
 	if s.URL != "http://immich.local:2283" || s.Source != ImmichSourceAll ||
-		s.IntervalSeconds != 8 || !s.Shuffle || s.APIKey != "key-1" {
+		s.IntervalSeconds != 8 || !s.Shuffle || s.APIKey == nil || *s.APIKey != "key-1" {
 		t.Errorf("ImmichSettings = %+v", s)
 	}
 	if !cfg.ImmichConfigured() {
@@ -61,7 +66,8 @@ func TestSetImmich(t *testing.T) {
 	}
 
 	// An empty address resolves back to the home-lab default (a save is a
-	// complete statement, so the other fields persist as provided).
+	// complete statement of the section, the key excepted: an omitted key
+	// keeps the stored one).
 	if err := cfg.SetImmich(ImmichSettings{
 		Source: ImmichSourceAll, IntervalSeconds: 10, Shuffle: true,
 	}); err != nil {
@@ -71,8 +77,19 @@ func TestSetImmich(t *testing.T) {
 		t.Error("ImmichConfigured = false after clearing the address, want true (the default applies)")
 	}
 	s = cfg.ImmichSettings()
-	if s.URL != ImmichDefaultURL || s.Source != ImmichSourceAll || s.IntervalSeconds != 10 || !s.Shuffle || s.APIKey != "" {
-		t.Errorf("ImmichSettings (after clear) = %+v, want the saved section (default address)", s)
+	if s.URL != ImmichDefaultURL || s.Source != ImmichSourceAll || s.IntervalSeconds != 10 || !s.Shuffle ||
+		s.APIKey == nil || *s.APIKey != "key-1" {
+		t.Errorf("ImmichSettings (after clear) = %+v, want the saved section (default address, key kept)", s)
+	}
+
+	// A present empty key clears the stored one.
+	if err := cfg.SetImmich(ImmichSettings{
+		Source: ImmichSourceAll, IntervalSeconds: 10, Shuffle: true, APIKey: strPtr(""),
+	}); err != nil {
+		t.Fatalf("SetImmich (clear key): %v", err)
+	}
+	if got := cfg.ImmichSettings(); got.APIKey != nil {
+		t.Errorf("api_key = %q after the clear, want unset", *got.APIKey)
 	}
 
 	// The saved section persists across an unrelated save.
@@ -153,8 +170,8 @@ func TestImmichSettingsRepair(t *testing.T) {
 	if s.Shuffle {
 		t.Error("shuffle = true, want false (the stored value)")
 	}
-	if s.APIKey != "k" {
-		t.Errorf("api_key = %q, want %q (trimmed)", s.APIKey, "k")
+	if s.APIKey == nil || *s.APIKey != "k" {
+		t.Errorf("api_key = %+v, want %q (trimmed)", s.APIKey, "k")
 	}
 	if cfg.ImmichConfigured() == false {
 		t.Error("ImmichConfigured = false, want true (the address is set)")
@@ -177,5 +194,12 @@ func TestImmichSettingsRepair(t *testing.T) {
 	cfg3 := &Config{Board: Board{Immich: &ImmichSettings{URL: "   "}}}
 	if got := cfg3.ImmichSettings(); got.URL != ImmichDefaultURL {
 		t.Errorf("url = %q, want the default %q (the stored address is blank)", got.URL, ImmichDefaultURL)
+	}
+
+	// An album source without its album id repairs to all images (the
+	// save path rejects the combo; the freehand surface repairs it).
+	cfg4 := &Config{Board: Board{Immich: &ImmichSettings{URL: "http://y", Source: ImmichSourceAlbum, IntervalSeconds: 8}}}
+	if got := cfg4.ImmichSettings(); got.Source != ImmichSourceAll || got.AlbumID != "" {
+		t.Errorf("album without id = %+v, want the source repaired to all", got)
 	}
 }

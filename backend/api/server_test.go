@@ -178,6 +178,10 @@ func cfgFor(t *testing.T) *config.Config {
 	}
 }
 
+// strPtr returns a pointer to s (the Immich API key's field is a pointer:
+// nil = the stored key is kept on save).
+func strPtr(s string) *string { return &s }
+
 // haCfgFor returns cfgFor with Home Assistant configured in the
 // environment (for handlers that require a configured HA client).
 func haCfgFor(t *testing.T) *config.Config {
@@ -268,6 +272,9 @@ func TestGetConfigSecretFree(t *testing.T) {
 	cfg.Google.ClientID = "12345.apps.googleusercontent.com"
 	cfg.Google.ClientSecret = "super-secret-google-client"
 	cfg.Google.AccessToken = "ya29.super-secret-google-access"
+	cfg.Board.Immich = &config.ImmichSettings{
+		URL: "http://immich.local:2283", APIKey: strPtr("super-secret-immich-key"),
+	}
 	g := &fakeGoogle{hasToken: true, cals: []calendar.Calendar{{ID: "personal@example.com", Summary: "Personal"}}}
 	r := newServer(t, cfg, g, &fakeHA{}, &fakeHA{}, &fakeHermes{}, nil, nil)
 	w := do(r, "GET", "/api/config", nil, nil)
@@ -281,6 +288,7 @@ func TestGetConfigSecretFree(t *testing.T) {
 		"super-secret-push-token",
 		"super-secret-google-client",
 		"super-secret-google-access",
+		"super-secret-immich-key",
 	} {
 		if strings.Contains(body, secret) {
 			t.Errorf("GET /api/config leaked secret %q in: %s", secret, body)

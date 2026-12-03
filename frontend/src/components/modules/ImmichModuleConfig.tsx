@@ -1,18 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, type ImmichAlbum } from '../../api'
 import type { ApiBoard, ApiConfig, ImmichSettings } from '../../types'
-import { effectiveImmichSettings } from '../../utils'
+import { DEFAULT_IMMICH_URL, effectiveImmichSettings } from '../../utils'
 
 /**
  * The Immich module's configuration (Settings → Modules → Immich): the
  * server address (board.immich.url — an empty address resolves to the
  * home-lab default, and nothing else is discovered or guessed), the
- * optional API key (held server-side only: the slideshow's images load
- * through the dashboard's backend image route, where the key rides, so
- * it never reaches the browser), the slideshow's source (all of the
- * library's images, or one of the server's albums), the interval between
- * slides, and the shuffle. Saved as a complete section through
- * PUT /api/config/immich.
+ * optional API key (held server-side only and masked: the board surface
+ * reports only whether one is stored, the input accepts a new key or a
+ * clear, and a save sends the new value — the stored key never reaches
+ * the browser), the slideshow's source (all of the library's images, or
+ * one of the server's albums), the interval between slides, and the
+ * shuffle. Saved as a complete section through PUT /api/config/immich.
  */
 export default function ImmichModuleConfig({
   cfg,
@@ -32,7 +32,12 @@ export default function ImmichModuleConfig({
   // The address seeds from the effective settings (the stored address, or
   // the home-lab default when none is stored).
   const [url, setUrl] = useState(effectiveImmichSettings(cfg.board).url)
-  const [apiKey, setApiKey] = useState(stored?.api_key ?? '')
+  // The API key is a set/clear field (like the services' secrets): the
+  // board surface reports only whether one is stored (api_key_set); the
+  // input accepts a replacement (or a clear), and a save sends the new
+  // value — an untouched key stays null (the stored key is kept).
+  const [keyDraft, setKeyDraft] = useState({ value: '', dirty: false })
+  const keySet = stored?.api_key_set === true
   const [source, setSource] = useState<'all' | 'album'>(
     stored?.source === 'album' ? 'album' : 'all',
   )
@@ -46,13 +51,15 @@ export default function ImmichModuleConfig({
   const [albumsLoaded, setAlbumsLoaded] = useState(false)
   const [albumsErr, setAlbumsErr] = useState<ApiError | null>(null)
 
+  // The picker lists the SAVED server's albums (the stored address, or
+  // the home-lab default when none is stored): the backend resolves the
+  // address from the saved settings, so a typed-but-unsaved address
+  // cannot be listed — save it first (the Refresh guard below).
+  const savedUrl = effectiveImmichSettings(cfg.board).url
+  const addressDirty =
+    (url.trim() === '' ? DEFAULT_IMMICH_URL : url.trim()) !== savedUrl
+
   const loadAlbums = () => {
-    if (url.trim() === '') {
-      setAlbums([])
-      setAlbumsLoaded(false)
-      setAlbumsErr(null)
-      return
-    }
     api
       .getImmichAlbums()
       .then((a) => {
@@ -66,12 +73,11 @@ export default function ImmichModuleConfig({
       })
   }
 
-  // The picker loads the album list once on mount when the stored address
-  // is set (Refresh re-loads it against the typed address).
+  // The picker loads the album list once on mount (against the saved
+  // address); Refresh re-loads it — also against the saved address (the
+  // typed one is listed only once it is saved).
   useEffect(() => {
-    if ((stored?.url ?? '').trim() !== '') {
-      loadAlbums()
-    }
+    loadAlbums()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -98,7 +104,7 @@ export default function ImmichModuleConfig({
     setSaving(true)
     const settings: ImmichSettings = {
       url: u,
-      api_key: apiKey.trim(),
+      api_key: keyDraft.dirty ? keyDraft.value : null,
       source,
       album_id: source === 'album' ? albumId.trim() : '',
       interval_seconds: n,
@@ -106,7 +112,10 @@ export default function ImmichModuleConfig({
     }
     api
       .setImmich(settings)
-      .then((board) => onBoard?.(board))
+      .then((board) => {
+        setKeyDraft({ value: '', dirty: false })
+        onBoard?.(board)
+      })
       .catch((e: unknown) =>
         setErr(
           e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
@@ -148,21 +157,40 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">API key</div>
             <div className="settings-row-desc">
-              Optional. The Immich API key the dashboard's backend presents to
-              the server. It is held server-side only: the slideshow's images
-              load through the dashboard's own image route (where the key
-              rides), so the key never reaches the browser. Leave blank for an
-              open-access server.
+              Optional. The Immich API key the dashboard's backend presents
+              to the server. It is held server-side only and never shown
+              back: entering a key replaces the stored one, Clear removes
+              it, and leaving the field untouched keeps it. Leave blank
+              for an open-access server.
             </div>
           </div>
-          <input
-            className="service-input"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder="API key"
-            aria-label="Immich API key"
-            disabled={busy || saving}
-          />
+          <div className="service-field-inputs">
+            <span
+              className={`dot ${keySet ? 'ok' : 'off'}`}
+              title={keySet ? 'Key stored (server-side)' : 'No key stored'}
+            >
+              {keySet ? 'Set' : 'Not set'}
+            </span>
+            <input
+              className="service-input"
+              type="password"
+              value={keyDraft.value}
+              onChange={(e) => setKeyDraft({ value: e.target.value, dirty: true })}
+              placeholder="API key"
+              aria-label="Immich API key"
+              disabled={busy || saving}
+            />
+            {keySet && (
+              <button
+                type="button"
+                className="btn small"
+                disabled={busy || saving}
+                onClick={() => setKeyDraft({ value: '', dirty: true })}
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="settings-row">
@@ -216,7 +244,7 @@ export default function ImmichModuleConfig({
             </div>
             <datalist id="immich-album-options">
               {albums.map((a) => (
-                <option key={a.id} value={a.id}>
+                <option key={a.id} value={a.id} label={a.name}>
                   {a.name}
                   {a.asset_count != null ? ` (${a.asset_count})` : ''}
                 </option>
@@ -226,17 +254,19 @@ export default function ImmichModuleConfig({
               <div>
                 <div className="settings-row-label">Album list</div>
                 <div className="settings-row-desc">
-                  {albumsErr
-                    ? `The album list could not be loaded (${albumsErr.code}).`
-                    : albumsLoaded
-                      ? `${albums.length} ${albums.length === 1 ? 'album' : 'albums'} on the server.`
-                      : 'The server’s albums load when you refresh.'}
+                  {addressDirty
+                    ? 'Save the address first — the picker lists the saved server’s albums.'
+                    : albumsErr
+                      ? `The album list could not be loaded (${albumsErr.code}).`
+                      : albumsLoaded
+                        ? `${albums.length} ${albums.length === 1 ? 'album' : 'albums'} on the server.`
+                        : 'Loading the server’s albums…'}
                 </div>
               </div>
               <button
                 type="button"
                 className="btn small"
-                disabled={busy || saving || url.trim() === ''}
+                disabled={busy || saving || addressDirty}
                 onClick={loadAlbums}
               >
                 {busy || saving ? '…' : 'Refresh albums'}

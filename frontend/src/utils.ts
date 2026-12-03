@@ -90,7 +90,8 @@ export const DEFAULT_IMMICH_URL = 'http://10.10.20.210:2283'
  * The effective Immich module settings: the stored board.immich with the
  * documented defaults filled in (an absent or partial section, or an
  * empty address, resolves to the home-lab default address; the source
- * defaults to all images, eight seconds, shuffle on).
+ * defaults to all images, eight seconds, shuffle on; an album source
+ * without its id repairs to all images).
  */
 export function effectiveImmichSettings(
   board: Pick<ApiBoard, 'immich'>,
@@ -101,10 +102,12 @@ export function effectiveImmichSettings(
       ? s.interval_seconds
       : 8
   const url = typeof s?.url === 'string' && s.url.trim() !== '' ? s.url.trim() : DEFAULT_IMMICH_URL
+  const albumId = typeof s?.album_id === 'string' ? s.album_id.trim() : ''
+  const album = s?.source === 'album' && albumId !== ''
   return {
     url,
-    source: s?.source === 'album' ? 'album' : 'all',
-    album_id: typeof s?.album_id === 'string' ? s.album_id : '',
+    source: album ? 'album' : 'all',
+    album_id: album ? albumId : '',
     interval_seconds: interval,
     shuffle: s?.shuffle !== false,
   }

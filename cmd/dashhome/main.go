@@ -63,7 +63,11 @@ func main() {
 	// reaches the browser.
 	immichClient := immich.NewClientSettings(func() immich.ClientSettings {
 		set := cfg.ImmichSettings()
-		return immich.ClientSettings{BaseURL: set.URL, APIKey: set.APIKey}
+		key := ""
+		if set.APIKey != nil {
+			key = *set.APIKey
+		}
+		return immich.ClientSettings{BaseURL: set.URL, APIKey: key}
 	})
 	if !cfg.ImmichConfigured() {
 		log.Print("immich: not configured")

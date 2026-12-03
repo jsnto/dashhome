@@ -180,6 +180,15 @@ describe('effectiveImmichSettings', () => {
       effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all', interval_seconds: 9000 } }),
     ).toMatchObject({ interval_seconds: 8, shuffle: true })
   })
+
+  it('repairs an album source without its id to all images', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album' } }),
+    ).toMatchObject({ source: 'all', album_id: '' })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album', album_id: '   ' } }),
+    ).toMatchObject({ source: 'all', album_id: '' })
+  })
 })
 
 describe('slideshowOrder', () => {

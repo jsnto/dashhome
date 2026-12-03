@@ -65,11 +65,12 @@ func immichCfgFor(t *testing.T, s config.ImmichSettings) *config.Config {
 }
 
 // TestPutConfigImmich pins the settings save: a full section (address,
-// optional API key, source, album, interval, shuffle) is stored and
-// echoed back, the other board fields survive, an empty address stores
-// the home-lab default, the validation errors map to 400 bad_immich, a
-// malformed body to 400 bad_request, and a missing board file path to 503
-// no_board_file.
+// API key, source, album, interval, shuffle) is stored, the answer
+// carries the masked board (the key never rides the board surface — only
+// api_key_set), an omitted key keeps the stored one ("" clears it), the
+// other board fields survive, an empty address stores the home-lab
+// default, the validation errors map to 400 bad_immich, a malformed body
+// to 400 bad_request, and a missing board file path to 503 no_board_file.
 func TestPutConfigImmich(t *testing.T) {
 	file := boardFileFor(t, `{"refresh_seconds": 30}`)
 	cfg := cfgFor(t)
@@ -78,11 +79,14 @@ func TestPutConfigImmich(t *testing.T) {
 	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/immich", map[string]any{
-		"url": "http://immich.local:2283", "api_key": "secret", "source": "album", "album_id": "a1",
+		"url": "http://immich.local:2283", "api_key": "immich-secret-key", "source": "album", "album_id": "a1",
 		"interval_seconds": 12, "shuffle": false,
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "immich-secret-key") {
+		t.Errorf("the save response leaked the API key: %s", w.Body.String())
 	}
 	var resp struct {
 		Board struct {
@@ -94,15 +98,17 @@ func TestPutConfigImmich(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resp.Board.Immich == nil || resp.Board.Immich.URL != "http://immich.local:2283" ||
-		resp.Board.Immich.APIKey != "secret" || resp.Board.Immich.Source != "album" ||
-		resp.Board.Immich.AlbumID != "a1" || resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
+		resp.Board.Immich.APIKey != nil || !resp.Board.Immich.APIKeySet ||
+		resp.Board.Immich.Source != "album" || resp.Board.Immich.AlbumID != "a1" ||
+		resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
 		t.Errorf("board.immich = %+v", resp.Board.Immich)
 	}
 	if resp.Board.RefreshSeconds != 30 {
 		t.Errorf("refresh_seconds = %d, want 30 (untouched)", resp.Board.RefreshSeconds)
 	}
 
-	// The saved section survives an unrelated save.
+	// The saved section survives an unrelated save (the key stays
+	// server-side: masked, still set).
 	if w := do(r, "PUT", "/api/config/refresh", map[string]any{"refresh_seconds": 60}, nil); w.Code != 200 {
 		t.Fatalf("refresh code = %d: %s", w.Code, w.Body.String())
 	}
@@ -115,17 +121,53 @@ func TestPutConfigImmich(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&cfgResp); err != nil {
 		t.Fatal(err)
 	}
-	if cfgResp.Board.Immich == nil || cfgResp.Board.Immich.URL != "http://immich.local:2283" {
+	if cfgResp.Board.Immich == nil || cfgResp.Board.Immich.URL != "http://immich.local:2283" ||
+		cfgResp.Board.Immich.APIKey != nil || !cfgResp.Board.Immich.APIKeySet {
 		t.Errorf("board.immich lost after an unrelated save: %+v", cfgResp.Board.Immich)
+	}
+	if strings.Contains(w.Body.String(), "immich-secret-key") {
+		t.Errorf("GET /api/config leaked the API key: %s", w.Body.String())
 	}
 
 	// An empty address stores the home-lab default (the module stays
-	// configured; the default is the settings default, not a guess).
+	// configured; the default is the settings default, not a guess). An
+	// omitted key keeps the stored one.
 	w = do(r, "PUT", "/api/config/immich", map[string]any{
 		"source": "all", "interval_seconds": 8,
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("default-address save code = %d: %s", w.Code, w.Body.String())
+	}
+	var kept struct {
+		Board struct {
+			Immich *config.ImmichSettings `json:"immich"`
+		} `json:"board"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept.Board.Immich == nil || kept.Board.Immich.URL != config.ImmichDefaultURL ||
+		kept.Board.Immich.APIKey != nil || !kept.Board.Immich.APIKeySet {
+		t.Errorf("kept save = %+v, want the default address and the stored key kept", kept.Board.Immich)
+	}
+
+	// A present empty key clears the stored one.
+	w = do(r, "PUT", "/api/config/immich", map[string]any{
+		"source": "all", "interval_seconds": 8, "api_key": "",
+	}, nil)
+	if w.Code != 200 {
+		t.Fatalf("clear save code = %d: %s", w.Code, w.Body.String())
+	}
+	var cleared struct {
+		Board struct {
+			Immich *config.ImmichSettings `json:"immich"`
+		} `json:"board"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&cleared); err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Board.Immich == nil || cleared.Board.Immich.APIKey != nil || cleared.Board.Immich.APIKeySet {
+		t.Errorf("cleared save = %+v, want the key cleared", cleared.Board.Immich)
 	}
 
 	// Validation errors: a bad source, an album source without an album
@@ -333,7 +375,7 @@ func TestGetConfigImmichIntegration(t *testing.T) {
 func TestImmichImage(t *testing.T) {
 	f := &fakeImmich{imgBytes: []byte("png-bytes"), imgType: "image/png"}
 	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
-		URL: "http://immich.local:2283", Source: config.ImmichSourceAll, IntervalSeconds: 8, APIKey: "secret",
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAll, IntervalSeconds: 8, APIKey: strPtr("secret"),
 	}), nil, nil, nil, nil, nil, f)
 
 	w := do(r, "GET", "/api/immich/image/i1", nil, nil)

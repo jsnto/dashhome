@@ -225,13 +225,16 @@ func (c *Config) SetCalendars(refs []CalendarRef) error {
 
 // SetImmich validates and persists the Immich module's settings
 // (board.immich): the server address (an empty address resolves to the
-// home-lab default), the optional API key, the source ("all" or "album" -
-// the album source needs a non-empty album id), and the interval (within
-// the bounds). A save is always a complete statement of the section. Mirrors
-// SetHAEmbed: a validation error is returned as-is, the in-memory board
-// is updated only after the write succeeds, and a persistence failure is
-// wrapped in ErrBoardFileNotWritable (an absent board file path is
-// ErrNoBoardFile).
+// home-lab default), the API key (omitted keeps the stored key; a present
+// value sets it, or clears it when empty — the stored key is masked on
+// the board surface, so a save carries only a set/clear statement), the
+// source ("all" or "album" - the album source needs a non-empty album
+// id), and the interval (within the bounds). A save is a complete
+// statement of the section, the key excepted (a set/clear field, like the
+// services' secrets). Mirrors SetHAEmbed: a validation error is returned
+// as-is, the in-memory board is updated only after the write succeeds,
+// and a persistence failure is wrapped in ErrBoardFileNotWritable (an
+// absent board file path is ErrNoBoardFile).
 func (c *Config) SetImmich(s ImmichSettings) error {
 	if s.Source != ImmichSourceAll && s.Source != ImmichSourceAlbum {
 		return fmt.Errorf("immich.source must be %q or %q", ImmichSourceAll, ImmichSourceAlbum)
@@ -247,6 +250,11 @@ func (c *Config) SetImmich(s ImmichSettings) error {
 	}
 	c.boardMu.Lock()
 	updated := c.Board
+	if s.APIKey == nil {
+		if cur := updated.Immich; cur != nil {
+			s.APIKey = cur.APIKey // an omitted key keeps the stored one
+		}
+	}
 	stored := normalizeImmich(&s)
 	updated.Immich = &stored
 	err := WriteBoardFile(c.BoardFile, updated)
@@ -294,8 +302,6 @@ func (c *Config) SetHAEmbed(embed *HAEmbed) error {
 }
 
 // ImmichSettings configures the Immich module's slideshow: the Immich
-// server the images come from (a pure settings value - the address is
-// ImmichSettings configures the Immich module's slideshow: the Immich
 // server the images come from (an empty address resolves to the home-lab
 // default, ImmichDefaultURL), the optional API key the backend presents
 // to the server, the source (all of the library's images, or one album),
@@ -307,11 +313,17 @@ type ImmichSettings struct {
 	// Empty resolves to ImmichDefaultURL.
 	URL string `json:"url"`
 	// APIKey is the optional Immich API key the backend presents to the
-	// server (the X-Api-Key header; empty = the server is open access).
-	// It is held server-side only: the slideshow's images load through the
-	// dashboard's backend image route, so the key never reaches the
+	// server (the X-Api-Key header; nil = the server is open access). It
+	// is held server-side only: the board surface blanks it (reporting
+	// only APIKeySet), the slideshow's images load through the
+	// dashboard's backend image route, and the key never reaches the
 	// browser.
-	APIKey string `json:"api_key,omitempty"`
+	APIKey *string `json:"api_key,omitempty"`
+	// APIKeySet is the masked board-surface view of APIKey (boardJSON
+	// blanks the key itself and reports only whether one is stored). It
+	// is derived on the way out and never persisted: a stored section
+	// holds the key itself, and normalizeImmich drops the flag.
+	APIKeySet bool `json:"api_key_set,omitempty"`
 	// Source selects the slideshow's images: ImmichSourceAll (the
 	// library's most recent images) or ImmichSourceAlbum (one album).
 	Source string `json:"source"`
@@ -895,10 +907,12 @@ func (c *Config) ImmichSettings() ImmichSettings {
 
 // normalizeImmich repairs a stored (or provided) settings section to a
 // valid one: the address trimmed (an empty address repairs to the
-// home-lab default), the API key trimmed, the source one of the two known
-// values (anything else repairs to "all"), the album ID kept only for the
-// album source, the interval inside the bounds (an out-of-range value
-// repairs to the default), and the stored shuffle as-is.
+// home-lab default), the API key trimmed (an empty key repairs to
+// unset), the source one of the two known values (anything else repairs
+// to "all", and the album source repairs to "all" without its album id),
+// the album ID kept only for the album source, the interval inside the
+// bounds (an out-of-range value repairs to the default), and the stored
+// shuffle as-is.
 func normalizeImmich(s *ImmichSettings) ImmichSettings {
 	out := ImmichSettings{
 		URL:             ImmichDefaultURL,
@@ -912,10 +926,16 @@ func normalizeImmich(s *ImmichSettings) ImmichSettings {
 	if u := strings.TrimSpace(s.URL); u != "" {
 		out.URL = u
 	}
-	out.APIKey = strings.TrimSpace(s.APIKey)
+	if s.APIKey != nil {
+		if k := strings.TrimSpace(*s.APIKey); k != "" {
+			out.APIKey = &k
+		}
+	}
 	if s.Source == ImmichSourceAlbum {
-		out.Source = ImmichSourceAlbum
-		out.AlbumID = strings.TrimSpace(s.AlbumID)
+		if id := strings.TrimSpace(s.AlbumID); id != "" {
+			out.Source = ImmichSourceAlbum
+			out.AlbumID = id
+		}
 	}
 	if n := s.IntervalSeconds; n >= ImmichIntervalMin && n <= ImmichIntervalMax {
 		out.IntervalSeconds = n

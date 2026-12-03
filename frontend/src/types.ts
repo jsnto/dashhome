@@ -57,9 +57,10 @@ export type ImmichSource = 'all' | 'album'
 
 /** The Immich module's settings (board.immich): the server address (an
  *  empty address resolves to the home-lab default, DEFAULT_IMMICH_URL),
- *  the optional API key (held server-side only — the slideshow's images
- *  load through the dashboard's backend image route), the slideshow's
- *  source, and its interval and shuffle. The board file is a
+ *  the optional API key (held server-side only — the board surface masks
+ *  it: api_key_set reports whether one is stored, and a save carries a
+ *  set/clear statement, never the stored value), the slideshow's source,
+ *  and its interval and shuffle. The board file is a
  *  freehand-editable surface, so a stored section may be partial —
  *  effectiveImmichSettings repairs it to a complete one (the documented
  *  defaults). A save (setImmich) is always complete. */
@@ -67,9 +68,12 @@ export interface ImmichSettings {
   /** The Immich server's base URL (e.g. http://10.10.20.210:2283). */
   url: string
   source: ImmichSource
-  /** The optional Immich API key the backend presents to the server
-   *  (never sent to the browser). */
-  api_key?: string
+  /** The optional Immich API key (a set/clear field: the board surface
+   *  never carries the stored value — only api_key_set. A save sends the
+   *  new value, "" to clear, or null/omitted to keep the stored one). */
+  api_key?: string | null
+  /** Whether the backend holds a key (the masked board-surface view). */
+  api_key_set?: boolean
   /** The album's ID, when the source is one album. */
   album_id?: string
   /** Seconds between slides (2–600; default 8). */

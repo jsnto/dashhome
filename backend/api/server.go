@@ -152,12 +152,24 @@ func (s *Server) requireGoogle(c *gin.Context) bool {
 // on board.views being a complete, valid layout even when the board file
 // sets no views at all. The services section is deliberately excluded:
 // it carries secrets and has its own masked surface (GET
-// /api/config/services), so it never rides along the board surface.
+// /api/config/services), so it never rides along the board surface. The
+// Immich API key is blanked the same way (board.immich reports only
+// api_key_set): a secret value never rides the board surface.
 func (s *Server) boardJSON() config.Board {
 	board := s.cfg.BoardSnapshot()
 	views := s.cfg.ViewConfig()
 	board.Views = &views
 	board.Services = nil
+	if board.Immich != nil {
+		imm := *board.Immich
+		key := ""
+		if imm.APIKey != nil {
+			key = strings.TrimSpace(*imm.APIKey)
+		}
+		imm.APIKeySet = key != ""
+		imm.APIKey = nil
+		board.Immich = &imm
+	}
 	return board
 }
 
@@ -463,16 +475,18 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 
 // putConfigImmich persists the Immich module's settings (board.immich) to
 // the board file: the server address (an empty address resolves to the
-// home-lab default), the optional API key, the source, the album, the
-// interval, and the shuffle. A save is a complete statement of the section (like
-// the ha-embed save); the answer carries the saved board. Same exposure
-// as the other config endpoints: the dashboard itself has no login; the
-// board file is deliberately a non-secret config surface.
+// home-lab default), the API key (omitted or null keeps the stored key;
+// "" clears it — the stored key itself is masked on the board surface and
+// never echoed back), the source, the album, the interval, and the
+// shuffle. A save is a complete statement of the section (like the
+// ha-embed save), the key excepted; the answer carries the saved board
+// (masked). Same exposure as the other config endpoints: the dashboard
+// itself has no login.
 func (s *Server) putConfigImmich(c *gin.Context) {
 	var req config.ImmichSettings
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026", "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
 		return
 	}
 	if err := s.cfg.SetImmich(req); err != nil {
