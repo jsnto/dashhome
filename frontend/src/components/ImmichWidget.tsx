@@ -8,7 +8,8 @@ import Widget from './Widget'
 /**
  * The Immich module's dashboard-home widget: the slideshow under the same
  * settings as the module's page (the configured source, interval, and
- * shuffle) in a quick-view card, with a button into the full page.
+ * shuffle) in a quick-view card. The whole card is the shortcut to the
+ * module's page.
  */
 export default function ImmichWidget({
   configured,
@@ -70,15 +71,7 @@ export default function ImmichWidget({
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
 
   return (
-    <Widget
-      moduleLabel="Immich"
-      title="Slideshow"
-      actions={
-        <button className="btn ghost small" onClick={onOpenImmich}>
-          Open slideshow
-        </button>
-      }
-    >
+    <Widget moduleLabel="Immich" title="Slideshow" onOpen={onOpenImmich}>
       {!configured ? (
         <Note>
           Set the Immich server address in Settings → Modules → Immich.
@@ -92,19 +85,14 @@ export default function ImmichWidget({
           <p className="note">No images in the {sourceName} yet.</p>
         )
       ) : (
-        <button
-          type="button"
-          className="widget-slideshow"
-          onClick={onOpenImmich}
-          aria-label="Open the Immich slideshow"
-        >
+        <div className="widget-slideshow">
           <img
             key={current.id}
             className="widget-slideshow-img"
             src={current.url}
             alt="Current Immich photo"
           />
-        </button>
+        </div>
       )}
     </Widget>
   )

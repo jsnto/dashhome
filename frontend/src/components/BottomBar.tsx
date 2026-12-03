@@ -91,14 +91,14 @@ export const ICONS = {
   ),
 } as const
 
-export type MenuView = 'home' | ModuleId
+export type MenuView = 'home' | ModuleId | 'settings'
 
 /**
  * The tile sub-labels (the short hint under each tile's label, the
  * reference's "calendar · photos" / "tasks · verses"). Presentation only:
  * the labels stay the modules' display names.
  */
-const SUB_LABELS: Record<MenuView | 'settings', string> = {
+const SUB_LABELS: Record<MenuView, string> = {
   home: 'the dashboard',
   calendar: 'events · month',
   home_assistant: 'tiles · dashboard',
@@ -111,9 +111,10 @@ const SUB_LABELS: Record<MenuView | 'settings', string> = {
  * The bottom menu bar, as the wall's row of module tiles: one deep-green
  * tile for the dashboard home, one per installed (enabled) module -
  * tapping a tile switches the view to that module's page - and the
- * Settings tile. Each tile carries a gold icon, a small-caps serif label,
- * and a sub-label; the active tile carries a gold glow. It is the app's
- * only navigation (the views are full pages, not board tiles).
+ * Settings tile (the settings page, its own view like the module pages).
+ * Each tile carries a gold icon, a small-caps serif label, and a
+ * sub-label; the active tile carries a gold glow. It is the app's only
+ * navigation (the views are full pages, not board tiles).
  */
 export default function BottomBar({
   view,
@@ -122,7 +123,7 @@ export default function BottomBar({
   onModule,
   onSettings,
 }: {
-  /** The view on screen: the dashboard home or a module page. */
+  /** The view on screen: the dashboard home, a module page, or the settings page. */
   view: MenuView
   modules: ModulesState
   onHome: () => void
@@ -169,7 +170,13 @@ export default function BottomBar({
           m.id,
         ),
       )}
-      {item(false, 'Settings', SUB_LABELS.settings, ICONS.settings, onSettings)}
+      {item(
+        view === 'settings',
+        'Settings',
+        SUB_LABELS.settings,
+        ICONS.settings,
+        onSettings,
+      )}
     </nav>
   )
 }

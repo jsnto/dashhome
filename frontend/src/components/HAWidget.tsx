@@ -9,8 +9,10 @@ import Widget from './Widget'
  * The Home Assistant module's dashboard-home widget: a quick view of the
  * board's entity tiles — a row per tile (button or visual) with the
  * entity's polled state, and a toggle for button tiles (through the
- * backend's allowlisted service endpoint). The module's page keeps the
- * full tiles plus the HA dashboard embed.
+ * backend's allowlisted service endpoint). The whole card is the shortcut
+ * to the module's page, which keeps the full tiles plus the HA dashboard
+ * embed (a press on a tile's toggle fires the action only, never the
+ * card's shortcut).
  */
 export default function HAWidget({
   tiles,
@@ -45,15 +47,7 @@ export default function HAWidget({
   }
 
   return (
-    <Widget
-      moduleLabel="Home Assistant"
-      title="Tiles"
-      actions={
-        <button className="btn ghost small" onClick={onOpenHA}>
-          Open Home Assistant
-        </button>
-      }
-    >
+    <Widget moduleLabel="Home Assistant" title="Tiles" onOpen={onOpenHA}>
       {haOff ? (
         <p className="note">
           Home Assistant is not configured. Set the Home Assistant URL and token

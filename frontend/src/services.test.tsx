@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeModulesState } from './modules'
 import type { ApiBoard, ApiConfig, ServiceSettings, ServiceSettingsUpdate } from './types'
 import type { Theme } from './theme'
-import SettingsPanel from './components/SettingsPanel'
+import SettingsPage from './components/SettingsPage'
 
 /** Fixture: HA + push configured, Google configured but awaiting sign-in,
  *  chat and Immich off (the same integrations the settings tests use). */
@@ -106,16 +106,14 @@ function fieldRow(label: string): HTMLElement {
 
 function renderServices(onIntegrations?: (i: ApiConfig['integrations']) => void, onBoard?: (b: ApiBoard) => void) {
   const onThemeChange = vi.fn()
-  const onClose = vi.fn()
   const view = render(
-    <SettingsPanel
+    <SettingsPage
       cfg={fixtureConfig}
       theme={'dark' as Theme}
       onThemeChange={onThemeChange}
       modules={normalizeModulesState(fixtureConfig.board.modules, fixtureConfig.board.views ?? null)}
       onBoard={onBoard}
       onIntegrations={onIntegrations}
-      onClose={onClose}
     />,
   )
   // Navigate to the Services section.

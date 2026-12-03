@@ -60,6 +60,7 @@ function haEntity(): HAEntity {
 function stubServer(opts: {
   integrations?: Partial<typeof integrations>
   views?: Record<string, unknown> | null
+  modules?: Record<string, unknown> | null
   events?: ApiEvent[]
   haEntities?: HAEntity[]
 } = {}) {
@@ -77,7 +78,7 @@ function stubServer(opts: {
       sizes: {},
       ha_tiles: [],
     }) as never,
-    modules: null,
+    modules: opts.modules ?? null,
     ha_embed: null,
     immich: null,
   }
@@ -247,6 +248,75 @@ describe('the dashboard home (the main page)', () => {
   })
 })
 
+describe('dashboard home: the widget cards are the shortcuts to the module pages', () => {
+  it('the whole card is a navigable link; the per-widget Open buttons are gone', async () => {
+    stubServer({
+      events: upcomingEvents(),
+      haEntities: [haEntity()],
+      modules: {
+        calendar: { enabled: true, widgets: { events: true } },
+        home_assistant: { enabled: true, widgets: { tiles: true } },
+        hermes: { enabled: true, widgets: { chat: true } },
+        immich: { enabled: true, widgets: { slideshow: true } },
+      },
+    })
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // Every enabled widget's card is a link to its module's page…
+    const cards = [
+      screen.getByRole('link', { name: 'Open the Calendar page' }),
+      screen.getByRole('link', { name: 'Open the Home Assistant page' }),
+      screen.getByRole('link', { name: 'Open the Hermes page' }),
+      screen.getByRole('link', { name: 'Open the Immich page' }),
+    ]
+    for (const card of cards) {
+      expect(card.classList.contains('widget')).toBe(true)
+    }
+    // …and the per-widget “Open …” buttons are gone.
+    expect(screen.queryByRole('button', { name: 'Open calendar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open Home Assistant' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open slideshow' })).toBeNull()
+
+    // Tapping the card's body (not just its head) opens the module's page.
+    fireEvent.click(
+      within(cards[3]).getByText(/Set the Immich server address/),
+    )
+    await screen.findByText(/Immich is not configured/)
+    expect(document.querySelector('.home-time')).toBeNull()
+  })
+
+  it('keyboard-activates from the card, and the inner controls keep their own actions', async () => {
+    const { calls } = stubServer({
+      integrations: { homeassistant: true },
+      views: {
+        order: [],
+        hidden: [],
+        calendar_mode: 'month',
+        sizes: {},
+        ha_tiles: [{ id: 'ha-1', entity: 'light.living_room', kind: 'button' }],
+      },
+      haEntities: [haEntity()],
+    })
+    render(<App />)
+    const haCard = await screen.findByRole('link', {
+      name: 'Open the Home Assistant page',
+    })
+    expect(screen.queryByRole('button', { name: 'Open Home Assistant' })).toBeNull()
+
+    // A press on the card's inner toggle fires the service action only —
+    // the card's shortcut does not (still on the dashboard home).
+    fireEvent.click(within(haCard).getByRole('button', { name: 'Off' }))
+    await waitFor(() => expect(calls).toContain('POST /api/ha/service'))
+    expect(document.querySelector('.home-time')).toBeTruthy()
+
+    // The card itself is keyboard-activatable: Enter opens the page.
+    fireEvent.keyDown(haCard, { key: 'Enter' })
+    await screen.findByRole('heading', { name: 'Entity tiles' })
+  })
+})
+
 describe('the bottom menu bar switches the view to a module page', () => {
   it('each module button opens that module’s page; Home returns to the dashboard', async () => {
     stubServer({})
@@ -288,6 +358,14 @@ describe('the bottom menu bar switches the view to a module page', () => {
       'page',
     )
     expect(screen.getByRole('button', { name: 'Home' }).getAttribute('aria-current')).toBeNull()
+
+    // The settings page is a bar view too: its tile carries the active
+    // state while on screen.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    await screen.findByRole('heading', { name: 'Settings' })
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('aria-current')).toBe(
+      'page',
+    )
   })
 })
 
@@ -338,7 +416,7 @@ describe('Hermes: the chat button (the voice overlay)', () => {
         (board.modules as Record<string, { enabled: boolean }> | null)?.hermes?.enabled,
       ).toBe(false),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     expect(screen.queryByRole('button', { name: 'Chat with Hermes (voice)' })).toBeNull()
   })
 })
@@ -468,7 +546,8 @@ describe('Settings: the Modules page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy()
+    // The settings page (its own view in the bar, like the module pages).
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
     // The Modules section is the default.
     expect(screen.getByRole('checkbox', { name: 'Calendar module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' })).toBeTruthy()
@@ -492,8 +571,9 @@ describe('Settings: the Modules page', () => {
     )
     expect(calls).toContain('PUT /api/config/modules')
 
-    // The menu button is gone and the widget card left the dashboard.
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    // The menu button is gone and the widget card left the dashboard
+    // (leaving the settings page for the home).
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     expect(screen.queryByRole('button', { name: 'Calendar' })).toBeNull()
     expect(screen.queryByText('Upcoming events')).toBeNull()
     // The other modules are untouched.
@@ -515,7 +595,7 @@ describe('Settings: the Modules page', () => {
       ).toBe(false),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     // The widget card is off the dashboard home…
     expect(screen.queryByText('Upcoming events')).toBeNull()
     // …but the module keeps its menu button and page.
@@ -540,7 +620,7 @@ describe('Settings: the Modules page', () => {
     )
 
     // Back on screen: the dashboard home, not the removed module's page.
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     await waitFor(() => expect(document.querySelector('.home-time')).toBeTruthy())
     expect(document.querySelector('.month-grid')).toBeNull()
 
@@ -554,7 +634,7 @@ describe('Settings: the Modules page', () => {
         (board.modules as Record<string, { enabled: boolean }>).calendar.enabled,
       ).toBe(true),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
     await waitFor(() => expect(document.querySelector('.home-time')).toBeTruthy())
     expect(document.querySelector('.month-grid')).toBeNull()
   })
@@ -573,9 +653,8 @@ describe('Settings: the Modules page', () => {
     )
     expect(calls).toContain('PUT /api/config/views')
 
-    // The Home Assistant module's config: add an entity tile
-    // (board.views.ha_tiles).
-    fireEvent.click(screen.getByRole('button', { name: 'Home Assistant' }))
+    // The Home Assistant module's config (the second module row): add an
+    // entity tile (board.views.ha_tiles).
     const haRow = document.querySelectorAll('.module')[1] as HTMLElement
     fireEvent.click(within(haRow).getByRole('button', { name: 'Edit configuration' }))
     fireEvent.change(within(haRow).getByLabelText('Home Assistant entity'), {

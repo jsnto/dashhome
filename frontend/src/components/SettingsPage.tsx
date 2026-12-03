@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, api } from '../api'
 import { emitRefreshSeconds } from '../refreshBus'
 import type { ApiBoard, ApiConfig } from '../types'
@@ -22,7 +22,6 @@ interface Props {
   onIntegrations?: (integrations: ApiConfig['integrations']) => void
   /** Drop the shared Hermes transcript (the Hermes module's config). */
   onClearChat?: () => void
-  onClose: () => void
 }
 
 type SectionId = 'appearance' | 'modules' | 'services' | 'updates'
@@ -35,16 +34,16 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 ]
 
 /**
- * The settings page: a left sidebar menu navigating the sections
+ * The settings page: its own view in the bottom menu bar, like the
+ * module pages (the bar's Settings entry navigates to it; there is no
+ * settings modal). A left sidebar menu navigates the sections
  * (Appearance, Modules, Services, Updates). The Modules page lists the
  * installed modules — one menu button, a page, and a widget option each —
  * with an installed/removed (enabled) toggle, the widget option toggle,
- * and each module's configuration. Stays an overlay over the live
- * dashboard; closes from the Close button, a click on the backdrop
- * outside the card, or Escape. Each section is its own component
+ * and each module's configuration. Each section is its own component
  * (Settings*Section.tsx).
  */
-export default function SettingsPanel({
+export default function SettingsPage({
   cfg,
   theme,
   onThemeChange,
@@ -52,14 +51,13 @@ export default function SettingsPanel({
   onBoard,
   onIntegrations,
   onClearChat,
-  onClose,
 }: Props) {
   const [section, setSection] = useState<SectionId>('modules')
 
   // The live-update interval, edited here and persisted server-side. The
   // field adopts the config value only while it still holds the value the
   // config last seeded: the Modules section's saves refresh the config
-  // underneath an open panel (App adopts the answer via onBoard), and
+  // underneath an open page (App adopts the answer via onBoard), and
   // that must not clobber an in-progress edit.
   const [seconds, setSeconds] = useState('30')
   const seededRef = useRef('30')
@@ -84,7 +82,9 @@ export default function SettingsPanel({
     e.preventDefault()
     const n = Number(seconds)
     if (!Number.isInteger(n)) {
-      setSaveErr(new ApiError(0, 'bad_value', 'Enter a whole number of seconds.'))
+      setSaveErr(
+        new ApiError(0, 'bad_value', 'Enter a whole number of seconds.'),
+      )
       return
     }
     setSaving(true)
@@ -95,47 +95,27 @@ export default function SettingsPanel({
       const applied = board.refresh_seconds || n
       setSeconds(String(applied))
       seededRef.current = String(applied)
-      setSavedMsg(`Saved — the calendar widget now refreshes every ${applied} seconds.`)
+      setSavedMsg(
+        `Saved — the calendar widget now refreshes every ${applied} seconds.`,
+      )
       // Let the calendar widget re-arm its timer without a reload.
       emitRefreshSeconds(applied)
     } catch (err) {
       setSaveErr(
-        err instanceof ApiError ? err : new ApiError(0, 'save_failed', String(err)),
+        err instanceof ApiError
+          ? err
+          : new ApiError(0, 'save_failed', String(err)),
       )
     } finally {
       setSaving(false)
     }
   }
 
-  // Escape closes the page, wherever the focus is.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  // A press that starts on the backdrop (the overlay area outside the
-  // card) closes the page; a press that starts inside the card keeps it
-  // open even when the click lands on the backdrop (a text-selection drag
-  // releases its click on the common ancestor, the backdrop).
-  const pressOnBackdrop = useRef(false)
-  const onBackdropPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    pressOnBackdrop.current = e.target === e.currentTarget
-  }
-  const onBackdropClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget && pressOnBackdrop.current) onClose()
-  }
-
   return (
-    <div className="settings-wrap" onPointerDown={onBackdropPointerDown} onClick={onBackdropClick}>
-      <section className="card settings" role="dialog" aria-label="Settings">
+    <div className="page page-settings">
+      <section className="card settings">
         <div className="card-head">
           <h2>Settings</h2>
-          <button className="btn ghost small" onClick={onClose}>
-            Close
-          </button>
         </div>
 
         <div className="settings-page-body">
@@ -154,7 +134,10 @@ export default function SettingsPanel({
 
           <div className="settings-content">
             {section === 'appearance' && (
-              <SettingsAppearanceSection theme={theme} onThemeChange={onThemeChange} />
+              <SettingsAppearanceSection
+                theme={theme}
+                onThemeChange={onThemeChange}
+              />
             )}
 
             {section === 'modules' && (
@@ -167,7 +150,11 @@ export default function SettingsPanel({
             )}
 
             {section === 'services' && (
-              <SettingsServicesSection cfg={cfg} onBoard={onBoard} onIntegrations={onIntegrations} />
+              <SettingsServicesSection
+                cfg={cfg}
+                onBoard={onBoard}
+                onIntegrations={onIntegrations}
+              />
             )}
 
             {section === 'updates' && (

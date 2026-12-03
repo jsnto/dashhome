@@ -23,8 +23,8 @@ const MAX_ROWS = 5
  * events from the configured calendars (all calendars, today through two
  * weeks ahead, past events dropped). Polls on the board's configured
  * interval; a new interval saved in settings re-arms the timer through
- * the refresh bus, without a reload. The module's page keeps the full
- * calendar view.
+ * the refresh bus, without a reload. The whole card is the shortcut to
+ * the module's page, which keeps the full calendar view.
  */
 export default function CalendarWidget({
   refreshSeconds,
@@ -72,11 +72,7 @@ export default function CalendarWidget({
     <Widget
       moduleLabel="Calendar"
       title="Upcoming events"
-      actions={
-        <button className="btn ghost small" onClick={onOpenCalendar}>
-          Open calendar
-        </button>
-      }
+      onOpen={onOpenCalendar}
     >
       {err ? (
         <Note err={err} />

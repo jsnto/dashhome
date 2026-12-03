@@ -359,10 +359,26 @@ body {
   text-align: center;
 }
 
-/* a dashboard-home widget card */
+/* a dashboard-home widget card. The card is the shortcut to the module's
+   page — the whole card is one navigable surface (no per-widget Open
+   button): the pointer cursor, the hover, and the focus ring carry the
+   affordance, on the app's existing accent patterns. */
 .widget {
   display: flex;
   flex-direction: column;
+}
+
+.widget[role='link'] {
+  cursor: pointer;
+}
+
+.widget[role='link']:hover {
+  border-color: var(--accent-ink);
+}
+
+.widget[role='link']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .widget-body {
@@ -545,7 +561,15 @@ body {
   min-height: 0;
 }
 
-/* the Home Assistant page: the tiles section, then the embed section */
+/* the Home Assistant page: the tiles section, then the embed section.
+   The page fills the content area the way the other module pages do: the
+   tiles card keeps its content height (its list scrolls at 44vh), and
+   the embed section fills the rest of the page height. */
+.page-ha {
+  height: 100%;
+  min-height: 0;
+}
+
 .page-ha > .card {
   display: flex;
   flex-direction: column;
@@ -569,8 +593,11 @@ body {
   min-height: 0;
 }
 
-/* the embed section fills the rest of the page height */
-.page-ha-embed {
+/* the embed section fills the rest of the page height. Its floor must
+   beat the blanket min-height: 0 on .page-ha > .card above — without
+   it the flex-basis-0 card contributes no height at all and the card
+   collapses to its head row (the embed renders clipped). */
+.page-ha > .card.page-ha-embed {
   flex: 1 1 0;
   min-height: 260px;
 }
@@ -581,7 +608,15 @@ body {
 
 /* --- Immich slideshow ---------------------------------------------------- */
 
-/* the Immich page: the slideshow fills the content area */
+/* the Immich page: the slideshow fills the content area. Like the HA
+   page, the page itself must take the content area's height — without
+   it the flex-basis-0 figure contributes no height and the image
+   collapses to zero (the slideshow renders blank). */
+.slideshow-page {
+  height: 100%;
+  min-height: 0;
+}
+
 .slideshow {
   flex: 1 1 0;
   min-height: 0;
@@ -633,15 +668,12 @@ body {
   color: var(--text-dim);
 }
 
-/* the Immich dashboard-home widget: the quick-view slideshow card */
+/* the Immich dashboard-home widget: the quick-view slideshow card (the
+   card itself is the shortcut to the module's page) */
 .widget-slideshow {
   display: block;
-  padding: 0;
-  border: 0;
   border-radius: 10px;
   overflow: hidden;
-  background: transparent;
-  cursor: pointer;
   aspect-ratio: 16 / 10;
 }
 
@@ -1574,30 +1606,17 @@ body {
 
 /* --- settings ---------------------------------------------------------------- */
 
-/* the settings page (overlay: the dashboard stays mounted and keeps
-   polling underneath, so a saved interval is adopted live via the
-   refresh bus) */
+/* the settings page: its own view in the bottom menu bar, like the
+   module pages (the sections save through the app's callbacks, so the
+   widgets adopt the saved values live, without a reload). */
 
-.settings-wrap {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  overflow-y: auto;
-  display: flex;
-  justify-content: center;
-  padding: 40px 20px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(3px);
-}
-
-.settings {
+.page-settings > .card.settings {
   width: 100%;
   max-width: 760px;
+  margin: 0 auto;
 }
 
-/* the settings page: a left sidebar menu and one active section. The
-   card sits on the .settings-wrap backdrop; a click on the backdrop
-   (outside the card) closes the page. */
+/* the settings page: a left sidebar menu and one active section. */
 .settings-page-body {
   display: flex;
   gap: 24px;

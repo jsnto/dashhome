@@ -12,7 +12,7 @@ import FullscreenButton from './components/FullscreenButton'
 import HAPage from './components/HAPage'
 import HermesPage from './components/HermesPage'
 import ImmichPage from './components/ImmichPage'
-import SettingsPanel from './components/SettingsPanel'
+import SettingsPage from './components/SettingsPage'
 import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
 
@@ -21,9 +21,10 @@ import type { UiMsg } from './components/ChatPanel'
  * and time, quick-view information, and the widget slots where the
  * enabled modules' widgets render); the bottom menu bar carries the
  * dashboard home, one button per installed module (tapping one switches
- * the view to that module's page), and Settings. The Hermes module's
- * chat button (the floating orb) opens the Siri-style voice overlay on
- * top of whatever view is on screen, without disturbing it.
+ * the view to that module's page), and Settings (its own page, like the
+ * module pages). The Hermes module's chat button (the floating orb) opens
+ * the Siri-style voice overlay on top of whatever view is on screen,
+ * without disturbing it.
  *
  * The four installed modules subsume the legacy board views: Calendar
  * (the calendar tile), Home Assistant (the HA tile views plus the Home
@@ -37,7 +38,6 @@ export default function App() {
   const [cfg, setCfg] = useState<ApiConfig | null>(null)
   const [theme, setTheme] = useTheme()
   const [view, setView] = useState<MenuView>('home')
-  const [showSettings, setShowSettings] = useState(false)
   const [chatOverlayOpen, setChatOverlayOpen] = useState(false)
   // How many times Settings → Services saved: the server assembles the HA
   // embed URL from the saved HA URL/token, so the HA page re-fetches it on
@@ -71,9 +71,12 @@ export default function App() {
 
   // A module whose page is on screen gets removed (from Settings →
   // Modules): fall back to the dashboard home instead of sitting on a
-  // page with no menu button.
+  // page with no menu button. The settings page is its own view, not a
+  // module's.
   const currentView: MenuView =
-    view === 'home' || modules.byId[view as ModuleId]?.enabled ? view : 'home'
+    view === 'home' || view === 'settings' || modules.byId[view as ModuleId]?.enabled
+      ? view
+      : 'home'
 
   // Home Assistant entity states are polled while the HA module is on
   // screen: its page, or its dashboard-home widget (the effective view,
@@ -89,9 +92,10 @@ export default function App() {
   // The raw view state cannot outlive the module it names: when the
   // on-screen module is removed, fall the state back to the dashboard
   // home as well, so re-enabling the module in the same session cannot
-  // re-activate its page without a click.
+  // re-activate its page without a click. (The settings page is not a
+  // module's: it is not subject to this fallback.)
   useEffect(() => {
-    if (view !== 'home' && !modules.byId[view as ModuleId]?.enabled) {
+    if (view !== 'home' && view !== 'settings' && !modules.byId[view as ModuleId]?.enabled) {
       setView('home')
     }
   }, [modules, view])
@@ -103,14 +107,19 @@ export default function App() {
       .catch(() => {})
   }, [])
 
-  // Settings was closed (possibly after saving the board): refresh.
+  // Entering or leaving the settings page (possibly after saving the
+  // board): refresh.
+  const prevViewRef = useRef<MenuView>(view)
   useEffect(() => {
-    if (!showSettings) return
+    const prev = prevViewRef.current
+    prevViewRef.current = view
+    if (prev === view) return
+    if (prev !== 'settings' && view !== 'settings') return
     api
       .getConfig()
       .then(setCfg)
       .catch(() => {})
-  }, [showSettings])
+  }, [view])
 
   const onBoard = (board: ApiBoard) => setCfg((c) => (c ? { ...c, board } : c))
   const onIntegrations = (integrations: ApiConfig['integrations']) => {
@@ -154,6 +163,16 @@ export default function App() {
             onOpenModule={(id) => setView(id)}
             onOpenChat={() => setChatOverlayOpen(true)}
           />
+        ) : currentView === 'settings' ? (
+          <SettingsPage
+            cfg={cfg}
+            theme={theme}
+            onThemeChange={setTheme}
+            modules={modules}
+            onBoard={onBoard}
+            onIntegrations={onIntegrations}
+            onClearChat={() => setChatMsgs([])}
+          />
         ) : currentView === 'calendar' ? (
           <CalendarPage mode={calendarMode} />
         ) : currentView === 'home_assistant' ? (
@@ -182,7 +201,7 @@ export default function App() {
         modules={modules}
         onHome={() => setView('home')}
         onModule={(id) => setView(id)}
-        onSettings={() => setShowSettings(true)}
+        onSettings={() => setView('settings')}
       />
 
       {cfg !== null && hermesModuleOn && !chatOverlayOpen && (
@@ -204,19 +223,6 @@ export default function App() {
           msgs={chatMsgs}
           onAppend={appendChatMsg}
           onClose={() => setChatOverlayOpen(false)}
-        />
-      )}
-
-      {showSettings && (
-        <SettingsPanel
-          cfg={cfg}
-          theme={theme}
-          onThemeChange={setTheme}
-          modules={modules}
-          onBoard={onBoard}
-          onIntegrations={onIntegrations}
-          onClearChat={() => setChatMsgs([])}
-          onClose={() => setShowSettings(false)}
         />
       )}
     </div>
