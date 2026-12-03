@@ -162,10 +162,6 @@ body {
   color: var(--accent);
 }
 
-.logo span {
-  color: inherit;
-}
-
 .logo-sub {
   display: block;
   margin-top: 3px;
