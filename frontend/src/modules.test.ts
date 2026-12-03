@@ -9,21 +9,24 @@ import {
 } from './modules'
 
 /** The fresh-board state: every module installed; the Calendar and
- *  Hermes widgets on, the Home Assistant widget off (no tiles to show). */
+ *  Hermes widgets on, the Home Assistant and Immich widgets off (no
+ *  tiles to show / no legacy view to derive the slideshow from). */
 const freshBoard: ModulesState = {
   byId: {
     calendar: { enabled: true, widgets: { events: true } },
     home_assistant: { enabled: true, widgets: { tiles: false } },
     hermes: { enabled: true, widgets: { chat: true } },
+    immich: { enabled: true, widgets: { slideshow: false } },
   },
 }
 
 describe('the module specs', () => {
-  it('installs the three modules, each with a single widget option', () => {
+  it('installs the four modules, each with a single widget option', () => {
     expect(Object.keys(MODULES).sort()).toEqual([
       'calendar',
       'hermes',
       'home_assistant',
+      'immich',
     ])
     for (const id of Object.keys(MODULES) as (keyof typeof MODULES)[]) {
       const spec = MODULES[id]
@@ -58,6 +61,8 @@ describe('normalizeModulesState', () => {
         calendar: { enabled: true, widgets: { events: false } },
         home_assistant: { enabled: true, widgets: { tiles: true } },
         hermes: { enabled: true, widgets: { chat: false } },
+        // Immich has no legacy view: installed, widget off.
+        immich: { enabled: true, widgets: { slideshow: false } },
       },
     })
     // …and a legacy board with no HA tiles at all leaves the HA widget off.
@@ -124,6 +129,7 @@ describe('modulesPayload', () => {
         calendar: { enabled: true, widgets: { events: true } },
         home_assistant: { enabled: false, widgets: { tiles: true } },
         hermes: { enabled: true, widgets: { chat: false } },
+        immich: { enabled: true, widgets: { slideshow: false } },
       },
     }
     expect(modulesPayload(state)).toEqual({
@@ -132,6 +138,7 @@ describe('modulesPayload', () => {
       // as-is; widgetOn gates on the module being installed)
       home_assistant: { enabled: false, widgets: { tiles: true } },
       hermes: { enabled: true, widgets: { chat: false } },
+      immich: { enabled: true, widgets: { slideshow: false } },
     })
   })
 
@@ -141,6 +148,7 @@ describe('modulesPayload', () => {
         calendar: { enabled: false, widgets: { events: true } },
         home_assistant: { enabled: true, widgets: { tiles: true } },
         hermes: { enabled: true, widgets: { chat: true } },
+        immich: { enabled: true, widgets: { slideshow: true } },
       },
     }
     expect(normalizeModulesState(modulesPayload(state), null)).toEqual(state)
@@ -167,6 +175,7 @@ describe('widgetOn / enabledModules', () => {
       'calendar',
       'home_assistant',
       'hermes',
+      'immich',
     ])
     const s = normalizeModulesState(
       { calendar: { enabled: false } } as never,
@@ -175,6 +184,7 @@ describe('widgetOn / enabledModules', () => {
     expect(enabledModules(s).map((m) => m.id)).toEqual([
       'home_assistant',
       'hermes',
+      'immich',
     ])
   })
 })

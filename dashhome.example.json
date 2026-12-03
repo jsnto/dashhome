@@ -48,7 +48,20 @@
       "widgets": {
         "chat": true
       }
+    },
+    "immich": {
+      "enabled": true,
+      "widgets": {
+        "slideshow": false
+      }
     }
+  },
+  "immich": {
+    "url": "http://10.10.20.210:2283",
+    "api_key": "",
+    "source": "all",
+    "interval_seconds": 8,
+    "shuffle": true
   },
   "views": {
     "calendar_mode": "month",

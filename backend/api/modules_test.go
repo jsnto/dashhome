@@ -69,7 +69,7 @@ func TestPutConfigModules(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 30
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	// Object: stored and echoed back.
 	w := rawDo(r, "PUT", "/api/config/modules", `{"calendar": {"enabled": true}}`)
@@ -126,7 +126,7 @@ func TestPutConfigModules(t *testing.T) {
 	// No board file path: 503 no_board_file.
 	cfg2 := cfgFor(t)
 	cfg2.BoardFile = ""
-	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil)
+	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil, nil)
 	w = rawDo(r2, "PUT", "/api/config/modules", `{}`)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "no_board_file" {
 		t.Errorf("no board file: code = %d, body = %s", w.Code, w.Body.String())
@@ -142,7 +142,7 @@ func TestPutConfigCalendars(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 30
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/calendars", map[string]any{
 		"calendars": []map[string]any{
@@ -156,7 +156,7 @@ func TestPutConfigCalendars(t *testing.T) {
 	}
 	var resp struct {
 		Board struct {
-			Calendars        []struct {
+			Calendars []struct {
 				ID    string `json:"id"`
 				Label string `json:"label"`
 			} `json:"calendars"`
@@ -216,7 +216,7 @@ func TestPutConfigHAAEmbed(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.BoardFile = file
 	cfg.Board.RefreshSeconds = 30
-	r := newServer(t, cfg, nil, nil, nil, nil, nil)
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/ha-embed", map[string]any{"url_path": "energy", "token_url": true}, nil)
 	if w.Code != 200 {
@@ -224,7 +224,7 @@ func TestPutConfigHAAEmbed(t *testing.T) {
 	}
 	var resp struct {
 		Board struct {
-			RefreshSeconds int    `json:"refresh_seconds"`
+			RefreshSeconds int `json:"refresh_seconds"`
 			HAEmbed        *struct {
 				URLPath  *string `json:"url_path"`
 				TokenURL bool    `json:"token_url"`
@@ -277,7 +277,7 @@ func TestPutConfigHAAEmbed(t *testing.T) {
 	// No board file path: 503 no_board_file.
 	cfg2 := cfgFor(t)
 	cfg2.BoardFile = ""
-	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil)
+	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil, nil)
 	w = do(r2, "PUT", "/api/config/ha-embed", map[string]any{"url_path": nil, "token_url": false}, nil)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "no_board_file" {
 		t.Errorf("no board file: code = %d, body = %s", w.Code, w.Body.String())

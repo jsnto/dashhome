@@ -9,6 +9,7 @@ const integrations = {
   google: { configured: false, login_required: false, login_url: '' },
   hermes_chat: false,
   hermes_push: false,
+  immich: false,
 }
 
 /** Events in the future (so the dashboard's quick view lists them:
@@ -78,6 +79,7 @@ function stubServer(opts: {
     }) as never,
     modules: null,
     ha_embed: null,
+    immich: null,
   }
   const integrationsEff = { ...integrations, ...opts.integrations }
   const events = opts.events ?? upcomingEvents()
@@ -119,6 +121,10 @@ function stubServer(opts: {
       board.ha_embed = JSON.parse(String(init.body)) as never
       return json({ board })
     }
+    if (url === '/api/config/immich' && init?.method === 'PUT') {
+      board.immich = JSON.parse(String(init.body)) as never
+      return json({ board })
+    }
     if (url === '/api/config/refresh' && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body)) as { refresh_seconds?: number }
       board.refresh_seconds = body.refresh_seconds ?? 30
@@ -143,6 +149,20 @@ function stubServer(opts: {
       return json({ ok: true, entity_id: ent.entity_id, action: req.action, result: { state: ent.state } })
     }
     if (url === '/api/ha/embed-url') return json({ url: 'https://ha.local/dashboard' })
+    if (url === '/api/immich/slideshow') {
+      if (!integrationsEff.immich) {
+        return json({ error: 'immich_not_configured', detail: 'set the Immich server address' }, 503)
+      }
+      return json({
+        slides: [
+          { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+          { id: '2', url: '/api/immich/image/2' },
+        ],
+      })
+    }
+    if (url === '/api/immich/albums') {
+      return json({ albums: [{ id: 'a1', name: 'Vacation', asset_count: 12 }] })
+    }
     if (url === '/api/hermes/chat' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { message?: string }
       return json({ reply: `reply to: ${body.message}` })
@@ -202,9 +222,9 @@ describe('the dashboard home (the main page)', () => {
     expect(screen.queryByText('Tiles')).toBeNull()
     expect(screen.getByText('Conversation')).toBeTruthy()
 
-    // The bottom menu bar: the home, the three module buttons, Settings.
+    // The bottom menu bar: the home, the four module buttons, Settings.
     const nav = screen.getByRole('navigation', { name: 'Dashboard navigation' })
-    for (const name of ['Home', 'Calendar', 'Home Assistant', 'Hermes', 'Settings']) {
+    for (const name of ['Home', 'Calendar', 'Home Assistant', 'Hermes', 'Immich', 'Settings']) {
       expect(within(nav).getByRole('button', { name })).toBeTruthy()
     }
   })
@@ -398,6 +418,46 @@ describe('Home Assistant: the module reaches HA only through the backend', () =>
     const toggle = await screen.findByRole('button', { name: 'Off', hidden: true })
     fireEvent.click(toggle)
     await waitFor(() => expect(calls).toContain('POST /api/ha/service'))
+  })
+})
+
+describe('Immich: the slideshow page', () => {
+  it('shows the not-configured note until the server address is set', async () => {
+    stubServer({})
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText(/Immich is not configured/)
+    expect(document.querySelector('.slideshow-img')).toBeNull()
+  })
+
+  it('cycles the configured source’s images under the module’s settings', async () => {
+    const { board, calls } = stubServer({ integrations: { immich: true } })
+    // The module's settings: all images, a short interval, no shuffle (a
+    // stable deck order for the test).
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 2')
+    const img = () => document.querySelector('.slideshow-img') as HTMLImageElement
+    expect(img().src).toContain('/api/immich/image/1')
+    expect(calls).toContain('GET /api/immich/slideshow')
+
+    // Manual cycling (the arrows move the slide; the counter follows).
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+    expect(img().src).toContain('/api/immich/image/2')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+    expect(img().src).toContain('/api/immich/image/1')
   })
 })
 

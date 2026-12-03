@@ -19,6 +19,7 @@ import (
 	"github.com/jsnto/dashhome/backend/config"
 	"github.com/jsnto/dashhome/backend/ha"
 	"github.com/jsnto/dashhome/backend/hermes"
+	"github.com/jsnto/dashhome/backend/immich"
 	"github.com/jsnto/dashhome/backend/store"
 )
 
@@ -54,12 +55,30 @@ func main() {
 		log.Print("hermes chat: not configured")
 	}
 
+	// The Immich module's slideshow: the server settings (the base URL —
+	// the home-lab default when none is stored — and the optional API
+	// key) resolve on every request, so a value saved in the settings UI
+	// takes effect without a restart. The API key rides only on the
+	// backend's server-side calls (the API and the image route); it never
+	// reaches the browser.
+	immichClient := immich.NewClientSettings(func() immich.ClientSettings {
+		set := cfg.ImmichSettings()
+		key := ""
+		if set.APIKey != nil {
+			key = *set.APIKey
+		}
+		return immich.ClientSettings{BaseURL: set.URL, APIKey: key}
+	})
+	if !cfg.ImmichConfigured() {
+		log.Print("immich: not configured")
+	}
+
 	pushes, err := store.NewFileStore(filepath.Join(cfg.DataDir, "hermes_pushes"))
 	if err != nil {
 		log.Fatalf("push store: %v", err)
 	}
 
-	srv := api.NewServer(cfg, googleDep, haClient, haSvc, haDash, hClient, pushes)
+	srv := api.NewServer(cfg, googleDep, haClient, haSvc, haDash, hClient, pushes, immichClient)
 	engine := srv.Engine()
 	api.ServeStatic(engine, filepath.Join("frontend", "dist"))
 

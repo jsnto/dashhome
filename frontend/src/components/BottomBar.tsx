@@ -60,6 +60,21 @@ export const ICONS = {
       <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" />
     </svg>
   ),
+  immich: (
+    <svg
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3.5" width="18" height="17" rx="2.5" />
+      <circle cx="9" cy="9" r="1.6" />
+      <path d="m3.5 17.5 4.5-4.5 3.5 3.5 4-4 5 5" />
+    </svg>
+  ),
   settings: (
     <svg
       width="17"

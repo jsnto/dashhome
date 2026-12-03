@@ -3,12 +3,15 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REFRESH_SECONDS_EVENT } from './refreshBus'
 import { normalizeModulesState, type ModulesState } from './modules'
+import { DEFAULT_IMMICH_URL } from './utils'
 import type { ApiBoard, ApiConfig } from './types'
 import type { Theme } from './theme'
 import SettingsPanel from './components/SettingsPanel'
 
 /** Fixture: HA configured, Google configured but awaiting sign-in, chat
- *  and push off. */
+ *  and push off, and the integrations view reports Immich on (the home-lab
+ *  default address applies when no address is stored, so the module is
+ *  configured out of the box — the mock mirrors the backend). */
 const fixtureConfig: ApiConfig = {
   board: {
     ha_entities: [],
@@ -18,6 +21,7 @@ const fixtureConfig: ApiConfig = {
     views: { order: [], hidden: [], calendar_mode: 'month', sizes: {}, ha_tiles: [] },
     modules: null,
     ha_embed: null,
+    immich: null,
   },
   integrations: {
     homeassistant: true,
@@ -29,6 +33,7 @@ const fixtureConfig: ApiConfig = {
     },
     hermes_chat: false,
     hermes_push: false,
+    immich: true,
   },
 }
 
@@ -99,10 +104,36 @@ const haEntity = {
 /** Stub the module-related endpoints against a mutable in-memory board:
  *  the modules section (stored verbatim), the views merge
  *  (calendar_mode / ha_tiles), the calendar list, the HA embed settings,
- *  and the HA metadata the module config fetches. */
+ *  the Immich settings, and the HA/Immich metadata the module configs
+ *  fetch. The Immich stub mirrors the backend's contract: a save is a
+ *  complete section, the API key excepted (null/omitted keeps the stored
+ *  key, "" clears it, a value sets it — the key itself is held
+ *  server-side by the stub and masked on every answer, like the
+ *  backend's board surface); the album list resolves the SAVED address
+ *  the way the backend does (the stored address, or the home-lab
+ *  default when none is stored), against that server's albums. */
 function stubModuleApis(initial: ApiBoard) {
   const board: ApiBoard = { ...initial }
   const calls: { url: string; body: unknown }[] = []
+  const responses: { url: string; immich: Record<string, unknown> | null }[] = []
+  // The two servers' album lists (the oracle: a saved-address change must
+  // make the picker re-list against the new server, not the old one).
+  const albumsByServer: Record<string, { id: string; name: string; asset_count: number }[]> = {
+    [DEFAULT_IMMICH_URL]: [
+      { id: 'a1', name: 'Vacation', asset_count: 12 },
+      { id: 'a2', name: 'Kids', asset_count: 3 },
+    ],
+    'http://immich.local:2283': [{ id: 'b1', name: 'Beach', asset_count: 5 }],
+  }
+  // The key the (server-side) backend holds: the board surface never
+  // exposes it, so the stub keeps it apart from the board.
+  const initialKey = initial.immich?.api_key
+  let immichKey = typeof initialKey === 'string' ? initialKey : ''
+  let albumsCalls = 0
+  const savedImmichUrl = () => {
+    const u = board.immich?.url
+    return typeof u === 'string' && u.trim() !== '' ? u.trim() : DEFAULT_IMMICH_URL
+  }
   const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input)
     if (init?.method === 'PUT' && url.startsWith('/api/config/')) {
@@ -123,20 +154,33 @@ function stubModuleApis(initial: ApiBoard) {
       }
       if (url === '/api/config/calendars') board.calendars = body.calendars as never
       if (url === '/api/config/ha-embed') board.ha_embed = body as never
+      if (url === '/api/config/immich') {
+        const b = body as Record<string, unknown>
+        if (b.api_key != null) immichKey = String(b.api_key)
+        const section: Record<string, unknown> = { ...b }
+        delete section.api_key
+        if (immichKey !== '') section.api_key_set = true
+        board.immich = section as never
+        responses.push({ url, immich: section })
+      }
       return json({ board })
     }
     if (url === '/api/ha/entities') return json({ entities: [haEntity], total: 1 })
     if (url === '/api/ha/dashboards') {
       return json({ dashboards: [{ url_path: 'energy', title: 'Energy' }] })
     }
+    if (url === '/api/immich/albums') {
+      albumsCalls++
+      return json({ albums: albumsByServer[savedImmichUrl()] ?? [] })
+    }
     return json({ error: 'not_configured', detail: 'integration not configured' }, 503)
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { board, calls }
+  return { board, calls, responses, albumsCalls: () => albumsCalls }
 }
 
 /** The module row in the Modules section (menu-bar order: Calendar, Home
- *  Assistant, Hermes). */
+ *  Assistant, Hermes, Immich). */
 function moduleRow(index: number): HTMLElement {
   const rows = document.querySelectorAll('.module')
   expect(rows.length).toBeGreaterThanOrEqual(index + 1)
@@ -220,22 +264,27 @@ describe('settings: the Modules page', () => {
   it('lists the installed modules with their installed and widget toggles', () => {
     renderPanel()
     // One row per installed module, in menu-bar order.
-    expect(document.querySelectorAll('.module')).toHaveLength(3)
+    expect(document.querySelectorAll('.module')).toHaveLength(4)
     expect(screen.getByRole('checkbox', { name: 'Calendar module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Hermes module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Hermes Conversation widget' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Immich module installed' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Immich Slideshow widget' })).toBeTruthy()
     // The legacy fixture showed every legacy view except the (absent) HA
     // tiles: every module installed, the Calendar and Hermes widgets on,
-    // the HA widget off (the legacy board had no HA tiles to show).
+    // the HA widget off (the legacy board had no HA tiles to show), the
+    // Immich widget off (no legacy view to derive it from).
     expect((screen.getByRole('checkbox', { name: 'Calendar module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Home Assistant module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('checkbox', { name: 'Hermes module installed' }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole('checkbox', { name: 'Hermes Conversation widget' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Immich module installed' }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'Immich Slideshow widget' }) as HTMLInputElement).checked).toBe(false)
   })
 
   it('removing a module uninstalls it and persists the complete section', async () => {
@@ -254,6 +303,8 @@ describe('settings: the Modules page', () => {
         // no HA tiles), and the flag persists as-is
         home_assistant: { enabled: false, widgets: { tiles: false } },
         hermes: { enabled: true, widgets: { chat: true } },
+        // the Immich widget derives off (no legacy view), persisted as-is
+        immich: { enabled: true, widgets: { slideshow: false } },
       }),
     )
     // …and the saved state re-renders live: the row reads Removed and the
@@ -383,6 +434,156 @@ describe('settings: the Modules page', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Clear conversation' }))
     expect(onClearChat).toHaveBeenCalledTimes(1)
     expect(within(row).getByText('Conversation cleared.')).toBeTruthy()
+  })
+
+  it('the Immich configuration saves the address, source, interval, and shuffle', async () => {
+    const { board, calls, responses, albumsCalls } = stubModuleApis(fixtureConfig.board)
+    renderPanelLive(fixtureConfig)
+
+    // Expand the Immich row's configuration (the fourth row).
+    const row = moduleRow(3)
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    // The status dot (in the address row) reports the module configured
+    // out of the box (the home-lab default applies when nothing is
+    // stored).
+    const addrRow = within(row)
+      .getByLabelText('Immich server address')
+      .closest('.settings-row') as HTMLElement
+    expect(within(addrRow).getByText('Configured')).toBeTruthy()
+    // The address seeds from the effective settings: no address is stored
+    // for this fixture, so the home-lab default is pre-filled.
+    expect(
+      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+    ).toBe(DEFAULT_IMMICH_URL)
+
+    // Select the album source: the picker lists the SAVED server's
+    // albums (nothing is stored yet, so the default server's).
+    fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
+    await within(row).findByText('Vacation (12)')
+    expect(within(row).getByText('Kids (3)')).toBeTruthy()
+    expect(within(row).getByText('2 albums on the server.')).toBeTruthy()
+
+    // A typed-but-unsaved address cannot refresh the picker (the backend
+    // lists the saved server, never the typed one): Refresh is disabled
+    // until the address is saved.
+    fireEvent.change(within(row).getByLabelText('Immich server address'), {
+      target: { value: 'http://immich.local:2283' },
+    })
+    expect(
+      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    expect(within(row).getByText(/Save the address first/)).toBeTruthy()
+
+    // Set the API key (the masked field: the value is sent only when
+    // changed), the interval, the shuffle, and save the new address (all
+    // images for now — the album is picked once the address is saved).
+    fireEvent.change(within(row).getByLabelText('Immich API key'), {
+      target: { value: 'key-1' },
+    })
+    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+      target: { value: '12' },
+    })
+    fireEvent.click(within(row).getByLabelText('Shuffle the slides'))
+    fireEvent.click(within(row).getByRole('button', { name: 'All images' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+
+    await waitFor(() =>
+      expect(board.immich).toEqual({
+        url: 'http://immich.local:2283',
+        source: 'all',
+        album_id: '',
+        interval_seconds: 12,
+        shuffle: false,
+        api_key_set: true,
+      }),
+    )
+    // The save body carries the key (it changed) — the answer must not:
+    // the masked surface reports only that one is stored.
+    expect(calls.find((c) => c.url === '/api/config/immich')?.body).toEqual({
+      url: 'http://immich.local:2283',
+      api_key: 'key-1',
+      source: 'all',
+      album_id: '',
+      interval_seconds: 12,
+      shuffle: false,
+    })
+    const firstSave = responses.find((r) => r.url === '/api/config/immich')
+    expect(firstSave?.immich).not.toHaveProperty('api_key')
+    expect(firstSave?.immich?.api_key_set).toBe(true)
+
+    // The address is saved now: the SAVED address changed, so the picker
+    // re-fetches automatically (no manual Refresh) and lists that
+    // server's albums (replacing the default server's).
+    fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
+    await within(row).findByText('Beach (5)')
+    expect(within(row).queryByText('Vacation (12)')).toBeNull()
+    expect(within(row).getByText('1 album on the server.')).toBeTruthy()
+    // The re-fetch was a real re-request (the mount load plus the
+    // saved-address change — no manual Refresh was clicked).
+    expect(albumsCalls()).toBe(2)
+    expect(
+      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+
+    // Pick the album and save the complete section: the untouched key is
+    // kept (the body sends null), the answer still reports it set.
+    fireEvent.change(within(row).getByLabelText('Album'), { target: { value: 'b1' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect(board.immich).toMatchObject({ source: 'album', album_id: 'b1' }),
+    )
+    const saves = calls.filter((c) => c.url === '/api/config/immich')
+    expect((saves[saves.length - 1].body as { api_key: unknown }).api_key).toBe(null)
+    expect(responses[responses.length - 1]?.immich?.api_key_set).toBe(true)
+    expect(responses[responses.length - 1]?.immich).not.toHaveProperty('api_key')
+
+    // The 'All images' source drops the album from the saved section.
+    fireEvent.click(within(row).getByRole('button', { name: 'All images' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect(board.immich).toMatchObject({ source: 'all', album_id: '' }),
+    )
+
+    // An out-of-bounds interval is blocked client-side with a message.
+    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+      target: { value: '9000' },
+    })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    expect(within(row).getByText(/bad_interval/)).toBeTruthy()
+  })
+
+  it('the Immich configuration shows the album list from the server', async () => {
+    const immichBoard: ApiBoard = {
+      ...fixtureConfig.board,
+      immich: {
+        url: 'http://immich.local:2283',
+        source: 'album',
+        album_id: 'b1',
+        interval_seconds: 8,
+        shuffle: true,
+      },
+    }
+    stubModuleApis(immichBoard)
+    renderPanel({ cfg: { ...fixtureConfig, board: immichBoard } })
+
+    const row = moduleRow(3)
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    // The stored settings are seeded into the form…
+    expect(
+      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+    ).toBe('http://immich.local:2283')
+    expect(
+      (within(row).getByLabelText('Interval (seconds)') as HTMLInputElement).value,
+    ).toBe('8')
+    expect(within(row).getByRole('button', { name: 'Album' }).getAttribute('aria-pressed')).toBe('true')
+    expect(
+      (within(row).getByRole('checkbox', { name: 'Shuffle the slides' }) as HTMLInputElement).checked,
+    ).toBe(true)
+    // …and the picker loads the stored server's albums on mount (the
+    // saved address resolves them; the typed one matches it, so Refresh
+    // stays enabled).
+    await within(row).findByText('Beach (5)')
+    expect(within(row).getByText('1 album on the server.')).toBeTruthy()
   })
 
   it('shows the not-configured note in the HA configuration when HA is off', async () => {

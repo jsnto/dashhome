@@ -11,7 +11,9 @@ import DashboardHome from './components/DashboardHome'
 import FullscreenButton from './components/FullscreenButton'
 import HAPage from './components/HAPage'
 import HermesPage from './components/HermesPage'
+import ImmichPage from './components/ImmichPage'
 import SettingsPanel from './components/SettingsPanel'
+import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
 
 /**
@@ -23,12 +25,13 @@ import type { UiMsg } from './components/ChatPanel'
  * chat button (the floating orb) opens the Siri-style voice overlay on
  * top of whatever view is on screen, without disturbing it.
  *
- * The three installed modules subsume the legacy board views: Calendar
+ * The four installed modules subsume the legacy board views: Calendar
  * (the calendar tile), Home Assistant (the HA tile views plus the Home
- * tile's dashboard embed), and Hermes (the chat tile). The legacy "home"
- * and "push" views are gone — their stored data (the ha_embed settings,
- * the Hermes push records, the legacy tile-layout fields) is preserved
- * in the board file and untouched.
+ * tile's dashboard embed), Hermes (the chat tile), and Immich (no legacy
+ * view: the slideshow of an Immich photo server, configured in the
+ * module's settings). The legacy "home" and "push" views are gone — their
+ * stored data (the ha_embed settings, the Hermes push records, the legacy
+ * tile-layout fields) is preserved in the board file and untouched.
  */
 export default function App() {
   const [cfg, setCfg] = useState<ApiConfig | null>(null)
@@ -156,6 +159,11 @@ export default function App() {
             haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
             haEmbedToken={cfg.board.ha_embed?.token_url === true}
             servicesSaves={servicesSaves}
+          />
+        ) : currentView === 'immich' ? (
+          <ImmichPage
+            configured={cfg.integrations.immich === true}
+            settings={effectiveImmichSettings(cfg.board)}
           />
         ) : (
           <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />

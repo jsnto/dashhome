@@ -1,4 +1,10 @@
-import type { ApiEvent, HABoardTile, LegacyViews } from './types'
+import type {
+  ApiBoard,
+  ApiEvent,
+  EffectiveImmichSettings,
+  HABoardTile,
+  LegacyViews,
+} from './types'
 
 /** The display label for an HA tile: the tile's label (non-blank), else
  *  the entity's own label, else the entity id. */
@@ -72,4 +78,56 @@ export function upcomingEvents(
   const includesToday = todayStart >= rs && todayStart <= re
   if (!includesToday) return events
   return events.filter((e) => (e.all_day ? e.end.slice(0, 10) > todayDate : new Date(e.end) >= todayStart))
+}
+
+/** The home-lab Immich server's base URL: the default the module's
+ *  settings resolve to when no address is stored (an empty stored address
+ *  — or an absent section — uses the home-lab server; an explicit address
+ *  always wins). */
+export const DEFAULT_IMMICH_URL = 'http://10.10.20.210:2283'
+
+/**
+ * The effective Immich module settings: the stored board.immich with the
+ * documented defaults filled in (an absent or partial section, or an
+ * empty address, resolves to the home-lab default address; the source
+ * defaults to all images, eight seconds, shuffle on; an album source
+ * without its id repairs to all images).
+ */
+export function effectiveImmichSettings(
+  board: Pick<ApiBoard, 'immich'>,
+): EffectiveImmichSettings {
+  const s = board.immich
+  const interval =
+    typeof s?.interval_seconds === 'number' && s.interval_seconds >= 2 && s.interval_seconds <= 600
+      ? s.interval_seconds
+      : 8
+  const url = typeof s?.url === 'string' && s.url.trim() !== '' ? s.url.trim() : DEFAULT_IMMICH_URL
+  const albumId = typeof s?.album_id === 'string' ? s.album_id.trim() : ''
+  const album = s?.source === 'album' && albumId !== ''
+  return {
+    url,
+    source: album ? 'album' : 'all',
+    album_id: album ? albumId : '',
+    interval_seconds: interval,
+    shuffle: s?.shuffle !== false,
+  }
+}
+
+/**
+ * The slideshow deck's order: as served (the server's most-recent order)
+ * or shuffled (a Fisher–Yates pass with the provided rng, so tests are
+ * deterministic). Returns a new list; the input is not mutated.
+ */
+export function slideshowOrder<T>(
+  slides: readonly T[],
+  shuffle: boolean,
+  rng: () => number = Math.random,
+): T[] {
+  const deck = [...slides]
+  if (!shuffle) return deck
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[deck[i], deck[j]] = [deck[j], deck[i]]
+  }
+  return deck
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/jsnto/dashhome/backend/config"
 	"github.com/jsnto/dashhome/backend/ha"
 	"github.com/jsnto/dashhome/backend/hermes"
+	"github.com/jsnto/dashhome/backend/immich"
 	"github.com/jsnto/dashhome/backend/store"
 )
 
@@ -41,6 +42,18 @@ type GoogleAPI interface {
 	Callback(ctx context.Context, code string) error
 }
 
+// ImmichClient is the surface of the Immich client the API needs: the
+// album list (the module settings' album picker), the slideshow's image
+// list (the module's page and dashboard-home widget), and one image's
+// bytes (the backend image route's upstream call). The production
+// implementation is *immich.Client (the server settings resolve on use,
+// so a settings change takes effect without a restart).
+type ImmichClient interface {
+	Albums(ctx context.Context) ([]immich.Album, error)
+	Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error)
+	Image(ctx context.Context, id string) (string, []byte, error)
+}
+
 // Server holds the dependencies of every handler.
 type Server struct {
 	cfg    *config.Config
@@ -49,12 +62,13 @@ type Server struct {
 	haSvc  ha.ServiceCaller    // nil = not configured (button-tile action path)
 	haDash ha.DashboardsClient // nil = not configured
 	hermes hermes.Chatter      // nil = not configured
+	immich ImmichClient        // nil = not configured
 	pushes store.PushStore
 }
 
 // NewServer builds a Server. All dependencies may be nil (unconfigured).
-func NewServer(cfg *config.Config, google GoogleAPI, haClient ha.StatesClient, haSvc ha.ServiceCaller, haDash ha.DashboardsClient, hermesClient hermes.Chatter, pushes store.PushStore) *Server {
-	return &Server{cfg: cfg, google: google, ha: haClient, haSvc: haSvc, haDash: haDash, hermes: hermesClient, pushes: pushes}
+func NewServer(cfg *config.Config, google GoogleAPI, haClient ha.StatesClient, haSvc ha.ServiceCaller, haDash ha.DashboardsClient, hermesClient hermes.Chatter, pushes store.PushStore, immichClient ImmichClient) *Server {
+	return &Server{cfg: cfg, google: google, ha: haClient, haSvc: haSvc, haDash: haDash, hermes: hermesClient, pushes: pushes, immich: immichClient}
 }
 
 // Engine builds the gin engine with all routes.
@@ -74,6 +88,7 @@ func (s *Server) Engine() *gin.Engine {
 	api.PUT("/config/ha-embed", s.putConfigHAAEmbed)
 	api.GET("/config/services", s.getConfigServices)
 	api.PUT("/config/services", s.putConfigServices)
+	api.PUT("/config/immich", s.putConfigImmich)
 	api.GET("/calendars", s.listCalendars)
 	api.GET("/events", s.listEvents)
 	api.GET("/ha/entities", s.haEntities)
@@ -89,6 +104,9 @@ func (s *Server) Engine() *gin.Engine {
 	api.GET("/hermes/pushes", s.listPushes)
 	api.GET("/hermes/pushes/latest", s.latestPush)
 	api.GET("/hermes/pushes/:id", s.getPush)
+	api.GET("/immich/albums", s.immichAlbums)
+	api.GET("/immich/slideshow", s.immichSlideshow)
+	api.GET("/immich/image/:id", s.immichImage)
 	if s.google != nil {
 		api.GET("/auth/google/login", s.googleLogin)
 		api.GET("/auth/google/callback", s.googleCallback)
@@ -134,12 +152,24 @@ func (s *Server) requireGoogle(c *gin.Context) bool {
 // on board.views being a complete, valid layout even when the board file
 // sets no views at all. The services section is deliberately excluded:
 // it carries secrets and has its own masked surface (GET
-// /api/config/services), so it never rides along the board surface.
+// /api/config/services), so it never rides along the board surface. The
+// Immich API key is blanked the same way (board.immich reports only
+// api_key_set): a secret value never rides the board surface.
 func (s *Server) boardJSON() config.Board {
 	board := s.cfg.BoardSnapshot()
 	views := s.cfg.ViewConfig()
 	board.Views = &views
 	board.Services = nil
+	if board.Immich != nil {
+		imm := *board.Immich
+		key := ""
+		if imm.APIKey != nil {
+			key = strings.TrimSpace(*imm.APIKey)
+		}
+		imm.APIKeySet = key != ""
+		imm.APIKey = nil
+		board.Immich = &imm
+	}
 	return board
 }
 
@@ -162,6 +192,7 @@ func (s *Server) integrationsJSON() gin.H {
 		"google":        google,
 		"hermes_chat":   s.cfg.HermesConfigured(),
 		"hermes_push":   s.cfg.PushConfigured(),
+		"immich":        s.cfg.ImmichConfigured(),
 	}
 }
 
@@ -431,6 +462,36 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 	if err := s.cfg.SetHAEmbed(&embed); err != nil {
 		status := http.StatusBadRequest
 		code := "bad_ha_embed"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
+}
+
+// putConfigImmich persists the Immich module's settings (board.immich) to
+// the board file: the server address (an empty address resolves to the
+// home-lab default), the API key (omitted or null keeps the stored key;
+// "" clears it — the stored key itself is masked on the board surface and
+// never echoed back), the source, the album, the interval, and the
+// shuffle. A save is a complete statement of the section (like the
+// ha-embed save), the key excepted; the answer carries the saved board
+// (masked). Same exposure as the other config endpoints: the dashboard
+// itself has no login.
+func (s *Server) putConfigImmich(c *gin.Context) {
+	var req config.ImmichSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
+		return
+	}
+	if err := s.cfg.SetImmich(req); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_immich"
 		if errors.Is(err, config.ErrNoBoardFile) {
 			status, code = http.StatusServiceUnavailable, "no_board_file"
 		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
@@ -790,6 +851,89 @@ func (s *Server) haDashboardConfig(c *gin.Context) {
 // reloadRequested reports whether the explicit ?reload query param is set.
 func reloadRequested(c *gin.Context) bool {
 	return c.Query("reload") != ""
+}
+
+// --- Immich ---------------------------------------------------------------
+
+type apiImmichSlide struct {
+	ID string `json:"id"`
+	// URL is the dashboard's own image route (the browser loads the
+	// image through the backend, where the API key rides if set — the
+	// key never reaches the browser).
+	URL       string     `json:"url"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+}
+
+// immichSlideshow returns the configured slideshow's image list (the deck
+// the module's page and dashboard-home widget cycle, under the same
+// settings): the configured source's most recent images, capped by the
+// deck limit. Each slide's URL is the backend's image route (the images
+// stream through the dashboard, not cross-origin from the server). Same
+// guards as the other module endpoints: 503 when the module is not
+// configured, 502 when the Immich server is unreachable or fails the
+// request.
+func (s *Server) immichSlideshow(c *gin.Context) {
+	if s.immich == nil || !s.cfg.ImmichConfigured() {
+		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
+			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
+		return
+	}
+	set := s.cfg.ImmichSettings()
+	slides, err := s.immich.Slides(c.Request.Context(), set.AlbumID, immich.SlideshowLimit)
+	if err != nil {
+		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
+		return
+	}
+	out := make([]apiImmichSlide, 0, len(slides))
+	for _, sl := range slides {
+		out = append(out, apiImmichSlide{
+			ID:        sl.ID,
+			URL:       "/api/immich/image/" + url.PathEscape(sl.ID),
+			CreatedAt: sl.CreatedAt,
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"slides": out})
+}
+
+// immichImage streams one slide's image from the Immich server: the
+// browser loads the slideshow's images through this path (never
+// cross-origin from the server), and the backend is where the optional
+// API key rides — held in the settings, sent only here, never exposed to
+// the browser. Same guards as the slideshow endpoint: 503 when the module
+// is not configured, 502 when the Immich server is unreachable or fails
+// the request.
+func (s *Server) immichImage(c *gin.Context) {
+	if s.immich == nil || !s.cfg.ImmichConfigured() {
+		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
+			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
+		return
+	}
+	contentType, data, err := s.immich.Image(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
+		return
+	}
+	c.Data(http.StatusOK, contentType, data)
+}
+
+// immichAlbums lists the server's albums (the module settings' album
+// picker). Same guards as the slideshow endpoint: 503 when the module is
+// not configured, 502 when the Immich server is unreachable.
+func (s *Server) immichAlbums(c *gin.Context) {
+	if s.immich == nil || !s.cfg.ImmichConfigured() {
+		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
+			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
+		return
+	}
+	albums, err := s.immich.Albums(c.Request.Context())
+	if err != nil {
+		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
+		return
+	}
+	if albums == nil {
+		albums = []immich.Album{}
+	}
+	c.JSON(http.StatusOK, gin.H{"albums": albums})
 }
 
 // --- Hermes chat ----------------------------------------------------------

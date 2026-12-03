@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_IMMICH_URL,
   dayKey,
+  effectiveImmichSettings,
   fmtWhen,
   haTileLabel,
   haTileState,
   nextHATileId,
+  slideshowOrder,
   tileName,
   upcomingEvents,
 } from './utils'
@@ -130,5 +133,83 @@ describe('upcomingEvents', () => {
     const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7)
     const todayAllDay = ev({ start: d(start), end: d(endExcl), all_day: true })
     expect(upcomingEvents([todayAllDay], d(start), d(end))).toEqual([todayAllDay])
+  })
+})
+
+describe('effectiveImmichSettings', () => {
+  it('fills the documented defaults for an absent or partial section', () => {
+    // An absent section resolves to the home-lab default address (the
+    // module is configured out of the box).
+    expect(effectiveImmichSettings({ immich: null })).toEqual({
+      url: DEFAULT_IMMICH_URL,
+      source: 'all',
+      album_id: '',
+      interval_seconds: 8,
+      shuffle: true,
+    })
+    expect(effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all' } })).toEqual({
+      url: 'http://x:2283',
+      source: 'all',
+      album_id: '',
+      interval_seconds: 8,
+      shuffle: true,
+    })
+  })
+
+  it('resolves a blank stored address to the home-lab default (an explicit address wins)', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: '   ', source: 'all' } }),
+    ).toMatchObject({ url: DEFAULT_IMMICH_URL })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://other:2283', source: 'all' } }),
+    ).toMatchObject({
+      url: 'http://other:2283',
+    })
+  })
+
+  it('keeps a stored section as-is (a value the settings UI saved)', () => {
+    expect(
+      effectiveImmichSettings({
+        immich: { url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false },
+      }),
+    ).toEqual({ url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false })
+  })
+
+  it('repairs an out-of-bounds stored interval to the default', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all', interval_seconds: 9000 } }),
+    ).toMatchObject({ interval_seconds: 8, shuffle: true })
+  })
+
+  it('repairs an album source without its id to all images', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album' } }),
+    ).toMatchObject({ source: 'all', album_id: '' })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album', album_id: '   ' } }),
+    ).toMatchObject({ source: 'all', album_id: '' })
+  })
+})
+
+describe('slideshowOrder', () => {
+  it('returns the served order as a new list when shuffle is off', () => {
+    const input = ['a', 'b', 'c']
+    const out = slideshowOrder(input, false)
+    expect(out).toEqual(['a', 'b', 'c'])
+    expect(out).not.toBe(input)
+  })
+
+  it('shuffles with the provided rng (deterministic in tests)', () => {
+    // rng = 0.5: i=2 → j=floor(0.5*3)=1 (swap b,c), i=1 → j=floor(0.5*2)=1
+    // (swap with itself). ['a','b','c'] → ['a','c','b'].
+    const out = slideshowOrder(['a', 'b', 'c'], true, () => 0.5)
+    expect(out).toEqual(['a', 'c', 'b'])
+  })
+
+  it('is a permutation for a fixed rng and never mutates the input', () => {
+    const input = [1, 2, 3, 4, 5]
+    const out = slideshowOrder(input, true, () => 0.25)
+    expect([...out].sort((a, b) => a - b)).toEqual(input)
+    expect(input).toEqual([1, 2, 3, 4, 5])
   })
 })

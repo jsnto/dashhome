@@ -369,3 +369,147 @@ describe('api.callHAService', () => {
     })
   })
 })
+
+describe('api.getImmichAlbums', () => {
+  it('GETs /api/immich/albums and returns the album list', async () => {
+    const albums = [
+      { id: 'a1', name: 'Vacation', asset_count: 12 },
+      { id: 'a2', name: 'Kids' },
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ albums }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.getImmichAlbums()
+    expect(got).toEqual(albums)
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/immich/albums')
+  })
+
+  it('surfaces the 503 (module not configured) as code immich_not_configured', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'immich_not_configured', detail: 'set the Immich server address' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(api.getImmichAlbums()).rejects.toMatchObject({ status: 503, code: 'immich_not_configured' })
+  })
+
+  it('surfaces a 502 upstream failure (Immich unreachable)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'immich_unavailable', detail: 'connection refused' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(api.getImmichAlbums()).rejects.toMatchObject({ status: 502, code: 'immich_unavailable' })
+  })
+})
+
+describe('api.getImmichSlides', () => {
+  it('GETs /api/immich/slideshow and returns the slide list', async () => {
+    const slides = [
+      { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+      { id: '2', url: '/api/immich/image/2' },
+    ]
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ slides }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.getImmichSlides()
+    expect(got).toEqual(slides)
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/immich/slideshow')
+  })
+})
+
+describe('api.setImmich', () => {
+  it('PUTs the complete section and returns the persisted board', async () => {
+    const board: ApiBoard = {
+      ha_entities: [],
+      ha_labels: {},
+      calendars: [],
+      refresh_seconds: 45,
+      immich: { url: 'http://immich.local:2283', source: 'album', album_id: 'a1', interval_seconds: 12, shuffle: false },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ board }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setImmich({
+      url: 'http://immich.local:2283',
+      source: 'album',
+      album_id: 'a1',
+      interval_seconds: 12,
+      shuffle: false,
+    })
+    expect(got.immich).toEqual({
+      url: 'http://immich.local:2283',
+      source: 'album',
+      album_id: 'a1',
+      interval_seconds: 12,
+      shuffle: false,
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/immich')
+    expect(init.method).toBe('PUT')
+    // the section itself is the body (the backend stores it verbatim)
+    expect(JSON.parse(String(init.body))).toEqual({
+      url: 'http://immich.local:2283',
+      source: 'album',
+      album_id: 'a1',
+      interval_seconds: 12,
+      shuffle: false,
+    })
+  })
+
+  it('surfaces backend validation errors as ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: 'bad_immich', detail: 'immich.interval_seconds must be between 2 and 600' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    await expect(
+      api.setImmich({ url: 'http://immich.local:2283', source: 'all', interval_seconds: 9000, shuffle: true }),
+    ).rejects.toMatchObject({ status: 400, code: 'bad_immich' })
+  })
+
+  it('surfaces a 503 (no board file) as an ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'no_board_file', detail: 'board file not found' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(
+      api.setImmich({ url: 'http://immich.local:2283', source: 'all', interval_seconds: 8, shuffle: true }),
+    ).rejects.toMatchObject({ status: 503, code: 'no_board_file' })
+  })
+})
