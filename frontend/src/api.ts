@@ -247,11 +247,13 @@ export const api = {
     request<{ albums: ImmichAlbum[] }>('/immich/albums').then((b) => b.albums),
 
   /**
-   * The configured Immich slideshow's image list (the deck the module's
-   * page and dashboard-home widget cycle, under the same settings). Each
-   * slide's URL is the dashboard's own image route (the images stream
-   * through the backend, where the API key rides). 503 = the module is
-   * not configured, 502 = the Immich server unreachable.
+   * The configured Immich slideshow's slide list (the deck the module's
+   * page and dashboard-home widget cycle, under the same settings — the
+   * source's photos and videos when the videos setting is on, the
+   * default). Each slide's URL is the dashboard's own image or video
+   * route (the slides stream through the backend, where the API key
+   * rides). 503 = the module is not configured, 502 = the Immich server
+   * unreachable.
    */
   getImmichSlides: () =>
     request<{ slides: ImmichSlide[] }>('/immich/slideshow').then((b) => b.slides),
@@ -261,9 +263,9 @@ export const api = {
    * server address (an empty address resolves to the home-lab default),
    * the API key (a set/clear field: the stored key never reaches the
    * browser — null/omitted keeps it, "" clears it), the source, the
-   * album, the interval, the shuffle. A save is a complete statement of
-   * the section, the key excepted. The answer carries the saved board
-   * (masked: adopt it).
+   * album, the interval, the shuffle, the videos mix. A save is a
+   * complete statement of the section, the key excepted. The answer
+   * carries the saved board (masked: adopt it).
    */
   setImmich: (settings: ImmichSettings) =>
     request<{ board: ApiBoard }>('/config/immich', {

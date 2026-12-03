@@ -485,16 +485,16 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 // the board file: the server address (an empty address resolves to the
 // home-lab default), the API key (omitted or null keeps the stored key;
 // "" clears it — the stored key itself is masked on the board surface and
-// never echoed back), the source, the album, the interval, and the
-// shuffle. A save is a complete statement of the section (like the
-// ha-embed save), the key excepted; the answer carries the saved board
-// (masked). Same exposure as the other config endpoints: the dashboard
-// itself has no login.
+// never echoed back), the source, the album, the interval, the shuffle,
+// and the videos mix. A save is a complete statement of the section
+// (like the ha-embed save), the key excepted; the answer carries the
+// saved board (masked). Same exposure as the other config endpoints: the
+// dashboard itself has no login.
 func (s *Server) putConfigImmich(c *gin.Context) {
 	var req config.ImmichSettings
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false, "videos": true|false}`)
 		return
 	}
 	if err := s.cfg.SetImmich(req); err != nil {

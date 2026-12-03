@@ -678,3 +678,90 @@ func TestDownloadOriginalFailsHonestForMissingAssets(t *testing.T) {
 		t.Error("a missing original must be an error")
 	}
 }
+
+// TestDownloadOriginalRefusesAnOriginalOverTheBound pins the
+// honest-degradation contract for a too-large original: the download
+// stops at the client's size bound and is refused (the route answers
+// the error — a truncated original must not be served, or transcoded
+// and cached, as if it were the complete file), while an original under
+// the bound still streams in full.
+func TestDownloadOriginalRefusesAnOriginalOverTheBound(t *testing.T) {
+	big := strings.Repeat("v", 128)
+	small := strings.Repeat("w", 63)
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		switch r.URL.Path {
+		case "/api/assets/big/original":
+			io.WriteString(w, big)
+		case "/api/assets/small/original":
+			io.WriteString(w, small)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+	c.maxOriginalBytes = 64
+
+	if _, f, err := c.DownloadOriginal(context.Background(), "big"); err == nil {
+		t.Fatalf("an original over the bound must be refused (a truncated original is not the complete file), got file %s", f.Name())
+	}
+	ct, f, err := c.DownloadOriginal(context.Background(), "small")
+	if err != nil {
+		t.Fatalf("an original under the bound must stream: %v", err)
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("read the returned file: %v", err)
+	}
+	if ct != "video/quicktime" || string(data) != small {
+		t.Errorf("ct = %q, bytes = %d, want the full original (%d)", ct, len(data), len(small))
+	}
+}
+
+// TestDownloadOriginalIsNotBoundedByTheClientTimeout pins that the
+// original download streams without the client's global deadline: the
+// request's context bounds cancellation (a large original at home-LAN
+// speeds exceeds the JSON/image 15s deadline — the download must not
+// fail every play). A client whose global deadline is shorter than the
+// transfer (the constructors' 15s, scaled down) must not cut the
+// download off mid-body, and the context still cancels it.
+func TestDownloadOriginalIsNotBoundedByTheClientTimeout(t *testing.T) {
+	body := strings.Repeat("v", 512)
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		fl := w.(http.Flusher)
+		for i := 0; i < 4; i++ {
+			io.WriteString(w, body[128*i:128*(i+1)])
+			fl.Flush()
+			time.Sleep(80 * time.Millisecond)
+		}
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+	c.HTTP = &http.Client{Timeout: 100 * time.Millisecond}
+
+	// The transfer (~320ms) outlives the client's 100ms global deadline:
+	// it must still stream in full.
+	ct, f, err := c.DownloadOriginal(context.Background(), "vid-1")
+	if err != nil {
+		t.Fatalf("a download longer than the client's global deadline must still stream (the request's context, not the client timeout, bounds it): %v", err)
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("read the returned file: %v", err)
+	}
+	if ct != "video/quicktime" || string(data) != body {
+		t.Errorf("ct = %q, bytes = %d, want the full original (%d)", ct, len(data), len(body))
+	}
+
+	// The request's context still bounds the download (cancellation
+	// reaches the body read, not just the dial).
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := c.DownloadOriginal(ctx, "vid-1"); err == nil {
+		t.Error("a deadline-exceeded context must abort the download")
+	}
+}

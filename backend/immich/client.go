@@ -1,6 +1,7 @@
 // Package immich is a minimal read-only Immich client: the album list,
-// the slideshow's image lists, and one image's bytes (the backend image
-// route's upstream call), over the server's REST API. The upstream
+// the slideshow's slide lists, and one asset's original bytes (the
+// backend image and video routes' upstream calls), over the server's
+// REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
 // immich v3.4.2, the current release — the /albums and
 // /assets/{id}/original shapes verified across v1.119.1 through v3.4.2),
@@ -56,8 +57,9 @@ type Album struct {
 	AssetCount int    `json:"asset_count"`
 }
 
-// Slide is one image of the slideshow (its ID addresses the image
-// endpoint the backend's image route streams through).
+// Slide is one slide of the slideshow (a photo or a video; its ID
+// addresses the asset's original, which the backend's image or video
+// route streams through, per the slide's kind).
 type Slide struct {
 	ID string `json:"id"`
 	// Kind is the slide's media kind (SlideKindPhoto or SlideKindVideo):
@@ -86,6 +88,10 @@ type Client struct {
 	// without a restart. NewClient wraps a fixed value.
 	Settings func() ClientSettings
 	HTTP     *http.Client
+	// maxOriginalBytes bounds DownloadOriginal's streamed original (an
+	// original at or over the bound is refused); the constructors set
+	// the default (maxVideoBytes).
+	maxOriginalBytes int64
 }
 
 // NewClient builds an Immich client with a fixed server base URL and API
@@ -93,8 +99,9 @@ type Client struct {
 func NewClient(baseURL, apiKey string) *Client {
 	v := ClientSettings{BaseURL: baseURL, APIKey: apiKey}
 	return &Client{
-		Settings: func() ClientSettings { return v },
-		HTTP:     &http.Client{Timeout: 15 * time.Second},
+		Settings:         func() ClientSettings { return v },
+		HTTP:             &http.Client{Timeout: 15 * time.Second},
+		maxOriginalBytes: maxVideoBytes,
 	}
 }
 
@@ -102,8 +109,9 @@ func NewClient(baseURL, apiKey string) *Client {
 // on every request (the settings-UI value, no restart needed).
 func NewClientSettings(settings func() ClientSettings) *Client {
 	return &Client{
-		Settings: settings,
-		HTTP:     &http.Client{Timeout: 15 * time.Second},
+		Settings:         settings,
+		HTTP:             &http.Client{Timeout: 15 * time.Second},
+		maxOriginalBytes: maxVideoBytes,
 	}
 }
 
@@ -270,10 +278,12 @@ func setAPIKey(req *http.Request, key string) {
 // photo, comfortably above any home-lab full-size image).
 const maxImageBytes = 64 << 20
 
-// maxVideoBytes bounds the video original the video route downloads (a
-// home-lab video, comfortably above any slide clip: the route streams
-// the original to a temp file — never into memory — and removes it
-// after the slide is served or transcoded).
+// maxVideoBytes is the default bound on the video original the video
+// route downloads (a home-lab video, comfortably above any slide clip:
+// the route streams the original to a temp file — never into memory —
+// and removes it after the slide is served or transcoded). An original
+// at or over the bound is refused (a truncated original must not be
+// served or cached as the complete file).
 const maxVideoBytes = 2 << 30
 
 // Image fetches one image's bytes from the server (GET
@@ -323,7 +333,12 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 // a temp file — streamed, so a large video original never sits in
 // memory — and returns it with the upstream's content type: the video
 // route's upstream call (the optional API key rides along as in Image;
-// the key never reaches the browser). The caller removes the file.
+// the key never reaches the browser). The download streams without the
+// client's global deadline (the request's context bounds cancellation —
+// a large original at home-LAN speeds can exceed the 15s JSON/image
+// deadline), and an original at or over the client's size bound is an
+// error (a truncated original must not be served or cached as the
+// complete file). The caller removes the file.
 func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType string, file *os.File, err error) {
 	base, err := c.base()
 	if err != nil {
@@ -338,7 +353,10 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 	req.Header.Set("Accept", "*/*")
 	setAPIKey(req, c.Settings().APIKey)
 
-	resp, err := c.HTTP.Do(req)
+	// No client deadline here: this download is bounded by the request's
+	// context (a large original at home-LAN speeds can exceed the 15s
+	// JSON/image deadline).
+	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return "", nil, fmt.Errorf("immich original request: %w", err)
 	}
@@ -367,6 +385,10 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 	if n == 0 {
 		os.Remove(f.Name())
 		return "", nil, fmt.Errorf("immich original is empty")
+	}
+	if n >= c.maxOriginalBytes {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("immich original exceeds the %d byte bound", c.maxOriginalBytes)
 	}
 	f, err = os.Open(f.Name())
 	if err != nil {
@@ -439,10 +461,10 @@ type rawAsset struct {
 	FileCreatedAt    *time.Time `json:"fileCreatedAt"`
 }
 
-// searchSlides lists the slideshow's images from the spec's search
+// searchSlides lists the slideshow's slides from the spec's search
 // endpoint (POST /api/search/metadata): the assets of albumID (the
 // MetadataSearchDto's modern album filter — the filter.albumIds object)
-// or, with no album, the library's most recent images (the modern orderBy
+// or, with no album, the library's most recent assets (the modern orderBy
 // object). Only the modern fields ride along: the pinned spec's
 // MetadataSearchDto marks the flat order/page/albumIds fields deprecated
 // and its validation refuses any of them combined with a modern field
