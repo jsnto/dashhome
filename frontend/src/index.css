@@ -208,6 +208,11 @@ body {
   background: color-mix(in srgb, var(--accent-ink) 10%, transparent);
 }
 
+:root[data-theme='light'] .logo,
+:root[data-theme='light'] .home-seconds {
+  color: var(--accent-ink);
+}
+
 .dot {
   font-size: 11.5px;
   padding: 3px 9px;
@@ -309,11 +314,6 @@ body {
 
 .home-status .dot.off {
   color: var(--tile-sub);
-}
-
-.home-status .dot.warn {
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
 }
 
 /* the date and time, at the right of the wall header: the date in serif
@@ -1349,6 +1349,10 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+:root[data-theme='light'] .chip {
+  background: var(--tile-accent);
 }
 
 .chip.inline {
