@@ -530,7 +530,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PORT` | `3000` | Listen port (the Docker backend is pinned to this) |
 | `BACKEND_PORT` | `3000` | Docker: published host port for the backend (API) service |
 | `FRONTEND_PORT` | `8000` | Docker: published host port for the frontend (dashboard) service |
-| `DATA_DIR` | `./data` | Push records + Google token cache + the Immich HEIC transcode cache |
+| `DATA_DIR` | `./data` | Push records + Google token cache + the Immich transcode cache (HEIC-to-JPEG photos and remuxed/transcoded videos) |
 | `CONFIG_FILE` | `./dashhome.json` | Dashboard config |
 
 ## API
