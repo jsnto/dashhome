@@ -206,7 +206,7 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">Source</div>
             <div className="settings-row-desc">
-              Which images the slideshow shows.
+              Which photos and videos the slideshow shows.
             </div>
           </div>
           <div className="tabs" role="group" aria-label="Slideshow source">
@@ -217,7 +217,7 @@ export default function ImmichModuleConfig({
               disabled={busy || saving}
               onClick={() => setSource('all')}
             >
-              All images
+              All photos and videos
             </button>
             <button
               type="button"

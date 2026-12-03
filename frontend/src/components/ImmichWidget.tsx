@@ -9,8 +9,9 @@ import Widget from './Widget'
  * The Immich module's dashboard-home widget: the slideshow under the same
  * settings as the module's page (the configured source, interval,
  * shuffle, and videos) in a quick-view card — a video slide plays inline
- * where a photo shows (muted, inline). The whole card is the shortcut to
- * the module's page.
+ * where a photo shows (muted, inline; the card holds on a slide until
+ * its media can play, a first-time video transcode among them). The
+ * whole card is the shortcut to the module's page.
  */
 export default function ImmichWidget({
   configured,
@@ -27,6 +28,10 @@ export default function ImmichWidget({
   const [slides, setSlides] = useState<ImmichSlide[] | null>(null)
   const [err, setErr] = useState<ApiError | null>(null)
   const [index, setIndex] = useState(0)
+  // The current slide's media has decoded (the photo loaded, or the
+  // video reached can-play): the card holds a slide until it is
+  // actually showing (see the module's page for the why).
+  const [mediaReady, setMediaReady] = useState(false)
 
   // The source's identity: a change (address or album) re-fetches the
   // deck (the interval and shuffle do not change which images load).
@@ -57,16 +62,23 @@ export default function ImmichWidget({
     [slides, settings.shuffle],
   )
 
-  // Cycle a slide at the configured interval (a single-slide deck has
-  // nothing to cycle to).
+  // A new slide's media has not decoded yet (a fresh element per
+  // slide, keyed by the slide's id, reports its load below).
   useEffect(() => {
-    if (deck.length < 2) return
+    setMediaReady(false)
+  }, [index, slides])
+
+  // Cycle a slide at the configured interval (a single-slide deck has
+  // nothing to cycle to), re-arming on every slide once its media has
+  // decoded — the interval counts the slide's time on screen.
+  useEffect(() => {
+    if (deck.length < 2 || !mediaReady) return
     const iv = setInterval(
       () => setIndex((i) => (i + 1) % deck.length),
       Math.max(1, settings.interval_seconds) * 1000,
     )
     return () => clearInterval(iv)
-  }, [deck.length, settings.interval_seconds])
+  }, [deck.length, settings.interval_seconds, index, mediaReady])
 
   const current = deck.length > 0 ? deck[index % deck.length] : null
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
@@ -98,6 +110,7 @@ export default function ImmichWidget({
               muted
               autoPlay
               playsInline
+              onCanPlay={() => setMediaReady(true)}
               aria-label="Current Immich video"
             />
           ) : (
@@ -105,6 +118,7 @@ export default function ImmichWidget({
               key={current.id}
               className="widget-slideshow-img"
               src={current.url}
+              onLoad={() => setMediaReady(true)}
               alt="Current Immich photo"
             />
           )}

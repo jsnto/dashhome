@@ -3,6 +3,7 @@ package immich
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -620,5 +621,60 @@ func TestImage(t *testing.T) {
 	}
 	if string(data) != "png-bytes:img-42" {
 		t.Errorf("bytes = %q, want the fixture body", data)
+	}
+}
+
+// TestDownloadOriginalStreamsTheOriginalToAReadableFile covers the real
+// download path the video (and image) routes run against a live server:
+// the bytes stream to a temp file, and the file handed back is open and
+// readable from the start (a closed handle was the regression: the
+// original was written, flushed by the close, and then the seek ran on
+// the closed file). The content type the server reports is passed
+// through (it is the probe's first signal).
+func TestDownloadOriginalStreamsTheOriginalToAReadableFile(t *testing.T) {
+	body := "fake-hevc-bytes:" + strings.Repeat("video", 4096)
+	var gotKey string
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		if r.URL.Path != "/api/assets/vid-1/original" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "video/quicktime")
+		io.WriteString(w, body)
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+
+	ct, f, err := c.DownloadOriginal(context.Background(), "vid-1")
+	if err != nil {
+		t.Fatalf("DownloadOriginal: %v", err)
+	}
+	defer f.Close()
+	if ct != "video/quicktime" {
+		t.Errorf("content type = %q, want the server's", ct)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("read the returned file (it must be open and readable): %v", err)
+	}
+	if string(data) != body {
+		t.Errorf("bytes = %d, want the full original", len(data))
+	}
+	if gotKey != "k" {
+		t.Errorf("the request's api key header = %q, want the client's key", gotKey)
+	}
+}
+
+// TestDownloadOriginalFailsHonestForMissingAssets pins the error surface
+// a dead asset id takes (a non-2xx original is an error, not an empty
+// file — the route answers the error, it does not serve nothing).
+func TestDownloadOriginalFailsHonestForMissingAssets(t *testing.T) {
+	original := httptest.NewServer(http.NotFoundHandler())
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+
+	if _, _, err := c.DownloadOriginal(context.Background(), "nope"); err == nil {
+		t.Error("a missing original must be an error")
 	}
 }

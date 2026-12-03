@@ -18,7 +18,11 @@ import Note from './Note'
  * duration (the configured interval — the timer and the bar re-arm
  * together on every slide, so each slide is shown for exactly the
  * interval; it reflects the interval the slideshow actually uses,
- * shuffle included; no separate setting). The caption carries the
+ * shuffle included; no separate setting). A slide's media holds the
+ * slideshow until it can play — a photo that is still loading, a
+ * first-time video still transcoding on the backend (the bar sweeps
+ * indeterminate meanwhile; the cached videos stream at once) — so the
+ * interval always counts time the slide is on screen. The caption carries the
  * current slide's metadata as the API provides it (its date), its kind
  * for a video slide, and the position in the deck. The deck loads from
  * the backend (GET /api/immich/slideshow, under the module's settings),
@@ -41,6 +45,12 @@ export default function ImmichPage({
   const [err, setErr] = useState<ApiError | null>(null)
   const [index, setIndex] = useState(0)
   const [reloads, setReloads] = useState(0)
+  // The current slide's media has decoded (the photo loaded, or the video
+  // reached can-play). The slideshow holds on a slide until its media is
+  // actually showing: a first-time video transcode can take a while
+  // server-side (the cached ones stream at once), and the slide is not
+  // shown for the interval until it can play.
+  const [mediaReady, setMediaReady] = useState(false)
 
   // The source's identity: a change (address or album) re-fetches the
   // deck (the interval and shuffle do not change which images load).
@@ -83,19 +93,29 @@ export default function ImmichPage({
     [count],
   )
 
+  // A new slide's media has not decoded yet (a fresh element per slide,
+  // keyed by the slide's id, reports its load below).
+  useEffect(() => {
+    setMediaReady(false)
+  }, [index, slides, reloads])
+
   // Advance a slide at the configured interval (a single-slide deck has
   // nothing to cycle to). The timer re-arms on every slide — an
-  // automatic advance or a manual one — so each photo is shown for
+  // automatic advance or a manual one — so each slide is shown for
   // exactly the interval; the progress bar keys off the same changes,
-  // so the two stay in step.
+  // so the two stay in step. The timer waits for the slide's media to
+  // be decoded (mediaReady) before it starts: the interval counts the
+  // slide's time on screen, and a slide that cannot play yet is not
+  // on screen (a first-time video transcode holds the slide, then the
+  // bar and the timer run for the full interval).
   useEffect(() => {
-    if (count < 2) return
+    if (count < 2 || !mediaReady) return
     const iv = setInterval(
       () => setIndex((i) => (i + 1) % count),
       Math.max(1, settings.interval_seconds) * 1000,
     )
     return () => clearInterval(iv)
-  }, [count, settings.interval_seconds, index, reloads])
+  }, [count, settings.interval_seconds, index, reloads, mediaReady])
 
   // Keyboard navigation: the left and right arrow keys move a slide
   // (the arrows on the image are the same action, for tap and click).
@@ -196,6 +216,7 @@ export default function ImmichPage({
                   muted
                   autoPlay
                   playsInline
+                  onCanPlay={() => setMediaReady(true)}
                   aria-label={
                     current!.created_at
                       ? `Video from ${current!.created_at}`
@@ -207,6 +228,7 @@ export default function ImmichPage({
                   key={current!.id}
                   className="slideshow-img"
                   src={current!.url}
+                  onLoad={() => setMediaReady(true)}
                   alt={
                     current!.created_at
                       ? `Photo from ${current!.created_at}`
@@ -238,14 +260,26 @@ export default function ImmichPage({
             )}
 
             {/* The thin accent progress bar: fills across the current
-                photo's duration (the configured interval) and resets with
-                each new photo — the key re-arms it with the timer above. */}
+                slide's duration (the configured interval) and resets with
+                each new slide — the key re-arms it with the timer above
+                (which itself waits for the slide's media to decode, so
+                the bar runs for the interval the slide is actually on
+                screen; while the media is still decoding the bar pulses
+                instead of filling). */}
             {count > 1 && (
               <div className="slideshow-progress" aria-hidden="true">
                 <div
-                  key={`${reloads}:${index}:${intervalSec}`}
-                  className="slideshow-progress-fill"
-                  style={{ animationDuration: `${intervalSec}s` }}
+                  key={`${reloads}:${index}:${intervalSec}:${mediaReady ? 1 : 0}`}
+                  className={
+                    mediaReady
+                      ? 'slideshow-progress-fill'
+                      : 'slideshow-progress-fill loading'
+                  }
+                  style={
+                    mediaReady
+                      ? { animationDuration: `${intervalSec}s` }
+                      : undefined
+                  }
                 />
               </div>
             )}

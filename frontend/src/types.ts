@@ -51,7 +51,7 @@ export interface LegacyViews {
 /** The kinds of Home Assistant tiles. */
 export type HAKind = 'button' | 'visual'
 
-/** The Immich module's slideshow source: all of the library's images, or
+/** The Immich module's slideshow source: all of the library's photos and videos, or
  *  one of the server's albums. */
 export type ImmichSource = 'all' | 'album'
 

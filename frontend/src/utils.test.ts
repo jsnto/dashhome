@@ -183,7 +183,7 @@ describe('effectiveImmichSettings', () => {
     ).toMatchObject({ interval_seconds: 8, shuffle: true })
   })
 
-  it('repairs an album source without its id to all images', () => {
+  it('repairs an album source without its id to all photos and videos', () => {
     expect(
       effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album' } }),
     ).toMatchObject({ source: 'all', album_id: '' })

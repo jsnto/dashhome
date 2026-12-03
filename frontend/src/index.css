@@ -734,6 +734,23 @@ body {
   }
 }
 
+/* the indeterminate sweep while the slide's media is still decoding
+   (a first-time video transcode on the backend): the bar sweeps until
+   the slide can play, then the fill runs for the configured interval */
+.slideshow-progress-fill.loading {
+  width: 40%;
+  animation: slideshow-progress-loading 1.2s ease-in-out infinite;
+}
+
+@keyframes slideshow-progress-loading {
+  0% {
+    margin-left: -40%;
+  }
+  100% {
+    margin-left: 100%;
+  }
+}
+
 /* the caption: the current image's metadata (its date) and position in
    the deck, with the reload action pushed right */
 .slideshow-caption {

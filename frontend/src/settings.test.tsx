@@ -330,7 +330,7 @@ describe('settings: the Modules page', () => {
     expect(page).toBeTruthy()
     expect(within(page).getByRole('heading', { name: 'Immich' })).toBeTruthy()
     expect(within(page).getByLabelText('Immich server address')).toBeTruthy()
-    expect(within(page).getByRole('button', { name: 'All images' })).toBeTruthy()
+    expect(within(page).getByRole('button', { name: 'All photos and videos' })).toBeTruthy()
     expect(within(page).getByRole('button', { name: 'Album' })).toBeTruthy()
     expect(within(page).getByLabelText('Interval (seconds)')).toBeTruthy()
     expect(within(page).getByLabelText('Shuffle the slides')).toBeTruthy()
@@ -534,7 +534,7 @@ describe('settings: the Modules page', () => {
       target: { value: '12' },
     })
     fireEvent.click(within(page).getByLabelText('Shuffle the slides'))
-    fireEvent.click(within(page).getByRole('button', { name: 'All images' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'All photos and videos' }))
     fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
 
     await waitFor(() =>
@@ -589,8 +589,8 @@ describe('settings: the Modules page', () => {
     expect(responses[responses.length - 1]?.immich?.api_key_set).toBe(true)
     expect(responses[responses.length - 1]?.immich).not.toHaveProperty('api_key')
 
-    // The 'All images' source drops the album from the saved section.
-    fireEvent.click(within(page).getByRole('button', { name: 'All images' }))
+    // The 'All photos and videos' source drops the album from the saved section.
+    fireEvent.click(within(page).getByRole('button', { name: 'All photos and videos' }))
     fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
     await waitFor(() =>
       expect(board.immich).toMatchObject({ source: 'all', album_id: '' }),

@@ -48,7 +48,7 @@ function serviceRows(cfg: ApiConfig): {
     },
     {
       label: 'Immich',
-      desc: 'The slideshow of the Immich module (all of the library’s images, or one album); the address and the slideshow settings live in the module’s configuration.',
+      desc: 'The slideshow of the Immich module (all of the library’s photos and videos, or one album); the address and the slideshow settings live in the module’s configuration.',
       state: cfg.integrations.immich ? 'ok' : 'off',
       stateText: cfg.integrations.immich ? 'Configured' : 'Not configured',
     },

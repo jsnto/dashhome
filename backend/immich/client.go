@@ -356,6 +356,8 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 	}
 	n, err := io.Copy(f, io.LimitReader(resp.Body, maxVideoBytes))
 	if cerr := f.Close(); err == nil {
+		// The close flushes the written bytes; the file is reopened
+		// below (a seek on the closed handle would fail).
 		err = cerr
 	}
 	if err != nil {
@@ -366,9 +368,10 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 		os.Remove(f.Name())
 		return "", nil, fmt.Errorf("immich original is empty")
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	f, err = os.Open(f.Name())
+	if err != nil {
 		os.Remove(f.Name())
-		return "", nil, fmt.Errorf("rewind the original temp file: %w", err)
+		return "", nil, fmt.Errorf("open the downloaded original: %w", err)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {

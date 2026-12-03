@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { HAEntity } from './api'
@@ -513,7 +513,8 @@ describe('Immich: the slideshow page', () => {
 
   it('cycles the configured source’s images under the module’s settings', async () => {
     const { board, calls } = stubServer({ integrations: { immich: true } })
-    // The module's settings: all images, a short interval, no shuffle (a
+    // The module's settings: all photos and videos, a short interval, no
+    // shuffle (a
     // stable deck order for the test).
     board.immich = {
       url: 'http://immich.local:2283',
@@ -546,7 +547,10 @@ describe('Immich: the slideshow page', () => {
 
     // The progress bar tracks the interval the slideshow uses (the
     // configured 2 seconds) and the caption carries the slide's date
-    // (the API's metadata, e.g. 2024-06-01).
+    // (the API's metadata, e.g. 2024-06-01). The photo has loaded (the
+    // slide's media is ready), so the bar runs for the interval the
+    // slide is on screen.
+    fireEvent.load(document.querySelector('img.slideshow-img') as HTMLElement)
     const fill = document.querySelector(
       '.slideshow-progress-fill',
     ) as HTMLElement
@@ -618,6 +622,52 @@ describe('Immich: the slideshow page', () => {
     expect(screen.getByText('Video')).toBeTruthy()
     // The slide's date metadata carries over to the video slide.
     expect(screen.getByText('June 3, 2024')).toBeTruthy()
+  })
+
+  it('holds a slide until its media can play (a transcoding video is not skipped)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // Fake timers only once the deck has loaded with real timers (a
+    // leak of the fakes would stall the rest of the suite).
+    vi.useFakeTimers()
+    try {
+      // Step to the video slide (the deck's third slide).
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+      const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+      expect(video).toBeTruthy()
+
+      // The video has not reached can-play yet (its first transcode is
+      // still running on the backend): the slideshow holds — the whole
+      // interval elapses, the slide does not move (no skipped,
+      // unplayed video slide).
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+
+      // It can play now: the interval counts from here, and the next
+      // interval wraps the deck.
+      fireEvent(video, new Event('canplay'))
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('1 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
