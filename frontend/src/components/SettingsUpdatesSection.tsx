@@ -9,10 +9,10 @@ import type { ApiError } from '../api'
  * refresh bus, no reload).
  *
  * The interval field's state (the current value, the save round-trip) is
- * owned by the settings page (SettingsPanel): it must survive switching
+ * owned by the settings page (SettingsPage): it must survive switching
  * sections, and the page re-seeds it only while it still holds the value
  * the config last seeded (the page's saves of other sections refresh the
- * config underneath the open panel, and that must not clobber an
+ * config underneath the open page, and that must not clobber an
  * in-progress edit). This component is presentational.
  */
 export default function SettingsUpdatesSection({

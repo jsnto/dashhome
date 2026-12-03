@@ -6,7 +6,7 @@ import { normalizeModulesState, type ModulesState } from './modules'
 import { DEFAULT_IMMICH_URL } from './utils'
 import type { ApiBoard, ApiConfig } from './types'
 import type { Theme } from './theme'
-import SettingsPanel from './components/SettingsPanel'
+import SettingsPage from './components/SettingsPage'
 
 /** Fixture: HA configured, Google configured but awaiting sign-in, chat
  *  and push off, and the integrations view reports Immich on (the home-lab
@@ -37,46 +37,42 @@ const fixtureConfig: ApiConfig = {
   },
 }
 
-interface PanelProps {
+interface PageProps {
   cfg?: ApiConfig | null
   theme?: Theme
   modules?: ModulesState
   onBoard?: (b: ApiBoard) => void
   onClearChat?: () => void
-  onClose?: () => void
 }
 
-function renderPanel(props: PanelProps = {}) {
+function renderPage(props: PageProps = {}) {
   const onThemeChange = vi.fn()
-  const onClose = props.onClose ?? vi.fn()
   const view = render(
-    <SettingsPanel
+    <SettingsPage
       cfg={props.cfg ?? fixtureConfig}
       theme={props.theme ?? 'dark'}
       onThemeChange={onThemeChange}
       modules={props.modules ?? normalizeModulesState(fixtureConfig.board.modules, fixtureConfig.board.views ?? null)}
       onBoard={props.onBoard}
       onClearChat={props.onClearChat}
-      onClose={onClose}
     />,
   )
-  return { ...view, onThemeChange, onClose }
+  return { ...view, onThemeChange }
 }
 
-/** Renders the panel wired the way App wires it: a save's answer is
- *  adopted into the config underneath the open panel (onBoard), so the
+/** Renders the page wired the way App wires it: a save's answer is
+ *  adopted into the config underneath the open page (onBoard), so the
  *  saved state re-renders live. */
-function renderPanelLive(initial: ApiConfig) {
+function renderPageLive(initial: ApiConfig) {
   function Harness() {
     const [cfg, setCfg] = useState<ApiConfig | null>(initial)
     return (
-      <SettingsPanel
+      <SettingsPage
         cfg={cfg}
         theme="dark"
         onThemeChange={() => {}}
         modules={normalizeModulesState(cfg?.board.modules, cfg?.board.views ?? null)}
         onBoard={(board) => setCfg((c) => (c ? { ...c, board } : c))}
-        onClose={() => {}}
       />
     )
   }
@@ -194,7 +190,7 @@ afterEach(() => {
 
 describe('settings: page and sidebar', () => {
   it('opens on the Modules section and navigates the sections from the sidebar', () => {
-    renderPanel()
+    renderPage()
     // The sidebar lists every section.
     for (const label of ['Appearance', 'Modules', 'Services', 'Updates']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy()
@@ -211,58 +207,24 @@ describe('settings: page and sidebar', () => {
     expect(screen.getByRole('heading', { name: 'Appearance' })).toBeTruthy()
   })
 
-  it('closes when the user clicks the backdrop outside the card', () => {
-    const onClose = vi.fn()
-    renderPanel({ onClose })
-    const wrap = document.querySelector('.settings-wrap') as HTMLElement
+  it('is a page, not a modal: no backdrop, no dialog role, no Close button', () => {
+    renderPage()
+    expect(document.querySelector('.settings-wrap')).toBeNull()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    // The page carries the settings card (the sidebar and the card head).
+    const page = document.querySelector('.page-settings') as HTMLElement
+    expect(page).toBeTruthy()
     const card = document.querySelector('.card.settings') as HTMLElement
-    expect(wrap).toBeTruthy()
     expect(card).toBeTruthy()
-
-    // A click on the backdrop area itself (not the card) closes.
-    fireEvent.pointerDown(wrap)
-    fireEvent.click(wrap)
-    expect(onClose).toHaveBeenCalledTimes(1)
-
-    // A click inside the card does not close.
-    fireEvent.click(card)
-    expect(onClose).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('heading', { name: 'Settings' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the panel open when a press starts inside the card and releases on the backdrop', () => {
-    const onClose = vi.fn()
-    renderPanel({ onClose })
-    const wrap = document.querySelector('.settings-wrap') as HTMLElement
-    const card = document.querySelector('.card.settings') as HTMLElement
-
-    // A text-selection drag: the press starts inside the card, the click
-    // lands on the backdrop (the common ancestor) — the panel must stay
-    // open.
-    fireEvent.pointerDown(card)
-    fireEvent.click(wrap)
-    expect(onClose).not.toHaveBeenCalled()
-
-    // A plain press starting on the backdrop still closes.
-    fireEvent.pointerDown(wrap)
-    fireEvent.click(wrap)
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('still closes from the Close button and on Escape', () => {
-    const onClose = vi.fn()
-    renderPanel({ onClose })
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(page.contains(card)).toBe(true)
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
   })
 })
 
 describe('settings: the Modules page', () => {
   it('lists the installed modules with their installed and widget toggles', () => {
-    renderPanel()
+    renderPage()
     // One row per installed module, in menu-bar order.
     expect(document.querySelectorAll('.module')).toHaveLength(4)
     expect(screen.getByRole('checkbox', { name: 'Calendar module installed' })).toBeTruthy()
@@ -289,7 +251,7 @@ describe('settings: the Modules page', () => {
 
   it('removing a module uninstalls it and persists the complete section', async () => {
     const { calls } = stubModuleApis(fixtureConfig.board)
-    renderPanelLive(fixtureConfig)
+    renderPageLive(fixtureConfig)
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Home Assistant module installed' }))
 
@@ -322,7 +284,7 @@ describe('settings: the Modules page', () => {
   it('toggling a widget option persists the section with the option flipped', async () => {
     stubModuleApis(fixtureConfig.board)
     const onBoard = vi.fn()
-    renderPanel({ onBoard })
+    renderPage({ onBoard })
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' }))
 
@@ -338,7 +300,7 @@ describe('settings: the Modules page', () => {
 
   it('the Calendar configuration (open by default) switches the page view and saves calendar_mode', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
-    renderPanel()
+    renderPage()
 
     // The Calendar row's configuration is expanded by default: the page
     // view tabs and the configured-calendars list are visible.
@@ -355,7 +317,7 @@ describe('settings: the Modules page', () => {
 
   it('adds and removes a calendar from the configured list', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
-    renderPanelLive(fixtureConfig)
+    renderPageLive(fixtureConfig)
 
     const row = moduleRow(0)
     fireEvent.change(within(row).getByLabelText('Calendar id'), {
@@ -387,7 +349,7 @@ describe('settings: the Modules page', () => {
 
   it('the Home Assistant configuration adds an entity tile and saves the embed settings', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
-    renderPanel()
+    renderPage()
 
     // Expand the Home Assistant row's configuration.
     const row = moduleRow(1)
@@ -427,7 +389,7 @@ describe('settings: the Modules page', () => {
   it('the Hermes configuration clears the shared conversation', () => {
     stubModuleApis(fixtureConfig.board)
     const onClearChat = vi.fn()
-    renderPanel({ onClearChat })
+    renderPage({ onClearChat })
 
     const row = moduleRow(2)
     fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
@@ -438,7 +400,7 @@ describe('settings: the Modules page', () => {
 
   it('the Immich configuration saves the address, source, interval, and shuffle', async () => {
     const { board, calls, responses, albumsCalls } = stubModuleApis(fixtureConfig.board)
-    renderPanelLive(fixtureConfig)
+    renderPageLive(fixtureConfig)
 
     // Expand the Immich row's configuration (the fourth row).
     const row = moduleRow(3)
@@ -564,7 +526,7 @@ describe('settings: the Modules page', () => {
       },
     }
     stubModuleApis(immichBoard)
-    renderPanel({ cfg: { ...fixtureConfig, board: immichBoard } })
+    renderPage({ cfg: { ...fixtureConfig, board: immichBoard } })
 
     const row = moduleRow(3)
     fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
@@ -597,7 +559,7 @@ describe('settings: the Modules page', () => {
       return json({ error: 'not_configured' }, 503)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel()
+    renderPage()
 
     const row = moduleRow(1)
     fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
@@ -618,7 +580,7 @@ describe('settings: updates interval round-trip', () => {
       events.push((e as CustomEvent<number>).detail)
     })
 
-    renderPanel()
+    renderPage()
     go('Updates')
     const input = screen.getByRole('spinbutton', { name: /refresh interval/i }) as HTMLInputElement
     expect(input.value).toBe('30')
@@ -653,7 +615,7 @@ describe('settings: updates interval round-trip', () => {
       events.push((e as CustomEvent<number>).detail)
     })
 
-    renderPanel()
+    renderPage()
     go('Updates')
     const input = screen.getByRole('spinbutton', { name: /refresh interval/i }) as HTMLInputElement
     // Out-of-range values are also blocked by the browser's own constraint
@@ -670,7 +632,7 @@ describe('settings: updates interval round-trip', () => {
 
 describe('settings: theme toggle', () => {
   it('offers light/dark and reports the pick to the app', () => {
-    const { onThemeChange } = renderPanel({ theme: 'dark' })
+    const { onThemeChange } = renderPage({ theme: 'dark' })
     go('Appearance')
     const light = screen.getByRole('button', { name: 'Light' })
     const dark = screen.getByRole('button', { name: 'Dark' })

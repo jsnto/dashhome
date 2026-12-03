@@ -6,9 +6,10 @@ const MAX_ROWS = 3
 /**
  * The Hermes module's dashboard-home widget: the tail of the shared chat
  * transcript (the conversation the backend is stateless about, so the
- * in-memory copy is the only one) with a button into the voice chat
- * overlay. It renders no polling of its own — the transcript updates as
- * the conversation does.
+ * in-memory copy is the only one). The whole card is the shortcut to the
+ * module's page; the card's chat button opens the voice chat overlay on
+ * top of whatever view is on screen. It renders no polling of its own —
+ * the transcript updates as the conversation does.
  */
 export default function HermesWidget({
   msgs,
@@ -24,15 +25,7 @@ export default function HermesWidget({
   const tail = msgs.slice(-MAX_ROWS)
 
   return (
-    <Widget
-      moduleLabel="Hermes"
-      title="Conversation"
-      actions={
-        <button className="btn ghost small" onClick={onOpenHermes}>
-          Open chat
-        </button>
-      }
-    >
+    <Widget moduleLabel="Hermes" title="Conversation" onOpen={onOpenHermes}>
       {tail.length === 0 ? (
         <>
           <p className="note">No conversation yet — ask Hermes anything.</p>

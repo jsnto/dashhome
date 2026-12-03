@@ -11,18 +11,23 @@ import (
 )
 
 // The client's upstream contract is pinned to the official Immich openapi
-// spec (immich-app/immich v3.4.2, the current release — the flat
-// order/size/page search fields, GET /albums, and GET /assets/{id}/original
-// verified across v1.119.1 through v3.4.2), mounted under /api by the
-// server (the pinned spec's servers entry says /api — not /api/v1, which
-// the home-lab server 404s):
+// spec (immich-app/immich v3.4.2, the current release — the modern
+// orderBy/size/filter search fields, GET /albums, and
+// GET /assets/{id}/original verified across v1.119.1 through v3.4.2),
+// mounted under /api by the server (the pinned spec's servers entry says
+// /api — not /api/v1, which the home-lab server 404s):
 //
 //	GET  /albums               -> AlbumResponseDto[] (id, albumName,
 //	                               assetCount)
 //	POST /search/metadata      -> SearchResponseDto (the MetadataSearchDto
-//	                               body — the modern orderBy/filter fields
-//	                               alongside the flat order/size/page/
-//	                               albumIds fields; the assets are paged
+//	                               body — the modern structured fields
+//	                               only: the orderBy object, the size cap,
+//	                               and the filter.albumIds object in album
+//	                               mode. The spec's flat order/page/albumIds
+//	                               fields are deprecated and mutually
+//	                               exclusive with the modern ones — the
+//	                               server 400s any combination — so they
+//	                               are never sent. The assets are paged
 //	                               under assets.items)
 //	GET  /assets/{id}/original -> the image's bytes
 //
@@ -36,29 +41,28 @@ import (
 // tests assert the wire shape against the spec — not against the client's
 // own implementation: a request to a removed endpoint (the legacy
 // /search/images, /album/{id}/assets, /assets/image/{id} shapes), a
-// misspelled body or response field, or an album filter the fixture would
-// ignore fails here even though the fixture is a transport stand-in. The
-// fixture selects the album's assets from the filter field the pinned
-// current server honors — a client that drops it gets the library's
-// items instead, and the assertions catch it.
+// misspelled body or response field, a deprecated flat search field, or
+// an album filter the fixture would ignore fails here even though the
+// fixture is a transport stand-in. The fixture selects the album's assets
+// from the filter field the pinned current server honors — a client that
+// drops it gets the library's items instead, and the assertions catch it.
 
 // searchBody is the MetadataSearchDto fields the client sends (the spec's
-// names: the modern orderBy/filter objects and the flat order/size/page/
-// albumIds fields).
+// modern field names: the orderBy object, the size cap, and the
+// filter.albumIds object). The deprecated flat fields (order, page,
+// albumIds) are asserted absent at the wire level from the recorded raw
+// body (see the mock's searchRawBody), not from this struct.
 type searchBody struct {
 	OrderBy struct {
 		Field     string `json:"field"`
 		Direction string `json:"direction"`
 	} `json:"orderBy"`
-	Order  string `json:"order"`
-	Size   int    `json:"size"`
-	Page   int    `json:"page"`
+	Size   int `json:"size"`
 	Filter struct {
 		AlbumIds struct {
 			All []string `json:"all"`
 		} `json:"albumIds"`
 	} `json:"filter"`
-	AlbumIds []string `json:"albumIds"`
 }
 
 type mockImmich struct {
@@ -72,11 +76,15 @@ type mockImmich struct {
 	searchMethod string
 	searchCT     string
 	searchBody   *searchBody
-	searchAPIKey string
-	imageCalls   int
-	imagePath    string
-	imageMethod  string
-	imageAPIKey  string
+	// searchRawBody is the last search body decoded to a plain map — the
+	// wire-level record the deprecated-field absence assertions key on
+	// (a struct decode would silently drop unknown fields).
+	searchRawBody map[string]any
+	searchAPIKey  string
+	imageCalls    int
+	imagePath     string
+	imageMethod   string
+	imageAPIKey   string
 }
 
 // newMockImmich builds the fixture server and a client pointed at it
@@ -105,14 +113,21 @@ func newMockImmich(t *testing.T, apiKey string, albums, libraryItems, albumItems
 		m.searchMethod = r.Method
 		m.searchCT = r.Header.Get("Content-Type")
 		m.searchAPIKey = r.Header.Get("X-Api-Key")
-		b := &searchBody{}
-		if err := json.NewDecoder(r.Body).Decode(b); err != nil {
+		var raw map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 			t.Errorf("decode fixture request body: %v", err)
+			return
+		}
+		m.searchRawBody = raw
+		b := &searchBody{}
+		if err := json.Unmarshal(mustMarshal(raw), b); err != nil {
+			t.Errorf("decode fixture request body (typed): %v", err)
+			return
 		}
 		m.searchBody = b
 		// The pinned current server selects the album's items from the
-		// filter field; the flat albumIds field is recorded for the
-		// assertions, not honored.
+		// filter field; the flat albumIds field is never sent (it is
+		// deprecated and refused when the filter object is present).
 		items := libraryItems
 		if len(b.Filter.AlbumIds.All) == 1 && b.Filter.AlbumIds.All[0] == "a1" {
 			items = albumItems
@@ -135,6 +150,16 @@ func newMockImmich(t *testing.T, apiKey string, albums, libraryItems, albumItems
 	m.base = srv.URL
 	m.client = NewClient(srv.URL, apiKey)
 	return m
+}
+
+// mustMarshal re-marshals the recorded raw body (for the typed decode in
+// the fixture; the tests never expect an encode failure).
+func mustMarshal(v any) []byte {
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return data
 }
 
 func TestAlbums(t *testing.T) {
@@ -198,23 +223,23 @@ func TestSlidesAlbum(t *testing.T) {
 	if m.searchMethod != "POST" || m.searchPath != "/api/search/metadata" {
 		t.Errorf("album request = %s %s, want POST /api/search/metadata", m.searchMethod, m.searchPath)
 	}
-	// The body carries the spec's ordering (the modern orderBy object and
-	// the flat order field) and the album filter (the modern
-	// filter.albumIds object and the flat albumIds field, for servers that
-	// predate the filter object).
+	// The body carries the spec's modern fields only: the orderBy object
+	// (field + direction) and the album filter as the modern
+	// filter.albumIds object. The deprecated flat fields (order, page,
+	// albumIds) are refused by the pinned server when combined with the
+	// modern ones — their absence is asserted from the wire-level record
+	// (TestSearchBodyNoDeprecatedFields).
 	b := m.searchBody
-	if b.OrderBy.Field != "fileCreatedAt" || b.OrderBy.Direction != "desc" || b.Order != "desc" {
-		t.Errorf("search body ordering = %+v (order %q), want fileCreatedAt/desc on both fields", b.OrderBy, b.Order)
+	if b.OrderBy.Field != "fileCreatedAt" || b.OrderBy.Direction != "desc" {
+		t.Errorf("search body orderBy = %+v, want fileCreatedAt/desc", b.OrderBy)
 	}
-	if b.Size != 4 || b.Page != 1 {
-		t.Errorf("search body size/page = %d/%d, want 4/1", b.Size, b.Page)
+	if b.Size != 4 {
+		t.Errorf("search body size = %d, want 4", b.Size)
 	}
 	if len(b.Filter.AlbumIds.All) != 1 || b.Filter.AlbumIds.All[0] != "a1" {
 		t.Errorf("search body filter.albumIds = %v, want [a1]", b.Filter.AlbumIds.All)
 	}
-	if len(b.AlbumIds) != 1 || b.AlbumIds[0] != "a1" {
-		t.Errorf("search body albumIds = %v, want [a1] (the flat field for older servers)", b.AlbumIds)
-	}
+	assertNoDeprecatedSearchFields(t, m)
 	// The fixture honors the filter: the slides are the ALBUM's items —
 	// a client that dropped the filter would get the library's lib-1.
 	if len(slides) != 4 {
@@ -257,20 +282,20 @@ func TestSlidesLibrary(t *testing.T) {
 		t.Errorf("search Content-Type = %q, want application/json", m.searchCT)
 	}
 	// A non-positive limit uses the deck cap as the search page size; the
-	// body carries the spec's ordering (the modern orderBy object and the
-	// flat order field)...
+	// body carries the spec's modern ordering (the orderBy object)…
 	b := m.searchBody
-	if b.OrderBy.Field != "fileCreatedAt" || b.OrderBy.Direction != "desc" || b.Order != "desc" {
-		t.Errorf("search body ordering = %+v (order %q), want fileCreatedAt/desc on both fields", b.OrderBy, b.Order)
+	if b.OrderBy.Field != "fileCreatedAt" || b.OrderBy.Direction != "desc" {
+		t.Errorf("search body orderBy = %+v, want fileCreatedAt/desc", b.OrderBy)
 	}
-	if b.Size != SlideshowLimit || b.Page != 1 {
-		t.Errorf("search body size/page = %d/%d, want %d/1", b.Size, b.Page, SlideshowLimit)
+	if b.Size != SlideshowLimit {
+		t.Errorf("search body size = %d, want %d", b.Size, SlideshowLimit)
 	}
-	// ...and no album filter (the library source searches the whole
+	// …and no album filter (the library source searches the whole
 	// library).
-	if len(b.Filter.AlbumIds.All) != 0 || len(b.AlbumIds) != 0 {
-		t.Errorf("search body album filter = %v / %v, want absent", b.Filter.AlbumIds.All, b.AlbumIds)
+	if len(b.Filter.AlbumIds.All) != 0 {
+		t.Errorf("search body filter.albumIds = %v, want absent", b.Filter.AlbumIds.All)
 	}
+	assertNoDeprecatedSearchFields(t, m)
 	// The response's assets are paged under assets.items (the spec's
 	// SearchResponseDto) — a client reading a plain assets array decodes
 	// nothing.
@@ -283,6 +308,65 @@ func TestSlidesLibrary(t *testing.T) {
 	}
 	if slides[1].ID != "img-10" || slides[1].CreatedAt != nil {
 		t.Errorf("slides[1] = %+v, want img-10 without a date", slides[1])
+	}
+}
+
+// assertNoDeprecatedSearchFields checks the wire-level record of the last
+// search request: the pinned spec (MetadataSearchDto, v3.4.2) marks the
+// flat order/page/albumIds fields deprecated, and its validation refuses
+// any of them combined with a modern field (filter/orderBy/cursor) — the
+// running server 400s the old dual-send ("Deprecated field <field> cannot
+// be combined with <modern fields>"). The client sends only the modern
+// shape, so the flat fields must be absent from the marshaled body.
+func assertNoDeprecatedSearchFields(t *testing.T, m *mockImmich) {
+	t.Helper()
+	if m.searchRawBody == nil {
+		t.Fatalf("no search body recorded")
+	}
+	for _, field := range []string{"order", "page", "albumIds"} {
+		if _, present := m.searchRawBody[field]; present {
+			t.Errorf("search body carries the deprecated flat field %q: %v", field, m.searchRawBody)
+		}
+	}
+}
+
+// TestSearchBodyNoDeprecatedFields is the regression for the running
+// server's 400 validation ("Deprecated field order cannot be combined
+// with orderBy" / "…page…" / "…albumIds cannot be combined with
+// filter"): both Slides sources send the spec's modern fields (the
+// orderBy object, the size cap, and the filter.albumIds object in album
+// mode) and none of the deprecated flat ones. The marshaled bodies are
+// logged (go test -v) so the exact wire shape a run sends is on record.
+func TestSearchBodyNoDeprecatedFields(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{{"id": "lib-1", "type": "IMAGE", "fileCreatedAt": "2024-07-01T10:00:00.000Z"}},
+		[]map[string]any{{"id": "img-1", "type": "IMAGE"}},
+	)
+
+	// Whole library (the source=all slideshow): orderBy + size only.
+	if _, err := m.client.Slides(context.Background(), "", 10); err != nil {
+		t.Fatalf("Slides (library): %v", err)
+	}
+	libBody, _ := json.Marshal(m.searchRawBody)
+	t.Logf("library search body: %s", libBody)
+	assertNoDeprecatedSearchFields(t, m)
+	if m.searchBody.OrderBy.Field != "fileCreatedAt" || m.searchBody.OrderBy.Direction != "desc" {
+		t.Errorf("library search body orderBy = %+v, want fileCreatedAt/desc", m.searchBody.OrderBy)
+	}
+	if m.searchBody.Size != 10 {
+		t.Errorf("library search body size = %d, want 10", m.searchBody.Size)
+	}
+
+	// One album (the source=album slideshow): the modern filter object,
+	// no flat albumIds alongside it.
+	if _, err := m.client.Slides(context.Background(), "a1", 10); err != nil {
+		t.Fatalf("Slides (album): %v", err)
+	}
+	albumBody, _ := json.Marshal(m.searchRawBody)
+	t.Logf("album search body: %s", albumBody)
+	assertNoDeprecatedSearchFields(t, m)
+	if len(m.searchBody.Filter.AlbumIds.All) != 1 || m.searchBody.Filter.AlbumIds.All[0] != "a1" {
+		t.Errorf("album search body filter.albumIds = %v, want [a1]", m.searchBody.Filter.AlbumIds.All)
 	}
 }
 

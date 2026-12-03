@@ -2,17 +2,23 @@
 // the slideshow's image lists, and one image's bytes (the backend image
 // route's upstream call), over the server's REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
-// immich v3.4.2, the current release — the flat order/size/page, /albums,
-// and /assets/{id}/original shapes verified across v1.119.1 through
-// v3.4.2), mounted under /api by the server (the pinned spec's servers
-// entry says /api — not /api/v1, which the home-lab server 404s):
-// GET /albums, POST /search/metadata (the MetadataSearchDto body — the
-// modern orderBy/filter fields alongside the flat order/size/page/albumIds
-// fields for older servers), and GET /assets/{id}/original. Like the HA
-// dashboard embed, the dashboard reaches the server from the backend; the
-// images stream to the browser through the dashboard's own image route,
-// so the optional API key — held in the settings and sent only by this
-// client — never reaches the browser.
+// immich v3.4.2, the current release — the /albums and
+// /assets/{id}/original shapes verified across v1.119.1 through v3.4.2),
+// mounted under /api by the server (the pinned spec's servers entry says
+// /api — not /api/v1, which the home-lab server 404s):
+// GET /albums, POST /search/metadata, and GET /assets/{id}/original.
+// The search body uses the spec's modern structured shape only — the
+// orderBy object, the size cap, and the filter.albumIds object in album
+// mode: the deprecated flat order/page/albumIds fields are mutually
+// exclusive with the modern fields in the pinned spec (its
+// withShapeExclusivity validation 400s on any combination, the running
+// server's exact error: “Deprecated field <field> cannot be combined
+// with <new shape fields>”), and buildSlides re-orders and caps the
+// response client-side, so the flat ordering fields buy nothing.
+// Like the HA dashboard embed, the dashboard reaches the server from the
+// backend; the images stream to the browser through the dashboard's own
+// image route, so the optional API key — held in the settings and sent
+// only by this client — never reaches the browser.
 package immich
 
 import (
@@ -286,12 +292,14 @@ type rawAsset struct {
 
 // searchSlides lists the slideshow's images from the spec's search
 // endpoint (POST /api/search/metadata): the assets of albumID (the
-// MetadataSearchDto's album filter — the modern filter.albumIds object
-// and the flat albumIds field, so servers that predate the filter object
-// still filter) or, with no album, the library's most recent images. The
-// ordering rides along the same way (the modern orderBy object and the
-// flat order field); the response's assets arrive paged under
-// assets.items, and the client orders and caps.
+// MetadataSearchDto's modern album filter — the filter.albumIds object)
+// or, with no album, the library's most recent images (the modern orderBy
+// object). Only the modern fields ride along: the pinned spec's
+// MetadataSearchDto marks the flat order/page/albumIds fields deprecated
+// and its validation refuses any of them combined with a modern field
+// (the running server 400s the old dual-send), while buildSlides re-
+// orders and caps the response client-side. The response's assets arrive
+// paged under assets.items, and the client orders and caps.
 func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int) ([]Slide, error) {
 	u := *base
 	u.Path += "/search/metadata"
@@ -301,13 +309,10 @@ func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string
 	}
 	body := map[string]any{
 		"orderBy": map[string]any{"field": "fileCreatedAt", "direction": "desc"},
-		"order":   "desc",
 		"size":    size,
-		"page":    1,
 	}
 	if albumID != "" {
 		body["filter"] = map[string]any{"albumIds": map[string]any{"all": []string{albumID}}}
-		body["albumIds"] = []string{albumID}
 	}
 
 	var raw struct {
