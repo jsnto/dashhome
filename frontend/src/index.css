@@ -27,8 +27,8 @@
   --ink: #3a3222;
   --ink-dim: #8a7b5c;
   --good: #4d8f60;
-  --warn: #b07d24;
-  --err: #bf4f43;
+  --warn: #7f5512;
+  --err: #96382d;
   --radius: 12px;
   /* the HA toggle button's state colors (dark theme): the switch ON reads
      as the deep wall green (offering the turn-off), the switch OFF as
@@ -73,8 +73,8 @@
   --ink: #3a3222;
   --ink-dim: #8a7b5c;
   --good: #3f8a55;
-  --warn: #a26f14;
-  --err: #b8453a;
+  --warn: #7f5512;
+  --err: #96382d;
   /* the HA toggle button's state colors (light theme) */
   --ha-toggle-on-bg: #2c4c41;
   --ha-toggle-on-fg: #f0e8d2;
