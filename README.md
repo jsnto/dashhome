@@ -363,8 +363,13 @@ without a restart.
 | `shuffle` | Randomize the slide order on every load (default on) |
 
 The images load through the dashboard's own image route (the backend
-streams them from the Immich server) rather than cross-origin from the
-server, so the API key never reaches the browser.
+fetches them from the Immich server) rather than cross-origin from the
+server, so the API key never reaches the browser. The route serves each
+original as-is — a HEIC/HEIF original is transcoded to JPEG before it
+reaches the browser (the viewer cannot decode HEIC; the image route row
+in the API table below) — and the deck lists only the encodings the
+route can present (a TIFF, a camera RAW, or a live photo's video part is
+dropped), so a library's HEIC stills no longer show up as broken slides.
 
 ### Dashboard config file (`dashhome.json`)
 
@@ -517,7 +522,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PORT` | `3000` | Listen port (the Docker backend is pinned to this) |
 | `BACKEND_PORT` | `3000` | Docker: published host port for the backend (API) service |
 | `FRONTEND_PORT` | `8000` | Docker: published host port for the frontend (dashboard) service |
-| `DATA_DIR` | `./data` | Push records + Google token cache |
+| `DATA_DIR` | `./data` | Push records + Google token cache + the Immich HEIC transcode cache |
 | `CONFIG_FILE` | `./dashhome.json` | Dashboard config |
 
 ## API
@@ -549,7 +554,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /api/hermes/pushes/:id` | One push by ID |
 | `GET /api/immich/albums` | The Immich server's albums (the module settings' album picker options: `{id, name, asset_count}`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {albums}` |
 | `GET /api/immich/slideshow` | The configured slideshow's image list (up to 200 images, newest first; each entry's `url` is the dashboard's own image route `GET /api/immich/image/:id`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {slides}` |
-| `GET /api/immich/image/:id` | One slide's image bytes, streamed from the Immich server (the browser's image path — the optional API key is presented server-side and never reaches the browser); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
+| `GET /api/immich/image/:id` | One slide's image (the browser's image path — the optional API key is presented server-side and never reaches the browser): the asset's original bytes, served as-is byte-identical — except a HEIC/HEIF original, which the backend transcodes to JPEG (the viewer cannot decode HEIC) and serves as `image/jpeg`, caching the result per asset under the data dir so each photo converts once; `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
 | `GET /api/auth/google/login` | OAuth login URL (OAuth mode) |
 | `GET /api/auth/google/callback` | OAuth code exchange → redirect to `/` |
 

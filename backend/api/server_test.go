@@ -21,7 +21,6 @@ import (
 	"github.com/jsnto/dashhome/backend/config"
 	"github.com/jsnto/dashhome/backend/ha"
 	"github.com/jsnto/dashhome/backend/hermes"
-	"github.com/jsnto/dashhome/backend/immich"
 	"github.com/jsnto/dashhome/backend/store"
 )
 
@@ -133,26 +132,6 @@ type fakeHermes struct {
 func (f *fakeHermes) Chat(ctx context.Context, req hermes.ChatRequest) (string, error) {
 	f.lastReq = req
 	return f.reply, f.err
-}
-
-// fakeImmich serves the image route's upstream call with fixed bytes (the
-// albums and slides endpoints answer an error — the image route tests do
-// not exercise them).
-type fakeImmich struct {
-	imageContentType string
-	imageData        []byte
-}
-
-func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
-	return nil, errors.New("not exercised")
-}
-
-func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error) {
-	return nil, errors.New("not exercised")
-}
-
-func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, error) {
-	return f.imageContentType, f.imageData, nil
 }
 
 // --- helpers ---------------------------------------------------------------
@@ -2609,7 +2588,7 @@ func TestImmichImageHEICTranscodesAndCaches(t *testing.T) {
 	cfg.DataDir = t.TempDir()
 	original := heicFixtureBytes("heic")
 	r := newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "image/heic", imageData: original})
+		&fakeImmich{imgType: "image/heic", imgBytes: original})
 
 	w := do(r, "GET", "/api/immich/image/asset-1", nil, nil)
 	if w.Code != http.StatusOK {
@@ -2664,7 +2643,7 @@ func TestImmichImageNonHEICStreamsUnchanged(t *testing.T) {
 	cfg.DataDir = t.TempDir()
 	original := []byte("original-jpeg-bytes")
 	r := newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "image/jpeg", imageData: original})
+		&fakeImmich{imgType: "image/jpeg", imgBytes: original})
 
 	w := do(r, "GET", "/api/immich/image/asset-9", nil, nil)
 	if w.Code != http.StatusOK {
@@ -2701,7 +2680,7 @@ func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
 	// The ftyp magic decides when the content type is generic.
 	mif1 := heicFixtureBytes("mif1")
 	r := newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "application/octet-stream", imageData: mif1})
+		&fakeImmich{imgType: "application/octet-stream", imgBytes: mif1})
 	w := do(r, "GET", "/api/immich/image/asset-magic", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
 		w.Body.String() != "TRANS\n"+string(mif1) {
@@ -2716,7 +2695,7 @@ func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
 	// not a HEIC original streams through).
 	iso := heicFixtureBytes("isom")
 	r = newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "application/octet-stream", imageData: iso})
+		&fakeImmich{imgType: "application/octet-stream", imgBytes: iso})
 	w = do(r, "GET", "/api/immich/image/asset-iso", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" ||
 		w.Body.String() != string(iso) {
@@ -2731,7 +2710,7 @@ func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
 	// no ftyp box).
 	short := []byte("heic-bytes")
 	r = newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "Image/HEIC", imageData: short})
+		&fakeImmich{imgType: "Image/HEIC", imgBytes: short})
 	w = do(r, "GET", "/api/immich/image/asset-ct", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
 		w.Body.String() != "TRANS\n"+string(short) {
@@ -2747,7 +2726,7 @@ func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	heic := heicFixtureBytes("heix")
 	r = newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{imageContentType: "image/heic", imageData: heic})
+		&fakeImmich{imgType: "image/heic", imgBytes: heic})
 	w = do(r, "GET", "/api/immich/image/asset-broken", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/heic" ||
 		w.Body.String() != string(heic) {
