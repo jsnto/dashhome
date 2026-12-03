@@ -19,11 +19,14 @@
 // backend; the images stream to the browser through the dashboard's own
 // image route, so the optional API key — held in the settings and sent
 // only by this client — never reaches the browser. The image route
-// streams each asset's ORIGINAL bytes (the server stores them as shot;
-// nothing is transcoded), so the deck keeps only the assets whose
-// original encoding the browser decodes in an <img> — a home library's
-// HEIC stills (originalMimeType image/heic) stream fine but render as
-// broken images, and the deck would carry them otherwise.
+// serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
+// original, which the route transcodes to JPEG before the browser sees
+// it (the viewer cannot decode HEIC — a home library's HEIC stills are
+// the live slideshow's broken slides) — so the deck keeps the assets the
+// route can present: the encodings the browser decodes in an <img> plus
+// the transcodable HEIC/HEIF originals. Everything else (a TIFF, a
+// camera RAW, a live photo's video part) reaches the viewer as a broken
+// image and drops.
 package immich
 
 import (
@@ -103,9 +106,9 @@ func NewClientSettings(settings func() ClientSettings) *Client {
 // endpoint: the regular IMAGE assets and LIVE_PHOTO (whose original file
 // is the live photo's video part — a LIVE_PHOTO whose original is a
 // still image is served like a regular image; the deck's mime gate
-// decides what the browser can actually render, so the video-part live
-// photos drop there, not here). Video-only and other assets have no
-// image at the image endpoint.
+// decides what the image route can actually present to the browser, so
+// the video-part live photos drop there, not here). Video-only and other
+// assets have no image at the image endpoint.
 var imageTypes = map[string]bool{"IMAGE": true, "LIVE_PHOTO": true}
 
 // isImageType reports whether the asset type (or absent type) carries a
@@ -117,31 +120,36 @@ func isImageType(t string) bool {
 	return imageTypes[t]
 }
 
-// decodableMime are the original-file mime types the browser decodes in
-// an <img> (the encodings a deck image may arrive as): the image route
-// streams the asset's original bytes with the server's content type, so
-// an asset whose original is an encoding the viewer cannot render — the
-// library's HEIC/HEIF stills, a TIFF, a camera RAW — streams successfully
-// and then fails in the browser as a broken image. The deck keeps only
-// these encodings; an asset the server reports without a type (absent or
-// empty originalMimeType) keeps the current behavior (served as-is).
-var decodableMime = map[string]bool{
+// presentableMime are the original-file mime types the deck keeps (the
+// encodings the image route can present to the browser): the encodings
+// the browser decodes in an <img> as-is, plus HEIC/HEIF — the route
+// transcodes those originals to JPEG (the browser cannot decode them),
+// so they reach the viewer too. An asset the server reports without a
+// type (absent or empty originalMimeType) keeps the current behavior
+// (served as-is); an original the route cannot present (a TIFF, a
+// camera RAW, a live photo's video part) would reach the viewer as a
+// broken image and is not in the set.
+var presentableMime = map[string]bool{
 	"image/jpeg": true,
 	"image/png":  true,
 	"image/gif":  true,
 	"image/webp": true,
 	"image/avif": true,
 	"image/bmp":  true,
+	"image/heic": true,
+	"image/heif": true,
 }
 
-// decodableImage reports whether the asset's original-file mime type (the
-// spec's originalMimeType field) is one the browser decodes; an absent
-// type reports true (the proven path: what the deck has always served).
-func decodableImage(mime string) bool {
+// presentableOriginal reports whether the asset's original-file mime
+// type (the spec's originalMimeType field) is one the image route can
+// present to the browser (decodable as-is, or transcodable — see
+// presentableMime); an absent type reports true (the proven path: what
+// the deck has always served).
+func presentableOriginal(mime string) bool {
 	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
 		return true
 	}
-	return decodableMime[mime]
+	return presentableMime[mime]
 }
 
 // base resolves the effective server base URL to the API root: the
@@ -325,7 +333,7 @@ type rawAsset struct {
 	Type string `json:"type"`
 	// OriginalMimeType is the asset's original file's mime type (the
 	// spec's originalMimeType field): the deck's gate against the
-	// encodings the browser cannot decode (see decodableMime).
+	// originals the image route cannot present (see presentableMime).
 	OriginalMimeType string     `json:"originalMimeType"`
 	FileCreatedAt    *time.Time `json:"fileCreatedAt"`
 }
@@ -382,12 +390,12 @@ func (c *Client) buildSlides(limit int, assets []rawAsset) ([]Slide, error) {
 		if !isImageType(a.Type) {
 			continue
 		}
-		// The image route streams the original bytes untranscoded: an
-		// encoding the browser cannot render in an <img> (the library's
-		// HEIC stills, a TIFF, a camera RAW, a live photo's video part)
-		// would reach the viewer as a broken image — keep only what the
-		// browser decodes.
-		if !decodableImage(a.OriginalMimeType) {
+		// The image route presents the original bytes — HEIC/HEIF
+		// originals transcoded to JPEG, everything else as-is: an
+		// encoding the route cannot present (a TIFF, a camera RAW, a
+		// live photo's video part) would reach the viewer as a broken
+		// image — keep only what the route presents.
+		if !presentableOriginal(a.OriginalMimeType) {
 			continue
 		}
 		id := strings.TrimSpace(a.ID)

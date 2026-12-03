@@ -21,6 +21,7 @@ import (
 	"github.com/jsnto/dashhome/backend/config"
 	"github.com/jsnto/dashhome/backend/ha"
 	"github.com/jsnto/dashhome/backend/hermes"
+	"github.com/jsnto/dashhome/backend/immich"
 	"github.com/jsnto/dashhome/backend/store"
 )
 
@@ -132,6 +133,26 @@ type fakeHermes struct {
 func (f *fakeHermes) Chat(ctx context.Context, req hermes.ChatRequest) (string, error) {
 	f.lastReq = req
 	return f.reply, f.err
+}
+
+// fakeImmich serves the image route's upstream call with fixed bytes (the
+// albums and slides endpoints answer an error — the image route tests do
+// not exercise them).
+type fakeImmich struct {
+	imageContentType string
+	imageData        []byte
+}
+
+func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
+	return nil, errors.New("not exercised")
+}
+
+func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error) {
+	return nil, errors.New("not exercised")
+}
+
+func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, error) {
+	return f.imageContentType, f.imageData, nil
 }
 
 // --- helpers ---------------------------------------------------------------
@@ -2524,5 +2545,205 @@ func TestGoogleCalendarViaProviderUISettingsOnly(t *testing.T) {
 	json.NewDecoder(w.Body).Decode(&resp)
 	if len(resp.Calendars) != 1 {
 		t.Fatalf("calendars = %v", resp.Calendars)
+	}
+}
+
+// --- Immich image route (the HEIC/HEIF transcode) --------------------------
+
+// heicFixtureBytes is a minimal ISO-BMFF file carrying the ftyp box: a
+// 4-byte box size (0x18), the "ftyp" box type, the major brand, a
+// compatible brand, then payload bytes.
+func heicFixtureBytes(brand string) []byte {
+	b := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p'}
+	b = append(b, []byte(brand)...)
+	b = append(b, []byte("heic")...)
+	return append(b, []byte("payload-heic-bytes")...)
+}
+
+// installFakeMagick puts a fake `magick` at the front of PATH: it marks
+// its output (so a test can tell the transcoded bytes from the original)
+// and appends a line to countFile per invocation (the cache test asserts
+// the transcode runs once, not per request).
+func installFakeMagick(t *testing.T, countFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho TRANS >> \"$2\"\ncat \"$1\" >> \"$2\"\necho called >> " + countFile + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "magick"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}
+
+// magickCallCount reads the fake magick's invocation record (the line
+// count; the file is absent when the transcode never ran).
+func magickCallCount(t *testing.T, countFile string) int {
+	t.Helper()
+	b, err := os.ReadFile(countFile)
+	if err != nil {
+		return 0
+	}
+	return len(strings.Split(strings.TrimSpace(string(b)), "\n"))
+}
+
+// TestImmichImageHEICTranscodesAndCaches is the route-level regression
+// for the live library's broken slides: a HEIC original is transcoded to
+// JPEG (the browser cannot decode HEIC) and the transcoded JPEG is cached
+// per asset in the data dir — the second request is served from the
+// cache (the transcode runs once, not per slide).
+func TestImmichImageHEICTranscodesAndCaches(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	original := heicFixtureBytes("heic")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "image/heic", imageData: original})
+
+	w := do(r, "GET", "/api/immich/image/asset-1", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg", ct)
+	}
+	// The transcoded bytes (the fake magick marks its output) — not the
+	// original HEIC — and the correct Content-Length.
+	if want := "TRANS\n" + string(original); w.Body.String() != want {
+		t.Errorf("body = %q, want the transcoded bytes %q", w.Body.String(), want)
+	}
+	if l := w.Header().Get("Content-Length"); l != fmt.Sprint(len("TRANS\n")+len(original)) {
+		t.Errorf("content length = %q, want %d", l, len("TRANS\n")+len(original))
+	}
+	// The cache file landed in the data dir (the deployment's data
+	// volume), per asset.
+	cached := filepath.Join(cfg.DataDir, "immich-transcode", "asset-1.jpg")
+	if _, err := os.Stat(cached); err != nil {
+		t.Fatalf("cache file: %v", err)
+	}
+	// The second request is served from the cache: the body is the
+	// transcoded bytes and the transcode ran exactly once.
+	w = do(r, "GET", "/api/immich/image/asset-1", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(original) {
+		t.Errorf("second request = %d %q, want the cached transcoded bytes",
+			w.Code, w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want exactly one", n)
+	}
+	// The transient HEIC input left nothing behind: the cache dir holds
+	// only the published JPEG.
+	entries, err := os.ReadDir(filepath.Dir(cached))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "asset-1.jpg" {
+		t.Errorf("cache dir = %v, want only the published JPEG", entries)
+	}
+}
+
+// TestImmichImageNonHEICStreamsUnchanged: every non-HEIC original streams
+// through byte-identical (the route's pre-transcode behavior) — no
+// transcode, no cache file.
+func TestImmichImageNonHEICStreamsUnchanged(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	original := []byte("original-jpeg-bytes")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "image/jpeg", imageData: original})
+
+	w := do(r, "GET", "/api/immich/image/asset-9", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg", ct)
+	}
+	if w.Body.String() != string(original) {
+		t.Errorf("body = %q, want the original bytes", w.Body.String())
+	}
+	// No transcode ran and no cache dir was created.
+	if n := magickCallCount(t, count); n != 0 {
+		t.Errorf("transcode invocations = %d for a non-HEIC original, want 0", n)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode")); !os.IsNotExist(err) {
+		t.Errorf("cache dir for a non-HEIC original: %v", err)
+	}
+}
+
+// TestImmichImageHEICDetectionAndFallback: the HEIC detection is the
+// content type OR the ISO-BMFF ftyp magic (a server that answers a
+// generic content type still delivers the photo, and the magic decides),
+// a non-HEIC ftyp brand is not transcoded, and a transcode failure (the
+// magick CLI is absent, or the original is corrupt) degrades to the
+// original bytes — the route still answers (the 502 is the upstream's
+// failure, not the transcode's).
+func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+
+	// The ftyp magic decides when the content type is generic.
+	mif1 := heicFixtureBytes("mif1")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "application/octet-stream", imageData: mif1})
+	w := do(r, "GET", "/api/immich/image/asset-magic", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(mif1) {
+		t.Errorf("ftyp-magic HEIC: code = %d, ct = %q, body = %q, want the transcoded JPEG",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1", n)
+	}
+
+	// A non-HEIC ftyp brand is not transcoded (an ISO-BMFF file that is
+	// not a HEIC original streams through).
+	iso := heicFixtureBytes("isom")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "application/octet-stream", imageData: iso})
+	w = do(r, "GET", "/api/immich/image/asset-iso", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" ||
+		w.Body.String() != string(iso) {
+		t.Errorf("non-HEIC brand: code = %d, ct = %q, body = %q, want the original bytes",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d after the non-HEIC brand, want 1 (unchanged)", n)
+	}
+
+	// The content type alone marks the transcode (a short body carries
+	// no ftyp box).
+	short := []byte("heic-bytes")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "Image/HEIC", imageData: short})
+	w = do(r, "GET", "/api/immich/image/asset-ct", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(short) {
+		t.Errorf("content-type HEIC: code = %d, ct = %q, body = %q, want the transcoded JPEG",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 2 {
+		t.Errorf("transcode invocations = %d, want 2", n)
+	}
+
+	// A transcode failure (the magick CLI is absent) degrades to the
+	// original bytes: the route still answers with them.
+	t.Setenv("PATH", t.TempDir())
+	heic := heicFixtureBytes("heix")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imageContentType: "image/heic", imageData: heic})
+	w = do(r, "GET", "/api/immich/image/asset-broken", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/heic" ||
+		w.Body.String() != string(heic) {
+		t.Errorf("transcode failure: code = %d, ct = %q, body = %q, want the original bytes",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	// Nothing was cached for the failed transcode.
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "asset-broken.jpg")); !os.IsNotExist(err) {
+		t.Errorf("cache file for a failed transcode: %v", err)
 	}
 }

@@ -198,7 +198,7 @@ export default function SettingsModulesSection({
 
         <div className="module-page-state">{toggles(open)}</div>
         <div className="module-config">{spec.widget.description}</div>
-        <div className="module-config-body">{config(open)}</div>
+        {config(open)}
       </section>
     )
   }

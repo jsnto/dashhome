@@ -8,8 +8,12 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -899,21 +903,155 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 // browser loads the slideshow's images through this path (never
 // cross-origin from the server), and the backend is where the optional
 // API key rides — held in the settings, sent only here, never exposed to
-// the browser. Same guards as the slideshow endpoint: 503 when the module
-// is not configured, 502 when the Immich server is unreachable or fails
-// the request.
+// the browser. A HEIC/HEIF original is transcoded to JPEG before it
+// reaches the browser (the viewer cannot decode HEIC — the live
+// library's broken slides), and the transcoded JPEG is cached per asset
+// in the data dir so the photo converts once, not per slide; every other
+// original streams through byte-identical. Same guards as the slideshow
+// endpoint: 503 when the module is not configured, 502 when the Immich
+// server is unreachable or fails the request.
 func (s *Server) immichImage(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
 			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
 		return
 	}
-	contentType, data, err := s.immich.Image(c.Request.Context(), c.Param("id"))
+	id := c.Param("id")
+	contentType, data, err := s.immich.Image(c.Request.Context(), id)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
 		return
 	}
+	contentType, data = s.presentImage(c, id, contentType, data)
+	c.Header("Content-Length", strconv.Itoa(len(data)))
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// presentImage is the image route's presentation step: a HEIC/HEIF
+// original is transcoded to JPEG (the viewer cannot decode it) and
+// served from the per-asset cache; every other original passes through
+// byte-identical (the route's pre-transcode behavior). A transcode
+// failure (the magick CLI is absent, or the original is corrupt) degrades
+// to the original bytes: the route still answers, and the slide shows
+// what the viewer can (the original's broken-image state, as before the
+// transcode — the 502 is the upstream's failure, not the transcode's).
+func (s *Server) presentImage(c *gin.Context, id, contentType string, data []byte) (string, []byte) {
+	if !isHeicOriginal(contentType, data) {
+		return contentType, data
+	}
+	if cached := s.transcodeCacheFile(id); cached != "" {
+		// A non-empty cache entry is a valid JPEG (the rename publishes
+		// it atomically); an empty one is a miss (re-transcode).
+		if b, err := os.ReadFile(cached); err == nil && len(b) > 0 {
+			return "image/jpeg", b
+		}
+	}
+	jpeg, err := s.transcodeHeic(c, id, data)
+	if err != nil {
+		return contentType, data
+	}
+	return "image/jpeg", jpeg
+}
+
+// heicBrands are the ISO-BMFF major brands of the HEIC/HEIF originals
+// the route transcodes: the heic and heif stills, mif1 (generic HEIF),
+// and heix (the HEIC still-picture brand).
+var heicBrands = map[string]bool{
+	"heic": true,
+	"heif": true,
+	"mif1": true,
+	"heix": true,
+}
+
+// isHeicOriginal reports whether the upstream image is a HEIC/HEIF
+// original (the viewer cannot decode it; the route transcodes it to
+// JPEG): the server's content type says so, or the bytes carry the
+// ISO-BMFF ftyp box with a HEIC/HEIF brand — a server that answers the
+// original with a generic content type still delivers the photo, and the
+// magic decides.
+func isHeicOriginal(contentType string, data []byte) bool {
+	if ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])); ct == "image/heic" || ct == "image/heif" {
+		return true
+	}
+	// ISO-BMFF file layout: a 4-byte box size, the "ftyp" box type, then
+	// the 4-byte major brand.
+	return len(data) >= 12 && string(data[4:8]) == "ftyp" && heicBrands[string(data[8:12])]
+}
+
+// transcodeCacheFile is the per-asset cache file of the transcoded JPEG
+// (under the data dir — the deployment's data volume): empty when the
+// asset id has no file-name-safe name (the cache is skipped, the
+// original streams through).
+func (s *Server) transcodeCacheFile(id string) string {
+	name := cacheName(id)
+	if name == "" {
+		return ""
+	}
+	return filepath.Join(s.cfg.DataDir, "immich-transcode", name+".jpg")
+}
+
+// cacheName derives the per-asset cache file name from the asset id:
+// only file-name-safe characters survive (a hand-crafted id cannot
+// address a file outside the cache dir).
+func cacheName(id string) string {
+	var b strings.Builder
+	for _, r := range id {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// transcodeHeic converts the HEIC original to a JPEG (the magick CLI with
+// its libheif delegate — the runtime image ships imagemagick for exactly
+// this) and publishes it to the per-asset cache file: the JPEG is written
+// to a temp file and renamed into place, so a concurrent re-request never
+// reads a half-written entry. The transient HEIC input lives outside the
+// cache dir (the cache holds only published JPEGs) and is removed after
+// the call.
+func (s *Server) transcodeHeic(c *gin.Context, id string, data []byte) ([]byte, error) {
+	final := s.transcodeCacheFile(id)
+	if final == "" {
+		return nil, fmt.Errorf("asset id %q has no cache-safe name", id)
+	}
+	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+		return nil, fmt.Errorf("create the transcode cache dir: %w", err)
+	}
+	in, err := os.CreateTemp("", "dashhome-heic-*.heic")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(in.Name())
+	if _, err := in.Write(data); err != nil {
+		in.Close()
+		return nil, err
+	}
+	if err := in.Close(); err != nil {
+		return nil, err
+	}
+	out, err := os.CreateTemp(filepath.Dir(final), ".transcode-*.tmp")
+	if err != nil {
+		return nil, err
+	}
+	tmp := out.Name()
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return nil, err
+	}
+	if cmdOut, err := exec.CommandContext(c.Request.Context(), "magick", in.Name(), tmp).CombinedOutput(); err != nil {
+		os.Remove(tmp)
+		return nil, fmt.Errorf("transcode the heic original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		os.Remove(tmp)
+		return nil, err
+	}
+	b, err := os.ReadFile(final)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // immichAlbums lists the server's albums (the module settings' album

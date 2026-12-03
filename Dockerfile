@@ -21,6 +21,11 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/dashhome ./cmd/das
 # --- final: runtime ---------------------------------------------------------
 FROM alpine:3.22
 WORKDIR /app
+# The Immich image route transcodes a HEIC/HEIF original to JPEG with the
+# magick CLI (the libheif delegate — the browser cannot decode HEIC): the
+# runtime image ships imagemagick for it. The binary itself stays the
+# CGO_ENABLED=0 static build from the go stage above.
+RUN apk add --no-cache imagemagick libheif libjpeg-turbo libpng
 COPY --from=go /out/dashhome ./dashhome
 RUN addgroup -S dashhome && adduser -S -G dashhome dashhome \
     && mkdir -p /app/data \

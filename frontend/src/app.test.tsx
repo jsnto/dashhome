@@ -553,6 +553,37 @@ describe('Immich: the slideshow page', () => {
     expect(fill.style.animationDuration).toBe('2s')
     expect(screen.getByText('June 1, 2024')).toBeTruthy()
   })
+
+  it('keeps the slide when the arrow key starts in an editable element', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 2')
+
+    // A key press that starts in an editable element (the Hermes chat's
+    // text input, opened over the page, auto-focuses when voice is
+    // blocked) moves the text cursor — the slide does not step.
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    fireEvent.keyDown(input, { key: 'ArrowRight' })
+    expect(screen.queryByText('2 / 2')).toBeNull()
+    fireEvent.keyDown(input, { key: 'ArrowLeft' })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    input.remove()
+
+    // A key press from the page itself still navigates.
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    await screen.findByText('2 / 2')
+  })
 })
 
 describe('Settings: the Modules page', () => {

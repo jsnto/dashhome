@@ -93,9 +93,22 @@ export default function ImmichPage({
 
   // Keyboard navigation: the left and right arrow keys move a slide
   // (the arrows on the image are the same action, for tap and click).
+  // A key press that starts in an editable element (an input, a textarea,
+  // or a contenteditable — the Hermes chat's text input, opened over the
+  // page, auto-focuses when voice is blocked) keeps the browser's own
+  // behavior: the text cursor moves, the slide does not.
   useEffect(() => {
     if (!configured || count < 2) return
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target
+      if (
+        t instanceof HTMLElement &&
+        (t.isContentEditable ||
+          t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA')
+      ) {
+        return
+      }
       if (e.key === 'ArrowRight') {
         e.preventDefault()
         step(1)

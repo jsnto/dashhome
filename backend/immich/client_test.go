@@ -434,15 +434,14 @@ func TestBasePathMount(t *testing.T) {
 }
 
 // TestSlidesDropsUndecodableOriginals is the regression for the live
-// library's broken slides: the album's deck carried the HEIC stills
-// (originalMimeType image/heic) — the image route streamed their original
-// bytes with the server's content type and the viewer's browser could not
-// decode them, so exactly those slides rendered as broken images. The
-// deck now keeps only the assets whose original encoding the browser
-// decodes: jpeg/png/webp (and the rest of the decodable set) stay, HEIC/
-// HEIF/TIFF/RAW drop, a live photo's video part drops (its original is a
-// video), and an asset the server reports without a type keeps the
-// proven path (served as-is, as before the gate).
+// library's broken slides: the album's deck carried the originals the
+// viewer's browser cannot decode. The image route now transcodes a
+// HEIC/HEIF original to JPEG before the browser sees it, so those stills
+// are kept (the live album deck is the full pre-filter count again);
+// what the route cannot present still drops: a genuinely undecodable
+// mime (a TIFF, a camera RAW), and a live photo's video part (its
+// original is a video). An asset the server reports without a type keeps
+// the proven path (served as-is, as before the gate).
 func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 	m := newMockImmich(t, "", nil,
 		[]map[string]any{
@@ -469,10 +468,12 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 	for _, s := range slides {
 		got = append(got, s.ID)
 	}
-	// Dated slides newest first, the undated ones (the gate's proven path) after.
-	want := []string{"jpeg-1", "live-img", "png-1", "webp-1", "nodate-1"}
+	// The HEIC/HEIF stills are kept (the image route transcodes them to
+	// JPEG); the undecodable originals drop. Dated slides newest first,
+	// the undated ones (the gate's proven path) after.
+	want := []string{"jpeg-1", "heic-1", "heif-1", "Heic-1", "live-img", "png-1", "webp-1", "nodate-1"}
 	if len(got) != len(want) {
-		t.Fatalf("slides = %v, want %v (the undecodable originals dropped)", got, want)
+		t.Fatalf("slides = %v, want %v (the unpresentable originals dropped)", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
