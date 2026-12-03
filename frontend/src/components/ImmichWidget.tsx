@@ -111,6 +111,7 @@ export default function ImmichWidget({
               autoPlay
               playsInline
               onCanPlay={() => setMediaReady(true)}
+              onError={() => setMediaReady(true)}
               aria-label="Current Immich video"
             />
           ) : (
@@ -119,6 +120,7 @@ export default function ImmichWidget({
               className="widget-slideshow-img"
               src={current.url}
               onLoad={() => setMediaReady(true)}
+              onError={() => setMediaReady(true)}
               alt="Current Immich photo"
             />
           )}

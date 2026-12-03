@@ -1072,14 +1072,6 @@ func (s *Server) transcodeHeic(c *gin.Context, id string, data []byte) ([]byte, 
 
 // --- Immich video slides --------------------------------------------------
 
-// videoScaleFilter caps the video transcode's output at the 1080p class
-// (the long edge at 1920): a 4K original scales down (it bounds the
-// one-time transcode and the per-asset cache entry on the data volume),
-// while a source at or under the cap keeps its size. The -2 keeps the
-// dimension even. The slideshow is a dashboard surface, not a 4K media
-// player — the original stays untouched in Immich.
-const videoScaleFilter = "scale=w='if(gte(iw,ih),min(iw,1920),-2)':h='if(gte(iw,ih),-2,min(ih,1920))'"
-
 // immichVideo streams one video slide's original from the Immich server
 // through the dashboard's own video route (the browser never loads
 // cross-origin from the server; the optional API key rides here and
@@ -1149,9 +1141,9 @@ func (s *Server) immichVideo(c *gin.Context) {
 		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-f", "mp4"}
 	} else {
 		// Every other video original (HEVC and the rest): transcode to
-		// H.264/MP4 at the slideshow's display size (the 1080p-class
-		// cap — videoScaleFilter).
-		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-vf", videoScaleFilter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4"}
+		// H.264/MP4 at the original's resolution (the one-time transcode
+		// is cached per asset below).
+		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4"}
 	}
 	if err := s.runFFmpegToCache(c, id, tmp.Name(), final, args); err != nil {
 		// A transcode failure degrades to the original bytes (the route

@@ -669,6 +669,82 @@ describe('Immich: the slideshow page', () => {
       vi.useRealTimers()
     }
   })
+
+  it('advances past a slide whose media cannot decode (the hold releases on error)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // Fake timers only once the deck has loaded with real timers (a
+    // leak of the fakes would stall the rest of the suite).
+    vi.useFakeTimers()
+    try {
+      // The current photo cannot decode (its fetch served unplayable
+      // bytes, or the asset is gone): the error releases the hold — the
+      // interval runs and the slideshow advances past the broken slide
+      // (it is shown, broken, for the interval, and the deck cycles on).
+      const img = document.querySelector('img.slideshow-img') as HTMLImageElement
+      expect(img).toBeTruthy()
+      fireEvent.error(img)
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('2 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Immich: the dashboard-home widget', () => {
+  it('advances past a slide whose media cannot decode (the hold releases on error)', async () => {
+    const { board } = stubServer({
+      events: upcomingEvents(),
+      integrations: { immich: true },
+      modules: {
+        calendar: { enabled: true, widgets: { events: true } },
+        home_assistant: { enabled: true, widgets: { tiles: true } },
+        hermes: { enabled: true, widgets: { chat: true } },
+        immich: { enabled: true, widgets: { slideshow: true } },
+      },
+    })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // The widget's first slide has not decoded (the card holds on a
+    // slide until its media can play) …
+    const img = () => document.querySelector('.widget-slideshow-img') as HTMLImageElement
+    await waitFor(() => expect(img()).toBeTruthy())
+    expect(img().src).toContain('/api/immich/image/1')
+
+    vi.useFakeTimers()
+    try {
+      // … and the media fails: the error releases the hold, the
+      // interval runs, and the card advances to the next slide.
+      fireEvent.error(img())
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(img().src).toContain('/api/immich/image/2')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('Settings: the Modules page', () => {

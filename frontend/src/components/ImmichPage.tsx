@@ -217,6 +217,7 @@ export default function ImmichPage({
                   autoPlay
                   playsInline
                   onCanPlay={() => setMediaReady(true)}
+                  onError={() => setMediaReady(true)}
                   aria-label={
                     current!.created_at
                       ? `Video from ${current!.created_at}`
@@ -229,6 +230,7 @@ export default function ImmichPage({
                   className="slideshow-img"
                   src={current!.url}
                   onLoad={() => setMediaReady(true)}
+                  onError={() => setMediaReady(true)}
                   alt={
                     current!.created_at
                       ? `Photo from ${current!.created_at}`

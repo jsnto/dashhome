@@ -2787,10 +2787,11 @@ func ffmpegArgsOf(t *testing.T, argsFile string) string {
 
 // TestImmichVideoHEVCTranscodesAndCaches pins the video route's transcode
 // path: an HEVC original (a non-MP4 container) is transcoded once to
-// H.264/MP4 (the ffmpeg call is format-forcing: -f mp4, the H.264
-// encoder, the 1080p-class scale cap, the remux/transcode stream map),
-// cached per asset in the data dir (the second request serves the cache
-// without re-running ffmpeg), and the cache file holds the served bytes.
+// H.264/MP4 at the original's resolution (the ffmpeg call is
+// format-forcing: -f mp4, the H.264 encoder, the remux/transcode stream
+// map — no resolution scaling), cached per asset in the data dir (the
+// second request serves the cache without re-running ffmpeg), and the
+// cache file holds the served bytes.
 func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.DataDir = t.TempDir()
@@ -2813,12 +2814,16 @@ func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
 		t.Errorf("transcode invocations = %d, want 1", n)
 	}
 	// The ffmpeg call is format-forcing and on the transcode path
-	// (H.264 encode, the scale cap, the stream map).
+	// (H.264 encode, the stream map — at the original's resolution, no
+	// scaling filter).
 	a := ffmpegArgsOf(t, args)
-	for _, want := range []string{"-f", "mp4", "-c:v", "libx264", "-vf"} {
+	for _, want := range []string{"-f", "mp4", "-c:v", "libx264"} {
 		if !strings.Contains(a, want) {
 			t.Errorf("ffmpeg args %s missing %q (the format/codec contract)", a, want)
 		}
+	}
+	if strings.Contains(a, "-vf") {
+		t.Errorf("ffmpeg args %s scale the transcode (the original's resolution is kept)", a)
 	}
 	// The per-asset cache file holds the served bytes.
 	cache := filepath.Join(cfg.DataDir, "immich-transcode", "v1.mp4")

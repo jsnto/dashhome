@@ -21,11 +21,12 @@ dashhome is a single Go process (Gin) on port **3000** that integrates with
   keeps no push view (the Hermes module subsumed the legacy board's chat
   and push views);
 - **Immich** — the Immich module's page and dashboard-home widget: a
-  slideshow of the Immich photo library's images (all of them, or one
-  album), cycled at the configured interval with optional shuffle. The
-  backend reaches the server and streams each image to the browser
-  through the dashboard's own image route, so the optional API key —
-  held server-side — never reaches the browser.
+  slideshow of the Immich library's photos and videos (all of them, or
+  one album; the videos mix is on by default), cycled at the configured
+  interval with optional shuffle. The backend reaches the server and
+  streams each slide to the browser through the dashboard's own image
+  and video routes, so the optional API key — held server-side — never
+  reaches the browser.
 
 The web board is a **module dashboard**. The main page is the **dashboard
 home**: the date and time, the quick-view integration status, and the
@@ -61,7 +62,7 @@ from `GET /api/ha/entities`) and its dashboard embed settings (which HA
 dashboard the module page embeds, and whether the token rides in the
 embed URL), the Hermes module's conversation (clear it), and the Immich
 module's server address, optional API key, and slideshow source (all
-images or one album) — plus the module's state (which modules are
+photos and videos, or one album) — plus the module's state (which modules are
 installed, which widgets are on),
 persisted to `dashhome.json` as `board.modules` (an opaque JSON section
 the backend stores verbatim); a Services section (the integrations in use
@@ -96,7 +97,7 @@ the backend.
 |        ──► Home Assistant    (entity states, dashboards)      |
 |        ──► Hermes chat       (POST message, get reply)        |
 |        ◄── Hermes push       (POST markdown, token-auth)      |
-|        ──► Immich            (albums, slideshow, images)      |
+|        ──► Immich            (albums, slideshow, media)       |
 +--------------------------------------------------------------+
 ```
 
@@ -357,19 +358,24 @@ without a restart.
 |---|---|
 | `url` | The Immich server's base URL (e.g. `http://10.10.20.210:2283`); empty resolves to the home-lab default |
 | `api_key` | The optional Immich API key (presented as `X-Api-Key`; held server-side only — the board surface reports only whether one is set) |
-| `source` | The slideshow's images: `"all"` (the library's most recent images) or `"album"` (one album) |
+| `source` | The slideshow's photos and videos: `"all"` (the library's most recent) or `"album"` (one album) |
 | `album_id` | The album's ID (required when `source` is `"album"`; the settings' album picker lists `GET /api/immich/albums`) |
 | `interval_seconds` | Seconds between slides (2–600, default 8) |
 | `shuffle` | Randomize the slide order on every load (default on) |
+| `videos` | Mix the source's videos into the slideshow deck (default on — the deck carries photos and videos alike; a stored `false` is a deliberate off) |
 
-The images load through the dashboard's own image route (the backend
-fetches them from the Immich server) rather than cross-origin from the
-server, so the API key never reaches the browser. The route serves each
-original as-is — a HEIC/HEIF original is transcoded to JPEG before it
-reaches the browser (the viewer cannot decode HEIC; the image route row
-in the API table below) — and the deck lists only the encodings the
-route can present (a TIFF, a camera RAW, or a live photo's video part is
-dropped), so a library's HEIC stills no longer show up as broken slides.
+The slides load through the dashboard's own image and video routes (the
+backend fetches them from the Immich server) rather than cross-origin
+from the server, so the API key never reaches the browser. The image
+route serves each photo original as-is — a HEIC/HEIF original is
+transcoded to JPEG before it reaches the browser (the viewer cannot
+decode HEIC; the image route row in the API table below) — and the deck
+lists only the encodings the route can present (a TIFF, a camera RAW, or
+a live photo's video part is dropped), so a library's HEIC stills no
+longer show up as broken slides. The video route presents each video
+original the browser can play natively (H.264/MP4 as-is, H.264 in
+another container remuxed to MP4) and transcodes the rest once to
+H.264/MP4 (the video route row in the API table below).
 
 ### Dashboard config file (`dashhome.json`)
 
@@ -394,7 +400,8 @@ dropped), so a library's HEIC stills no longer show up as broken slides.
     "api_key": "",
     "source": "all",
     "interval_seconds": 8,
-    "shuffle": true
+    "shuffle": true,
+    "videos": true
   },
   "views": {
     "calendar_mode": "month",
@@ -446,11 +453,12 @@ dashboard, no token in the URL):
   (the server's base URL; empty resolves to the home-lab default),
   `api_key` (optional; the backend presents it as `X-Api-Key` and never
   includes it in API responses — the board surface reports only
-  `api_key_set`), `source` (`"all"` the library's most recent images, or
-  `"album"` one album), `album_id` (required when `source` is `"album"`),
-  `interval_seconds` (2–600, default 8), and `shuffle` (default `true`).
-  Hand-edited values are repaired to the documented defaults, not
-  rejected.
+  `api_key_set`), `source` (`"all"` the library's most recent photos and
+  videos, or `"album"` one album), `album_id` (required when `source` is
+  `"album"`), `interval_seconds` (2–600, default 8), `shuffle` (default
+  `true`), and `videos` (mixes the source's videos into the deck; default
+  on, a stored `false` is a deliberate off). Hand-edited values are
+  repaired to the documented defaults, not rejected.
 - `views` — the legacy tile-layout section. The web module dashboard reads
   two of its fields — `calendar_mode` (how the Calendar module's page
   renders) and `ha_tiles` (the Home Assistant module's tiles) — and writes
@@ -539,7 +547,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |
 | `GET /api/config/services` | Masked service settings for the settings screen: per field the UI-set value, the environment fallback, and whether each layer is set; secret fields (tokens and credentials) carry only the set booleans, never a value |
 | `PUT /api/config/services` | `{"homeassistant": {...}, "google": {...}, "hermes_chat": {...}, "hermes_push": {...}}` (any subset; a field omitted or null keeps its value, an empty string clears the UI value back to the environment fallback, a non-empty string sets it; an update that changes nothing is a no-op) → persist the service settings to `dashhome.json` (`board.services`; the board file must be writable by the backend), `400 bad_request` for a malformed body, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, services, integrations}` |
-| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "interval_seconds": n, "shuffle": bool}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
+| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |
@@ -553,8 +561,9 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /api/hermes/pushes/latest` | Latest push |
 | `GET /api/hermes/pushes/:id` | One push by ID |
 | `GET /api/immich/albums` | The Immich server's albums (the module settings' album picker options: `{id, name, asset_count}`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {albums}` |
-| `GET /api/immich/slideshow` | The configured slideshow's image list (up to 200 images, newest first; each entry's `url` is the dashboard's own image route `GET /api/immich/image/:id`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {slides}` |
+| `GET /api/immich/slideshow` | The configured slideshow's slide list (up to 200 slides, newest first; the source's photos and videos mixed when the `videos` setting is on (the default) — each entry's `kind` ("photo" or "video") picks its `url`: the dashboard's own image route `GET /api/immich/image/:id` or video route `GET /api/immich/video/:id`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {slides}` |
 | `GET /api/immich/image/:id` | One slide's image (the browser's image path — the optional API key is presented server-side and never reaches the browser): the asset's original bytes, served as-is byte-identical — except a HEIC/HEIF original, which the backend transcodes to JPEG (the viewer cannot decode HEIC) and serves as `image/jpeg`, caching the result per asset under the data dir so each photo converts once; `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
+| `GET /api/immich/video/:id` | One slide's video (the browser's video path — the optional API key is presented server-side and never reaches the browser): the browser-decodable H.264/MP4 original streams through byte-identical (no cache), an H.264 original in another container (MOV, MKV, …) is remuxed to MP4 without re-encoding, and every other video original (HEVC and the rest of the common encodings) is transcoded once to H.264/MP4 — each remux/transcode cached per asset under the data dir so each video converts once; a probe or transcode failure degrades to the original bytes (the route still answers); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
 | `GET /api/auth/google/login` | OAuth login URL (OAuth mode) |
 | `GET /api/auth/google/callback` | OAuth code exchange → redirect to `/` |
 
