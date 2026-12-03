@@ -8,11 +8,19 @@ import Note from './Note'
  * The Immich module's page: the full-screen slideshow — the configured
  * source's images (all of the library's, or one album's), cycled at the
  * configured interval, the order shuffled on every load when shuffle is
- * on. Clicking the image or the arrows moves a slide; the deck loads from
- * the backend (GET /api/immich/slideshow, under the module's settings),
- * and each image loads through the dashboard's own image route
- * (/api/immich/image/…) — the backend streams it from the Immich server
- * (presenting the API key if set), so the key never reaches the browser.
+ * on. Left/right arrows on the image (tapped or clicked, or the left and
+ * right arrow keys) move a slide; clicking the image advances. A thin
+ * gold progress bar under the image fills across the current photo's
+ * duration (the configured interval — the timer and the bar re-arm
+ * together on every slide, so each photo is shown for exactly the
+ * interval; it reflects the interval the slideshow actually uses,
+ * shuffle included; no separate setting). The caption carries the
+ * current image's metadata as the API provides it (its date) and the
+ * position in the deck. The deck loads from the backend (GET
+ * /api/immich/slideshow, under the module's settings), and each image
+ * loads through the dashboard's own image route (/api/immich/image/…) —
+ * the backend streams it from the Immich server (presenting the API key
+ * if set), so the key never reaches the browser.
  */
 export default function ImmichPage({
   configured,
@@ -59,19 +67,58 @@ export default function ImmichPage({
     () => (slides ? slideshowOrder(slides, settings.shuffle) : []),
     [slides, settings.shuffle],
   )
+  const count = deck.length
+
+  const step = useCallback(
+    (d: number) => {
+      if (count < 2) return
+      setIndex((i) => (i + d + count) % count)
+    },
+    [count],
+  )
 
   // Advance a slide at the configured interval (a single-slide deck has
-  // nothing to cycle to).
+  // nothing to cycle to). The timer re-arms on every slide — an
+  // automatic advance or a manual one — so each photo is shown for
+  // exactly the interval; the progress bar keys off the same changes,
+  // so the two stay in step.
   useEffect(() => {
-    if (deck.length < 2) return
+    if (count < 2) return
     const iv = setInterval(
-      () => setIndex((i) => (i + 1) % deck.length),
+      () => setIndex((i) => (i + 1) % count),
       Math.max(1, settings.interval_seconds) * 1000,
     )
     return () => clearInterval(iv)
-  }, [deck.length, settings.interval_seconds])
+  }, [count, settings.interval_seconds, index, reloads])
 
-  const current = deck.length > 0 ? deck[index % deck.length] : null
+  // Keyboard navigation: the left and right arrow keys move a slide
+  // (the arrows on the image are the same action, for tap and click).
+  useEffect(() => {
+    if (!configured || count < 2) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        step(1)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        step(-1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [configured, count, step])
+
+  const current = count > 0 ? deck[index % count] : null
+  const intervalSec = Math.max(1, settings.interval_seconds)
+  // The current image's metadata as the API provides it (its
+  // file-creation date), presented in the caption.
+  const dateLabel = current?.created_at
+    ? new Date(current.created_at).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+    : null
 
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
 
@@ -91,48 +138,90 @@ export default function ImmichPage({
         <p className="note">No images in the {sourceName} yet.</p>
       ) : (
         <figure className="slideshow" aria-label="Immich slideshow">
-          <button
-            type="button"
-            className="slideshow-img-btn"
-            onClick={() => setIndex((i) => (i + 1) % deck.length)}
-            aria-label="Advance to the next image"
-          >
-            <img
-              key={current!.id}
-              className="slideshow-img"
-              src={current!.url}
-              alt={
-                current!.created_at
-                  ? `Photo from ${current!.created_at}`
-                  : 'Photo'
-              }
-            />
-          </button>
+          <div className="slideshow-stage">
+            {count > 1 && (
+              <button
+                type="button"
+                className="slideshow-arrow prev"
+                onClick={() => step(-1)}
+                aria-label="Previous image"
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />
+                </svg>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="slideshow-img-btn"
+              onClick={() => step(1)}
+              aria-label="Advance to the next image"
+            >
+              <img
+                key={current!.id}
+                className="slideshow-img"
+                src={current!.url}
+                alt={
+                  current!.created_at
+                    ? `Photo from ${current!.created_at}`
+                    : 'Photo'
+                }
+              />
+            </button>
+
+            {count > 1 && (
+              <button
+                type="button"
+                className="slideshow-arrow next"
+                onClick={() => step(1)}
+                aria-label="Next image"
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />
+                </svg>
+              </button>
+            )}
+
+            {/* The thin accent progress bar: fills across the current
+                photo's duration (the configured interval) and resets with
+                each new photo — the key re-arms it with the timer above. */}
+            {count > 1 && (
+              <div className="slideshow-progress" aria-hidden="true">
+                <div
+                  key={`${reloads}:${index}:${intervalSec}`}
+                  className="slideshow-progress-fill"
+                  style={{ animationDuration: `${intervalSec}s` }}
+                />
+              </div>
+            )}
+          </div>
+
           <figcaption className="slideshow-caption">
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() =>
-                setIndex((i) => (i - 1 + deck.length) % deck.length)
-              }
-            >
-              Previous
-            </button>
+            {dateLabel ? (
+              <span className="slideshow-date">{dateLabel}</span>
+            ) : (
+              <span className="slideshow-date" />
+            )}
             <span className="slideshow-count">
-              {(index % deck.length) + 1} / {deck.length}
+              {(index % count) + 1} / {count}
             </span>
-            {current!.created_at ? (
-              <span className="slideshow-date">
-                {new Date(current!.created_at).toLocaleDateString()}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => setIndex((i) => (i + 1) % deck.length)}
-            >
-              Next
-            </button>
             <button
               type="button"
               className="btn ghost small"

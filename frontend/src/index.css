@@ -626,6 +626,52 @@ body {
   gap: 8px;
 }
 
+/* the image's stage: the image fills it (letterboxed on the green
+   ground), the arrows float over its left and right edges, and the
+   thin progress bar rides its bottom edge */
+.slideshow-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+.slideshow-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--tile-border);
+  /* a deep-green scrim (the wall's own ground) so the gold chevron
+     reads over any photo */
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease;
+}
+
+.slideshow-arrow:hover {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  transform: translateY(-50%) scale(1.06);
+}
+
+.slideshow-arrow.prev {
+  left: 14px;
+}
+
+.slideshow-arrow.next {
+  right: 14px;
+}
+
 .slideshow-img-btn {
   flex: 1 1 0;
   min-height: 0;
@@ -641,30 +687,73 @@ body {
   height: 100%;
   object-fit: contain;
   border-radius: 10px;
-  animation: slideshow-fade 0.6s ease;
+  animation: slideshow-fade 0.45s ease-out;
 }
 
 @keyframes slideshow-fade {
   from {
-    opacity: 0.2;
+    opacity: 0.15;
+    transform: scale(1.008);
   }
   to {
     opacity: 1;
+    transform: scale(1);
   }
 }
 
+/* the thin accent progress bar (the current photo's duration, the
+   configured interval): a faint track with a gold fill that sweeps
+   across and resets with each new photo */
+.slideshow-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 0 0 10px 10px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.slideshow-progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  animation-name: slideshow-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes slideshow-progress {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* the caption: the current image's metadata (its date) and position in
+   the deck, with the reload action pushed right */
 .slideshow-caption {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 14px;
+  padding: 0 2px;
 }
 
 .slideshow-count {
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
 }
 
 .slideshow-date {
+  font-family: var(--serif);
+  font-variant: small-caps;
+  letter-spacing: 1.1px;
+  font-size: 14px;
   color: var(--text-dim);
 }
 
@@ -856,6 +945,23 @@ body {
 .btn.small {
   padding: 3px 9px;
   font-size: 12px;
+}
+
+/* the primary save button (the module settings' saves): the theme's
+   accent treatment — the gold fill, a heavier weight than the default
+   .btn, so the save reads as the page's main action */
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #2a2312;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: #2a2312;
+  filter: brightness(1.07);
 }
 
 /* the pressed state (aria-pressed toggles) */
@@ -1608,24 +1714,47 @@ body {
 
 /* the settings page: its own view in the bottom menu bar, like the
    module pages (the sections save through the app's callbacks, so the
-   widgets adopt the saved values live, without a reload). */
-
-.page-settings > .card.settings {
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
+   widgets adopt the saved values live, without a reload). A genuine
+   page-level treatment: the page fills the content area, the card is
+   the page's single card (full width, like the other pages), and the
+   card's head is the page's title (the serif small-caps, like a module
+   page's). */
+.page-settings {
+  height: 100%;
+  min-height: 0;
 }
 
-/* the settings page: a left sidebar menu and one active section. */
+.page-settings > .card.settings {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* the settings page body: a left sidebar menu and one active section;
+   the body scrolls inside the card (like the other pages' cards), the
+   sidebar stays put. */
 .settings-page-body {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   gap: 24px;
   align-items: flex-start;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .settings-nav {
   flex: none;
-  width: 150px;
+  width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: sticky;
+  top: 0;
+}
+
+.settings-nav-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1654,6 +1783,14 @@ body {
   background: color-mix(in srgb, var(--ink) 14%, transparent);
   color: var(--ink);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* the module sub-entries: indented under the Modules heading (the
+   hierarchy — Modules is the overall view, each entry is one module's
+   own page), a step smaller than the section entries */
+.settings-nav button.sub {
+  padding: 5px 10px 5px 24px;
+  font-size: 12.5px;
 }
 
 .settings-content {
@@ -1811,6 +1948,41 @@ body {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px dashed var(--border-soft);
+}
+
+/* a module's own page (the sub-page under the Modules heading): the
+   back affordance and the module's name (the section heads' serif
+   small-caps gold-brown, a step larger — it is the page's title), the
+   module's state (its toggles), and its settings */
+.module-page-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.module-page-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant: small-caps;
+  letter-spacing: 1.2px;
+  color: var(--card-head);
+}
+
+.module-page-state {
+  margin-top: 8px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--border-soft);
+}
+
+.module-page .module-config {
+  margin-top: 12px;
+  padding-top: 10px;
+  color: var(--ink-dim);
+  font-size: 12.5px;
 }
 
 .module-config-body {

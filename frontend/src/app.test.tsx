@@ -529,13 +529,29 @@ describe('Immich: the slideshow page', () => {
     expect(img().src).toContain('/api/immich/image/1')
     expect(calls).toContain('GET /api/immich/slideshow')
 
-    // Manual cycling (the arrows move the slide; the counter follows).
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    // The arrows on the image move the slide (the counter follows).
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
     await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/2')
-    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
     await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/1')
+
+    // The arrow keys navigate too (left and right on the image).
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    // The progress bar tracks the interval the slideshow uses (the
+    // configured 2 seconds) and the caption carries the slide's date
+    // (the API's metadata, e.g. 2024-06-01).
+    const fill = document.querySelector(
+      '.slideshow-progress-fill',
+    ) as HTMLElement
+    expect(fill).toBeTruthy()
+    expect(fill.style.animationDuration).toBe('2s')
+    expect(screen.getByText('June 1, 2024')).toBeTruthy()
   })
 })
 
@@ -644,23 +660,32 @@ describe('Settings: the Modules page', () => {
     render(<App />)
     await screen.findByText('Upcoming events')
 
-    // The Calendar module's config is open by default: switch its page
-    // view to the schedule summary (board.views.calendar_mode).
+    // The Calendar module's page (the sub-page under the Modules
+    // heading): switch its page view to the schedule summary
+    // (board.views.calendar_mode).
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const settingsNav = document.querySelector('.settings-nav') as HTMLElement
+    expect(settingsNav).toBeTruthy()
+    fireEvent.click(
+      within(settingsNav).getByRole('button', { name: 'Calendar' }),
+    )
+    await screen.findByRole('heading', { name: 'Calendar' })
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }))
     await waitFor(() =>
       expect((board.views as { calendar_mode?: string }).calendar_mode).toBe('schedule'),
     )
     expect(calls).toContain('PUT /api/config/views')
 
-    // The Home Assistant module's config (the second module row): add an
-    // entity tile (board.views.ha_tiles).
-    const haRow = document.querySelectorAll('.module')[1] as HTMLElement
-    fireEvent.click(within(haRow).getByRole('button', { name: 'Edit configuration' }))
-    fireEvent.change(within(haRow).getByLabelText('Home Assistant entity'), {
+    // The Home Assistant module's page: add an entity tile
+    // (board.views.ha_tiles).
+    fireEvent.click(
+      within(settingsNav).getByRole('button', { name: 'Home Assistant' }),
+    )
+    await screen.findByRole('heading', { name: 'Home Assistant' })
+    fireEvent.change(screen.getByLabelText('Home Assistant entity'), {
       target: { value: 'light.living_room' },
     })
-    fireEvent.click(within(haRow).getByRole('button', { name: 'Add tile' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add tile' }))
     await waitFor(() =>
       expect(
         ((board.views as { ha_tiles?: unknown[] }).ha_tiles ?? []).length,

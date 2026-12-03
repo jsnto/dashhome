@@ -18,7 +18,12 @@
 // Like the HA dashboard embed, the dashboard reaches the server from the
 // backend; the images stream to the browser through the dashboard's own
 // image route, so the optional API key — held in the settings and sent
-// only by this client — never reaches the browser.
+// only by this client — never reaches the browser. The image route
+// streams each asset's ORIGINAL bytes (the server stores them as shot;
+// nothing is transcoded), so the deck keeps only the assets whose
+// original encoding the browser decodes in an <img> — a home library's
+// HEIC stills (originalMimeType image/heic) stream fine but render as
+// broken images, and the deck would carry them otherwise.
 package immich
 
 import (
@@ -94,9 +99,13 @@ func NewClientSettings(settings func() ClientSettings) *Client {
 	}
 }
 
-// imageTypes are the asset types the slideshow serves: a live photo's
-// image part loads like a regular image; video-only and other assets have
-// no image at the image endpoint.
+// imageTypes are the asset types the slideshow serves at the image
+// endpoint: the regular IMAGE assets and LIVE_PHOTO (whose original file
+// is the live photo's video part — a LIVE_PHOTO whose original is a
+// still image is served like a regular image; the deck's mime gate
+// decides what the browser can actually render, so the video-part live
+// photos drop there, not here). Video-only and other assets have no
+// image at the image endpoint.
 var imageTypes = map[string]bool{"IMAGE": true, "LIVE_PHOTO": true}
 
 // isImageType reports whether the asset type (or absent type) carries a
@@ -106,6 +115,33 @@ func isImageType(t string) bool {
 		return true
 	}
 	return imageTypes[t]
+}
+
+// decodableMime are the original-file mime types the browser decodes in
+// an <img> (the encodings a deck image may arrive as): the image route
+// streams the asset's original bytes with the server's content type, so
+// an asset whose original is an encoding the viewer cannot render — the
+// library's HEIC/HEIF stills, a TIFF, a camera RAW — streams successfully
+// and then fails in the browser as a broken image. The deck keeps only
+// these encodings; an asset the server reports without a type (absent or
+// empty originalMimeType) keeps the current behavior (served as-is).
+var decodableMime = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/avif": true,
+	"image/bmp":  true,
+}
+
+// decodableImage reports whether the asset's original-file mime type (the
+// spec's originalMimeType field) is one the browser decodes; an absent
+// type reports true (the proven path: what the deck has always served).
+func decodableImage(mime string) bool {
+	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
+		return true
+	}
+	return decodableMime[mime]
 }
 
 // base resolves the effective server base URL to the API root: the
@@ -285,9 +321,13 @@ func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide
 // rawAsset is one asset entry of the spec's AssetResponseDto (the
 // fields the slides need), as carried by the search response's items.
 type rawAsset struct {
-	ID            string     `json:"id"`
-	Type          string     `json:"type"`
-	FileCreatedAt *time.Time `json:"fileCreatedAt"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// OriginalMimeType is the asset's original file's mime type (the
+	// spec's originalMimeType field): the deck's gate against the
+	// encodings the browser cannot decode (see decodableMime).
+	OriginalMimeType string     `json:"originalMimeType"`
+	FileCreatedAt    *time.Time `json:"fileCreatedAt"`
 }
 
 // searchSlides lists the slideshow's images from the spec's search
@@ -340,6 +380,14 @@ func (c *Client) buildSlides(limit int, assets []rawAsset) ([]Slide, error) {
 	out := make([]Slide, 0, limit)
 	for _, a := range assets {
 		if !isImageType(a.Type) {
+			continue
+		}
+		// The image route streams the original bytes untranscoded: an
+		// encoding the browser cannot render in an <img> (the library's
+		// HEIC stills, a TIFF, a camera RAW, a live photo's video part)
+		// would reach the viewer as a broken image — keep only what the
+		// browser decodes.
+		if !decodableImage(a.OriginalMimeType) {
 			continue
 		}
 		id := strings.TrimSpace(a.ID)

@@ -433,6 +433,54 @@ func TestBasePathMount(t *testing.T) {
 	}
 }
 
+// TestSlidesDropsUndecodableOriginals is the regression for the live
+// library's broken slides: the album's deck carried the HEIC stills
+// (originalMimeType image/heic) — the image route streamed their original
+// bytes with the server's content type and the viewer's browser could not
+// decode them, so exactly those slides rendered as broken images. The
+// deck now keeps only the assets whose original encoding the browser
+// decodes: jpeg/png/webp (and the rest of the decodable set) stay, HEIC/
+// HEIF/TIFF/RAW drop, a live photo's video part drops (its original is a
+// video), and an asset the server reports without a type keeps the
+// proven path (served as-is, as before the gate).
+func TestSlidesDropsUndecodableOriginals(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "jpeg-1", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
+			{"id": "heic-1", "type": "IMAGE", "originalMimeType": "image/heic", "fileCreatedAt": "2024-06-03T09:00:00.000Z"},
+			{"id": "heif-1", "type": "IMAGE", "originalMimeType": "image/heif", "fileCreatedAt": "2024-06-03T08:00:00.000Z"},
+			{"id": "Heic-1", "type": "IMAGE", "originalMimeType": "IMAGE/HEIC", "fileCreatedAt": "2024-06-03T07:00:00.000Z"},
+			{"id": "tiff-1", "type": "IMAGE", "originalMimeType": "image/tiff", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "raw-1", "type": "IMAGE", "originalMimeType": "image/x-panasonic-raw", "fileCreatedAt": "2024-06-02T08:00:00.000Z"},
+			{"id": "live-vid", "type": "LIVE_PHOTO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "live-img", "type": "LIVE_PHOTO", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-01T08:00:00.000Z"},
+			{"id": "png-1", "type": "IMAGE", "originalMimeType": "image/png", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+			{"id": "webp-1", "type": "IMAGE", "originalMimeType": "image/webp"},
+			{"id": "nodate-1", "type": "IMAGE"}, // no type reported: the proven path stays
+			{"id": "vid-1", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-30T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, err := m.client.Slides(context.Background(), "", 0)
+	if err != nil {
+		t.Fatalf("Slides (library): %v", err)
+	}
+	var got []string
+	for _, s := range slides {
+		got = append(got, s.ID)
+	}
+	// Dated slides newest first, the undated ones (the gate's proven path) after.
+	want := []string{"jpeg-1", "live-img", "png-1", "webp-1", "nodate-1"}
+	if len(got) != len(want) {
+		t.Fatalf("slides = %v, want %v (the undecodable originals dropped)", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
+		}
+	}
+}
+
 func TestSlidesBaseValidation(t *testing.T) {
 	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10); err == nil {
 		t.Error("Slides: want an error for a bad base URL, got nil")

@@ -14,11 +14,20 @@ import HermesModuleConfig from './modules/HermesModuleConfig'
 import ImmichModuleConfig from './modules/ImmichModuleConfig'
 
 /**
- * The Modules page: the installed modules, one row each. A module is a
- * plugin-like unit — a menu-bar button, a full page, and a widget option
- * for the dashboard home — and the user can add it to (enable) or remove
- * it from (disable) the dashboard here, toggle its widget, and edit its
- * configuration (the section's per-module config component).
+ * The Modules settings: the overall view (every installed module: its
+ * name, its enabled state, and its widget state) and each module's own
+ * sub-page (the module's settings — e.g. the Immich module's server
+ * address, source, interval, and shuffle — with the existing save
+ * behavior and validation). The sub-pages are reached from the sidebar
+ * (the module entries indented under the Modules heading) and from a
+ * row's Open button; the back button returns to the overall view.
+ *
+ * A module is a plugin-like unit — a menu-bar button, a full page, and
+ * a widget option for the dashboard home — and the user can add it to
+ * (enable) or remove it from (disable) the dashboard, toggle its widget,
+ * and edit its configuration (the section's per-module config component).
+ * The toggles act from both surfaces (the overall view and the module's
+ * own page) through the same save.
  *
  * The state persists in the board file's modules section (PUT
  * /api/config/modules, the backend stores the section verbatim); the
@@ -31,15 +40,21 @@ export default function SettingsModulesSection({
   modules,
   onBoard,
   onClearChat,
+  open,
+  onOpen,
 }: {
   cfg: ApiConfig | null
   modules: ModulesState
   onBoard?: (board: ApiBoard) => void
   onClearChat?: () => void
+  /** The module sub-page under the Modules heading (null = the overall
+   *  view of the modules). */
+  open: ModuleId | null
+  /** Open a module's sub-page (or the overall view, with null). */
+  onOpen: (id: ModuleId | null) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<ApiError | null>(null)
-  const [open, setOpen] = useState<ModuleId | null>('calendar')
 
   if (cfg === null) {
     return (
@@ -107,14 +122,98 @@ export default function SettingsModulesSection({
     )
   }
 
+  // The module's enabled and widget toggles (the same save from both
+  // surfaces: the overall view and the module's own page).
+  const toggles = (id: ModuleId) => {
+    const spec = MODULES[id]
+    const s = modules.byId[id]
+    const widgetKey = spec.widget.key
+    return (
+      <div className="module-controls">
+        <label className="view-toggle">
+          <input
+            type="checkbox"
+            checked={s.enabled}
+            disabled={busy}
+            aria-label={`${spec.label} module installed`}
+            onChange={(e) => withPatch(id, { enabled: e.target.checked })}
+          />
+          {s.enabled ? 'Installed' : 'Removed'}
+        </label>
+        <label className="view-toggle">
+          <input
+            type="checkbox"
+            checked={s.widgets[widgetKey] === true}
+            disabled={busy || !s.enabled}
+            aria-label={`${spec.label} ${spec.widget.label} widget`}
+            onChange={(e) => withPatch(id, { widget: e.target.checked })}
+          />
+          Widget: {spec.widget.label}
+        </label>
+        {statusDot(id)}
+      </div>
+    )
+  }
+
+  // The module's configuration (its per-module config component).
+  const config = (id: ModuleId) => {
+    switch (id) {
+      case 'calendar':
+        return <CalendarModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+      case 'home_assistant':
+        return <HAModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+      case 'hermes':
+        return (
+          <HermesModuleConfig cfg={cfg} busy={busy} onClearChat={onClearChat} />
+        )
+      case 'immich':
+        return <ImmichModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+    }
+  }
+
+  // The module's own page (the sub-page under the Modules heading): the
+  // module's name and state, its toggles, and its settings.
+  if (open !== null) {
+    const spec = MODULES[open]
+    return (
+      <section className="settings-section module-page">
+        <div className="module-page-head">
+          <button
+            type="button"
+            className="btn ghost small module-page-back"
+            aria-label="Back to the modules list"
+            onClick={() => onOpen(null)}
+          >
+            ←&ensp;Modules
+          </button>
+          <h3 className="module-page-title">{spec.label}</h3>
+        </div>
+        <p className="note">{spec.description}</p>
+
+        {err && (
+          <p className="note err">
+            {err.code} — {err.detail}
+          </p>
+        )}
+
+        <div className="module-page-state">{toggles(open)}</div>
+        <div className="module-config">{spec.widget.description}</div>
+        <div className="module-config-body">{config(open)}</div>
+      </section>
+    )
+  }
+
+  // The overall view: every installed module — its name, its enabled
+  // state (Installed/Removed), and its widget state (the widget toggle) —
+  // with a shortcut to the module's own page.
   return (
     <section className="settings-section">
       <h3>Modules</h3>
       <p className="note">
         Each module is a plugin-like unit: a button in the menu bar, a page of
         its own, and a widget option for the dashboard home. Add or remove
-        modules (their menu buttons and widgets), and edit each one's
-        configuration.
+        modules (their menu buttons and widgets), toggle each widget, and open a
+        module's page for its settings.
       </p>
 
       {err && (
@@ -125,9 +224,6 @@ export default function SettingsModulesSection({
 
       {MODULE_IDS.map((id) => {
         const spec = MODULES[id]
-        const s = modules.byId[id]
-        const widgetKey = spec.widget.key
-        const isOpen = open === id
         return (
           <div className="module" key={id}>
             <div className="module-head">
@@ -137,23 +233,22 @@ export default function SettingsModulesSection({
               </div>
               <div className="module-desc">{spec.description}</div>
             </div>
-
             <div className="module-controls">
               <label className="view-toggle">
                 <input
                   type="checkbox"
-                  checked={s.enabled}
+                  checked={modules.byId[id].enabled}
                   disabled={busy}
                   aria-label={`${spec.label} module installed`}
                   onChange={(e) => withPatch(id, { enabled: e.target.checked })}
                 />
-                {s.enabled ? 'Installed' : 'Removed'}
+                {modules.byId[id].enabled ? 'Installed' : 'Removed'}
               </label>
               <label className="view-toggle">
                 <input
                   type="checkbox"
-                  checked={s.widgets[widgetKey] === true}
-                  disabled={busy || !s.enabled}
+                  checked={modules.byId[id].widgets[spec.widget.key] === true}
+                  disabled={busy || !modules.byId[id].enabled}
                   aria-label={`${spec.label} ${spec.widget.label} widget`}
                   onChange={(e) => withPatch(id, { widget: e.target.checked })}
                 />
@@ -161,39 +256,13 @@ export default function SettingsModulesSection({
               </label>
               <button
                 type="button"
-                className="btn ghost small"
-                aria-expanded={isOpen}
-                onClick={() => setOpen(isOpen ? null : id)}
+                className="btn small"
+                aria-label={`Open ${spec.label} settings`}
+                onClick={() => onOpen(id)}
               >
-                {isOpen ? 'Hide configuration' : 'Edit configuration'}
+                Open
               </button>
             </div>
-
-            {isOpen && (
-              <div className="module-config">
-                {spec.widget.description}
-                {id === 'calendar' && (
-                  <CalendarModuleConfig
-                    cfg={cfg}
-                    busy={busy}
-                    onBoard={onBoard}
-                  />
-                )}
-                {id === 'home_assistant' && (
-                  <HAModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
-                )}
-                {id === 'hermes' && (
-                  <HermesModuleConfig
-                    cfg={cfg}
-                    busy={busy}
-                    onClearChat={onClearChat}
-                  />
-                )}
-                {id === 'immich' && (
-                  <ImmichModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
-                )}
-              </div>
-            )}
           </div>
         )
       })}

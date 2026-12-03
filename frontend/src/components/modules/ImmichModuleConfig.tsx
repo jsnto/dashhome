@@ -317,7 +317,7 @@ export default function ImmichModuleConfig({
           </label>
         </div>
 
-        <button className="btn" type="submit" disabled={busy || saving}>
+        <button className="btn primary" type="submit" disabled={busy || saving}>
           {busy || saving ? 'Saving…' : 'Save Immich settings'}
         </button>
       </form>
