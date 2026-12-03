@@ -1,14 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, api, type ImmichAlbum } from '../../api'
 import type { ApiBoard, ApiConfig, ImmichSettings } from '../../types'
+import { effectiveImmichSettings } from '../../utils'
 
 /**
  * The Immich module's configuration (Settings → Modules → Immich): the
- * server address (board.immich.url — a pure settings value; empty = the
- * module is unconfigured, and no address is built in or guessed), the
- * slideshow's source (all of the library's images, or one of the
- * server's albums), the interval between slides, and the shuffle. Saved
- * as a complete section through PUT /api/config/immich.
+ * server address (board.immich.url — an empty address resolves to the
+ * home-lab default, and nothing else is discovered or guessed), the
+ * optional API key (held server-side only: the slideshow's images load
+ * through the dashboard's backend image route, where the key rides, so
+ * it never reaches the browser), the slideshow's source (all of the
+ * library's images, or one of the server's albums), the interval between
+ * slides, and the shuffle. Saved as a complete section through
+ * PUT /api/config/immich.
  */
 export default function ImmichModuleConfig({
   cfg,
@@ -25,7 +29,10 @@ export default function ImmichModuleConfig({
   // previous one is still pending.
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<ApiError | null>(null)
-  const [url, setUrl] = useState(stored?.url ?? '')
+  // The address seeds from the effective settings (the stored address, or
+  // the home-lab default when none is stored).
+  const [url, setUrl] = useState(effectiveImmichSettings(cfg.board).url)
+  const [apiKey, setApiKey] = useState(stored?.api_key ?? '')
   const [source, setSource] = useState<'all' | 'album'>(
     stored?.source === 'album' ? 'album' : 'all',
   )
@@ -91,6 +98,7 @@ export default function ImmichModuleConfig({
     setSaving(true)
     const settings: ImmichSettings = {
       url: u,
+      api_key: apiKey.trim(),
       source,
       album_id: source === 'album' ? albumId.trim() : '',
       interval_seconds: n,
@@ -116,9 +124,9 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">Server address</div>
             <div className="settings-row-desc">
-              The Immich server's base URL, e.g. http://immich.example.lan:2283.
-              It is a settings value only: nothing is discovered or guessed, and
-              an empty address leaves the module unconfigured.
+              The Immich server's base URL. Defaults to the home-lab server
+              (http://10.10.20.210:2283) when left blank; point the module at
+              another server by typing its address here.
             </div>
           </div>
           <div className="service-field-inputs">
@@ -129,11 +137,32 @@ export default function ImmichModuleConfig({
               className="service-input"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="http://immich.example.lan:2283"
+              placeholder="http://10.10.20.210:2283"
               aria-label="Immich server address"
               disabled={busy || saving}
             />
           </div>
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">API key</div>
+            <div className="settings-row-desc">
+              Optional. The Immich API key the dashboard's backend presents to
+              the server. It is held server-side only: the slideshow's images
+              load through the dashboard's own image route (where the key
+              rides), so the key never reaches the browser. Leave blank for an
+              open-access server.
+            </div>
+          </div>
+          <input
+            className="service-input"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder="API key"
+            aria-label="Immich API key"
+            disabled={busy || saving}
+          />
         </div>
 
         <div className="settings-row">

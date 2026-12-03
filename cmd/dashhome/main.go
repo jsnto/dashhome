@@ -55,11 +55,15 @@ func main() {
 		log.Print("hermes chat: not configured")
 	}
 
-	// The Immich module's slideshow: the server address is a pure
-	// settings value (board.immich), resolved on every request, so a
-	// value saved in the settings UI takes effect without a restart.
-	immichClient := immich.NewClientSettings(func() string {
-		return cfg.ImmichSettings().URL
+	// The Immich module's slideshow: the server settings (the base URL —
+	// the home-lab default when none is stored — and the optional API
+	// key) resolve on every request, so a value saved in the settings UI
+	// takes effect without a restart. The API key rides only on the
+	// backend's server-side calls (the API and the image route); it never
+	// reaches the browser.
+	immichClient := immich.NewClientSettings(func() immich.ClientSettings {
+		set := cfg.ImmichSettings()
+		return immich.ClientSettings{BaseURL: set.URL, APIKey: set.APIKey}
 	})
 	if !cfg.ImmichConfigured() {
 		log.Print("immich: not configured")

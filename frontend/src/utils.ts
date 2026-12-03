@@ -80,10 +80,17 @@ export function upcomingEvents(
   return events.filter((e) => (e.all_day ? e.end.slice(0, 10) > todayDate : new Date(e.end) >= todayStart))
 }
 
+/** The home-lab Immich server's base URL: the default the module's
+ *  settings resolve to when no address is stored (an empty stored address
+ *  — or an absent section — uses the home-lab server; an explicit address
+ *  always wins). */
+export const DEFAULT_IMMICH_URL = 'http://10.10.20.210:2283'
+
 /**
  * The effective Immich module settings: the stored board.immich with the
- * documented defaults filled in (an absent or partial section: no address
- * — the module is unconfigured — all images, eight seconds, shuffle on).
+ * documented defaults filled in (an absent or partial section, or an
+ * empty address, resolves to the home-lab default address; the source
+ * defaults to all images, eight seconds, shuffle on).
  */
 export function effectiveImmichSettings(
   board: Pick<ApiBoard, 'immich'>,
@@ -93,8 +100,9 @@ export function effectiveImmichSettings(
     typeof s?.interval_seconds === 'number' && s.interval_seconds >= 2 && s.interval_seconds <= 600
       ? s.interval_seconds
       : 8
+  const url = typeof s?.url === 'string' && s.url.trim() !== '' ? s.url.trim() : DEFAULT_IMMICH_URL
   return {
-    url: typeof s?.url === 'string' ? s.url : '',
+    url,
     source: s?.source === 'album' ? 'album' : 'all',
     album_id: typeof s?.album_id === 'string' ? s.album_id : '',
     interval_seconds: interval,

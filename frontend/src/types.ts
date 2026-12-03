@@ -55,16 +55,21 @@ export type HAKind = 'button' | 'visual'
  *  one of the server's albums. */
 export type ImmichSource = 'all' | 'album'
 
-/** The Immich module's settings (board.immich): the server address (a
- *  pure settings value; empty = the module is unconfigured), the
- *  slideshow's source, and its interval and shuffle. The board file is a
+/** The Immich module's settings (board.immich): the server address (an
+ *  empty address resolves to the home-lab default, DEFAULT_IMMICH_URL),
+ *  the optional API key (held server-side only — the slideshow's images
+ *  load through the dashboard's backend image route), the slideshow's
+ *  source, and its interval and shuffle. The board file is a
  *  freehand-editable surface, so a stored section may be partial —
  *  effectiveImmichSettings repairs it to a complete one (the documented
  *  defaults). A save (setImmich) is always complete. */
 export interface ImmichSettings {
-  /** The Immich server's base URL (e.g. http://immich.local:2283). */
+  /** The Immich server's base URL (e.g. http://10.10.20.210:2283). */
   url: string
   source: ImmichSource
+  /** The optional Immich API key the backend presents to the server
+   *  (never sent to the browser). */
+  api_key?: string
   /** The album's ID, when the source is one album. */
   album_id?: string
   /** Seconds between slides (2–600; default 8). */
@@ -109,7 +114,7 @@ export interface ApiBoard {
   modules?: unknown
   /** The Immich module's settings (board.immich; absent on board files
    *  predating the module — the effective settings are the defaults,
-   *  unconfigured). */
+   *  including the home-lab default address). */
   immich?: ImmichSettings | null
 }
 

@@ -3,12 +3,15 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REFRESH_SECONDS_EVENT } from './refreshBus'
 import { normalizeModulesState, type ModulesState } from './modules'
+import { DEFAULT_IMMICH_URL } from './utils'
 import type { ApiBoard, ApiConfig } from './types'
 import type { Theme } from './theme'
 import SettingsPanel from './components/SettingsPanel'
 
 /** Fixture: HA configured, Google configured but awaiting sign-in, chat
- *  and push off, Immich unconfigured (no server address). */
+ *  and push off, and the integrations view reports Immich off (the mock
+ *  stands in for the backend; the board file's own address is absent, so
+ *  the effective settings are the home-lab defaults). */
 const fixtureConfig: ApiConfig = {
   board: {
     ha_entities: [],
@@ -416,13 +419,21 @@ describe('settings: the Modules page', () => {
       .getByLabelText('Immich server address')
       .closest('.settings-row') as HTMLElement
     expect(within(addrRow).getByText('Not configured')).toBeTruthy()
+    // The address seeds from the effective settings: no address is stored
+    // for this fixture, so the home-lab default is pre-filled.
+    expect(
+      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+    ).toBe(DEFAULT_IMMICH_URL)
 
-    // Set the address, switch the source to one album, load the server's
-    // album list (Refresh — the stored address was empty, so the picker
-    // starts empty), pick an album, set the interval and shuffle, and
-    // save the complete section.
+    // Set the address (override the default), the API key, switch the
+    // source to one album, load the server's album list (Refresh — the
+    // stored address was empty, so the picker starts empty), pick an
+    // album, set the interval and shuffle, and save the complete section.
     fireEvent.change(within(row).getByLabelText('Immich server address'), {
       target: { value: 'http://immich.local:2283' },
+    })
+    fireEvent.change(within(row).getByLabelText('Immich API key'), {
+      target: { value: 'key-1' },
     })
     fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
     fireEvent.click(within(row).getByRole('button', { name: 'Refresh albums' }))
@@ -437,6 +448,7 @@ describe('settings: the Modules page', () => {
     await waitFor(() =>
       expect(board.immich).toEqual({
         url: 'http://immich.local:2283',
+        api_key: 'key-1',
         source: 'album',
         album_id: 'a1',
         interval_seconds: 12,
@@ -445,6 +457,7 @@ describe('settings: the Modules page', () => {
     )
     expect(calls.find((c) => c.url === '/api/config/immich')?.body).toEqual({
       url: 'http://immich.local:2283',
+      api_key: 'key-1',
       source: 'album',
       album_id: 'a1',
       interval_seconds: 12,

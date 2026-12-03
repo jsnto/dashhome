@@ -10,8 +10,9 @@ import Note from './Note'
  * configured interval, the order shuffled on every load when shuffle is
  * on. Clicking the image or the arrows moves a slide; the deck loads from
  * the backend (GET /api/immich/slideshow, under the module's settings),
- * and each image loads from the server's own URL (assembled by the
- * backend, like the HA dashboard embed loads from the HA origin).
+ * and each image loads through the dashboard's own image route
+ * (/api/immich/image/…) — the backend streams it from the Immich server
+ * (presenting the API key if set), so the key never reaches the browser.
  */
 export default function ImmichPage({
   configured,

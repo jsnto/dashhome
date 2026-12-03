@@ -420,8 +420,8 @@ describe('api.getImmichAlbums', () => {
 describe('api.getImmichSlides', () => {
   it('GETs /api/immich/slideshow and returns the slide list', async () => {
     const slides = [
-      { id: '1', url: 'http://immich.local:2283/api/v1/assets/image/1', created_at: '2024-06-01T10:00:00Z' },
-      { id: '2', url: 'http://immich.local:2283/api/v1/assets/image/2' },
+      { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+      { id: '2', url: '/api/immich/image/2' },
     ]
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ slides }), {

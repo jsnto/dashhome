@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_IMMICH_URL,
   dayKey,
   effectiveImmichSettings,
   fmtWhen,
@@ -137,8 +138,10 @@ describe('upcomingEvents', () => {
 
 describe('effectiveImmichSettings', () => {
   it('fills the documented defaults for an absent or partial section', () => {
+    // An absent section resolves to the home-lab default address (the
+    // module is configured out of the box).
     expect(effectiveImmichSettings({ immich: null })).toEqual({
-      url: '',
+      url: DEFAULT_IMMICH_URL,
       source: 'all',
       album_id: '',
       interval_seconds: 8,
@@ -150,6 +153,17 @@ describe('effectiveImmichSettings', () => {
       album_id: '',
       interval_seconds: 8,
       shuffle: true,
+    })
+  })
+
+  it('resolves a blank stored address to the home-lab default (an explicit address wins)', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: '   ', source: 'all' } }),
+    ).toMatchObject({ url: DEFAULT_IMMICH_URL })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://other:2283', source: 'all' } }),
+    ).toMatchObject({
+      url: 'http://other:2283',
     })
   })
 

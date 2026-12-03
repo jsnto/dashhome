@@ -155,8 +155,8 @@ function stubServer(opts: {
       }
       return json({
         slides: [
-          { id: '1', url: 'http://immich.local:2283/api/v1/assets/image/1', created_at: '2024-06-01T10:00:00Z' },
-          { id: '2', url: 'http://immich.local:2283/api/v1/assets/image/2' },
+          { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+          { id: '2', url: '/api/immich/image/2' },
         ],
       })
     }
@@ -448,16 +448,16 @@ describe('Immich: the slideshow page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
     await screen.findByText('1 / 2')
     const img = () => document.querySelector('.slideshow-img') as HTMLImageElement
-    expect(img().src).toContain('/api/v1/assets/image/1')
+    expect(img().src).toContain('/api/immich/image/1')
     expect(calls).toContain('GET /api/immich/slideshow')
 
     // Manual cycling (the arrows move the slide; the counter follows).
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
-    expect(img().src).toContain('/api/v1/assets/image/2')
+    expect(img().src).toContain('/api/immich/image/2')
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
     await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
-    expect(img().src).toContain('/api/v1/assets/image/1')
+    expect(img().src).toContain('/api/immich/image/1')
   })
 })
 

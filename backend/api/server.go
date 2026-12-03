@@ -43,13 +43,15 @@ type GoogleAPI interface {
 }
 
 // ImmichClient is the surface of the Immich client the API needs: the
-// album list (the module settings' album picker) and the slideshow's
-// image list (the module's page and dashboard-home widget). The
-// production implementation is *immich.Client (the server address
-// resolves on use, so a settings change takes effect without a restart).
+// album list (the module settings' album picker), the slideshow's image
+// list (the module's page and dashboard-home widget), and one image's
+// bytes (the backend image route's upstream call). The production
+// implementation is *immich.Client (the server settings resolve on use,
+// so a settings change takes effect without a restart).
 type ImmichClient interface {
 	Albums(ctx context.Context) ([]immich.Album, error)
 	Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error)
+	Image(ctx context.Context, id string) (string, []byte, error)
 }
 
 // Server holds the dependencies of every handler.
@@ -104,6 +106,7 @@ func (s *Server) Engine() *gin.Engine {
 	api.GET("/hermes/pushes/:id", s.getPush)
 	api.GET("/immich/albums", s.immichAlbums)
 	api.GET("/immich/slideshow", s.immichSlideshow)
+	api.GET("/immich/image/:id", s.immichImage)
 	if s.google != nil {
 		api.GET("/auth/google/login", s.googleLogin)
 		api.GET("/auth/google/callback", s.googleCallback)
@@ -459,9 +462,9 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 }
 
 // putConfigImmich persists the Immich module's settings (board.immich) to
-// the board file: the server address (a pure settings value; empty
-// leaves the module unconfigured), the source, the album, the interval,
-// and the shuffle. A save is a complete statement of the section (like
+// the board file: the server address (an empty address resolves to the
+// home-lab default), the optional API key, the source, the album, the
+// interval, and the shuffle. A save is a complete statement of the section (like
 // the ha-embed save); the answer carries the saved board. Same exposure
 // as the other config endpoints: the dashboard itself has no login; the
 // board file is deliberately a non-secret config surface.
@@ -469,7 +472,7 @@ func (s *Server) putConfigImmich(c *gin.Context) {
 	var req config.ImmichSettings
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON {"url": "http://immich.local:2283", "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026", "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
 		return
 	}
 	if err := s.cfg.SetImmich(req); err != nil {
@@ -839,17 +842,22 @@ func reloadRequested(c *gin.Context) bool {
 // --- Immich ---------------------------------------------------------------
 
 type apiImmichSlide struct {
-	ID        string     `json:"id"`
-	URL       string     `json:"url"`
+	ID string `json:"id"`
+	// URL is the dashboard's own image route (the browser loads the
+	// image through the backend, where the API key rides if set — the
+	// key never reaches the browser).
+	URL string `json:"url"`
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 // immichSlideshow returns the configured slideshow's image list (the deck
 // the module's page and dashboard-home widget cycle, under the same
 // settings): the configured source's most recent images, capped by the
-// deck limit. Guarded exactly like the other module endpoints: 503 when
-// the module is not configured (no server address), 502 when the Immich
-// server is unreachable or fails the request.
+// deck limit. Each slide's URL is the backend's image route (the images
+// stream through the dashboard, not cross-origin from the server). Same
+// guards as the other module endpoints: 503 when the module is not
+// configured, 502 when the Immich server is unreachable or fails the
+// request.
 func (s *Server) immichSlideshow(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
@@ -864,9 +872,34 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 	}
 	out := make([]apiImmichSlide, 0, len(slides))
 	for _, sl := range slides {
-		out = append(out, apiImmichSlide{ID: sl.ID, URL: sl.URL, CreatedAt: sl.CreatedAt})
+		out = append(out, apiImmichSlide{
+			ID:        sl.ID,
+			URL:       "/api/immich/image/" + url.PathEscape(sl.ID),
+			CreatedAt: sl.CreatedAt,
+		})
 	}
 	c.JSON(http.StatusOK, gin.H{"slides": out})
+}
+
+// immichImage streams one slide's image from the Immich server: the
+// browser loads the slideshow's images through this path (never
+// cross-origin from the server), and the backend is where the optional
+// API key rides — held in the settings, sent only here, never exposed to
+// the browser. Same guards as the slideshow endpoint: 503 when the module
+// is not configured, 502 when the Immich server is unreachable or fails
+// the request.
+func (s *Server) immichImage(c *gin.Context) {
+	if s.immich == nil || !s.cfg.ImmichConfigured() {
+		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
+			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
+		return
+	}
+	contentType, data, err := s.immich.Image(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
+		return
+	}
+	c.Data(http.StatusOK, contentType, data)
 }
 
 // immichAlbums lists the server's albums (the module settings' album

@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// The Immich module's settings (board.immich): the server address is a
-// pure settings value (empty = the module is unconfigured), the source
-// is "all" or "album", and the section repairs freehand edits the way
-// the other board sections do.
+// The Immich module's settings (board.immich): the server address (an
+// empty address resolves to the home-lab default, ImmichDefaultURL), the
+// optional API key, the source is "all" or "album", and the section
+// repairs freehand edits the way the other board sections do.
 
 // TestSetImmich pins the settings save: a full section is stored (values
 // trimmed, the other board fields survive), validation errors (bad
@@ -31,13 +31,13 @@ func TestSetImmich(t *testing.T) {
 
 	if err := cfg.SetImmich(ImmichSettings{
 		URL: "  http://immich.local:2283  ", Source: ImmichSourceAll,
-		IntervalSeconds: 8, Shuffle: true,
+		IntervalSeconds: 8, Shuffle: true, APIKey: "  key-1  ",
 	}); err != nil {
 		t.Fatalf("SetImmich: %v", err)
 	}
 	s := cfg.ImmichSettings()
 	if s.URL != "http://immich.local:2283" || s.Source != ImmichSourceAll ||
-		s.IntervalSeconds != 8 || !s.Shuffle {
+		s.IntervalSeconds != 8 || !s.Shuffle || s.APIKey != "key-1" {
 		t.Errorf("ImmichSettings = %+v", s)
 	}
 	if !cfg.ImmichConfigured() {
@@ -60,19 +60,19 @@ func TestSetImmich(t *testing.T) {
 		t.Errorf("ImmichSettings (album) = %+v", s)
 	}
 
-	// An empty address clears the module back to unconfigured (a save is a
+	// An empty address resolves back to the home-lab default (a save is a
 	// complete statement, so the other fields persist as provided).
 	if err := cfg.SetImmich(ImmichSettings{
 		Source: ImmichSourceAll, IntervalSeconds: 10, Shuffle: true,
 	}); err != nil {
 		t.Fatalf("SetImmich (clear address): %v", err)
 	}
-	if cfg.ImmichConfigured() {
-		t.Error("ImmichConfigured = true after clearing the address")
+	if !cfg.ImmichConfigured() {
+		t.Error("ImmichConfigured = false after clearing the address, want true (the default applies)")
 	}
 	s = cfg.ImmichSettings()
-	if s.URL != "" || s.Source != ImmichSourceAll || s.IntervalSeconds != 10 || !s.Shuffle {
-		t.Errorf("ImmichSettings (after clear) = %+v, want the saved section", s)
+	if s.URL != ImmichDefaultURL || s.Source != ImmichSourceAll || s.IntervalSeconds != 10 || !s.Shuffle || s.APIKey != "" {
+		t.Errorf("ImmichSettings (after clear) = %+v, want the saved section (default address)", s)
 	}
 
 	// The saved section persists across an unrelated save.
@@ -87,7 +87,7 @@ func TestSetImmich(t *testing.T) {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		t.Fatalf("board file no longer parses: %v\n%s", err, data)
 	}
-	if stored.Immich == nil || stored.Immich.URL != "" || stored.Immich.Source != ImmichSourceAll {
+	if stored.Immich == nil || stored.Immich.URL != ImmichDefaultURL || stored.Immich.Source != ImmichSourceAll {
 		t.Errorf("board file immich after an unrelated save = %+v", stored.Immich)
 	}
 
@@ -121,12 +121,14 @@ func TestSetImmichNoBoardFile(t *testing.T) {
 // TestImmichSettingsRepair pins the freehand-board-file repair: a stored
 // section with junk values repairs to a valid setting (a bad source
 // repairs to "all", an out-of-range interval to the default, the album
-// ID is kept only for the album source), and an absent section repairs to
-// the defaults (the module is unconfigured).
+// ID is kept only for the album source, the API key trimmed), an absent
+// section repairs to the defaults (the home-lab default address, all
+// images, eight seconds, shuffle on), and an empty stored address
+// repairs to the default.
 func TestImmichSettingsRepair(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dashhome.json")
-	content := `{"immich": {"url": "  http://x  ", "source": "bogus", "album_id": "a1", "interval_seconds": 99999, "shuffle": false}}`
+	content := `{"immich": {"url": "  http://x  ", "api_key": "  k  ", "source": "bogus", "album_id": "a1", "interval_seconds": 99999, "shuffle": false}}`
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -151,18 +153,29 @@ func TestImmichSettingsRepair(t *testing.T) {
 	if s.Shuffle {
 		t.Error("shuffle = true, want false (the stored value)")
 	}
+	if s.APIKey != "k" {
+		t.Errorf("api_key = %q, want %q (trimmed)", s.APIKey, "k")
+	}
 	if cfg.ImmichConfigured() == false {
 		t.Error("ImmichConfigured = false, want true (the address is set)")
 	}
 
-	// An absent section repairs to the defaults (unconfigured).
+	// An absent section repairs to the defaults (the home-lab default
+	// address applies: the module is configured out of the box).
 	cfg2 := &Config{Board: Board{}}
 	d := cfg2.ImmichSettings()
-	if d.URL != "" || d.Source != ImmichSourceAll || d.AlbumID != "" ||
+	if d.URL != ImmichDefaultURL || d.Source != ImmichSourceAll || d.AlbumID != "" ||
 		d.IntervalSeconds != ImmichIntervalDefault || !d.Shuffle {
 		t.Errorf("defaults = %+v", d)
 	}
-	if cfg2.ImmichConfigured() {
-		t.Error("ImmichConfigured = true, want false (no section)")
+	if !cfg2.ImmichConfigured() {
+		t.Error("ImmichConfigured = false, want true (the default address applies)")
+	}
+
+	// An empty stored address repairs to the default (the settings UI's
+	// "use the home-lab server" value).
+	cfg3 := &Config{Board: Board{Immich: &ImmichSettings{URL: "   "}}}
+	if got := cfg3.ImmichSettings(); got.URL != ImmichDefaultURL {
+		t.Errorf("url = %q, want the default %q (the stored address is blank)", got.URL, ImmichDefaultURL)
 	}
 }

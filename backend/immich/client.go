@@ -1,8 +1,10 @@
-// Package immich is a minimal read-only Immich client: the album list and
-// the slideshow's image lists, over the server's documented v1 REST API.
-// Like the HA dashboard embed, the dashboard reaches the server from the
-// backend; the images themselves load in the browser from the server's
-// own image URLs (assembled here, never stored).
+// Package immich is a minimal read-only Immich client: the album list,
+// the slideshow's image lists, and one image's bytes (the backend image
+// route's upstream call), over the server's documented v1 REST API. Like
+// the HA dashboard embed, the dashboard reaches the server from the
+// backend; the images stream to the browser through the dashboard's own
+// image route, so the optional API key — held in the settings and sent
+// only by this client — never reaches the browser.
 package immich
 
 import (
@@ -29,35 +31,47 @@ type Album struct {
 	AssetCount int    `json:"asset_count"`
 }
 
-// Slide is one image of the slideshow.
+// Slide is one image of the slideshow (its ID addresses the image
+// endpoint the backend's image route streams through).
 type Slide struct {
-	ID   string `json:"id"`
-	URL  string `json:"url"`
+	ID string `json:"id"`
 	// CreatedAt is the image's file-creation date (known for the album
 	// source; the global search result carries no date).
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
+// ClientSettings is the effective Immich server the client talks to:
+// the base URL and the optional API key.
+type ClientSettings struct {
+	// BaseURL is the server's base URL (e.g. http://10.10.20.210:2283).
+	BaseURL string
+	// APIKey is the optional API key presented to the server (the
+	// X-Api-Key header); empty = the server is open access.
+	APIKey string
+}
+
 // Client is the HTTP implementation.
 type Client struct {
-	// Settings resolves the effective server base URL on every request,
-	// so a value changed in the settings UI takes effect without a
-	// restart. NewClient wraps a fixed base URL.
-	Settings func() string
+	// Settings resolves the effective server (base URL and API key) on
+	// every request, so a value changed in the settings UI takes effect
+	// without a restart. NewClient wraps a fixed value.
+	Settings func() ClientSettings
 	HTTP     *http.Client
 }
 
-// NewClient builds an Immich client with a fixed server base URL.
-func NewClient(baseURL string) *Client {
+// NewClient builds an Immich client with a fixed server base URL and API
+// key.
+func NewClient(baseURL, apiKey string) *Client {
+	v := ClientSettings{BaseURL: baseURL, APIKey: apiKey}
 	return &Client{
-		Settings: func() string { return baseURL },
+		Settings: func() ClientSettings { return v },
 		HTTP:     &http.Client{Timeout: 15 * time.Second},
 	}
 }
 
-// NewClientSettings builds an Immich client whose server base URL resolves
+// NewClientSettings builds an Immich client whose server settings resolve
 // on every request (the settings-UI value, no restart needed).
-func NewClientSettings(settings func() string) *Client {
+func NewClientSettings(settings func() ClientSettings) *Client {
 	return &Client{
 		Settings: settings,
 		HTTP:     &http.Client{Timeout: 15 * time.Second},
@@ -80,7 +94,7 @@ func isImageType(t string) bool {
 
 // base resolves the effective server base URL to a URL.
 func (c *Client) base() (*url.URL, error) {
-	base := strings.TrimSpace(c.Settings())
+	base := strings.TrimSpace(c.Settings().BaseURL)
 	if base == "" {
 		return nil, fmt.Errorf("immich server address is not set (set it in Settings → Modules → Immich)")
 	}
@@ -92,14 +106,16 @@ func (c *Client) base() (*url.URL, error) {
 }
 
 // getJSON fetches u and decodes the JSON response into into, with the
-// module's error surface: an auth failure, or a generic upstream error
-// (status + short body) for everything else.
+// module's error surface: an auth failure (check the API key), or a
+// generic upstream error (status + short body) for everything else. The
+// optional API key rides along as the X-Api-Key header.
 func (c *Client) getJSON(ctx context.Context, u *url.URL, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	setAPIKey(req, c.Settings().APIKey)
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -108,7 +124,7 @@ func (c *Client) getJSON(ctx context.Context, u *url.URL, into any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("immich auth failed (status %d): the server rejected the request", resp.StatusCode)
+		return fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -118,6 +134,58 @@ func (c *Client) getJSON(ctx context.Context, u *url.URL, into any) error {
 		return fmt.Errorf("decode immich response: %w", err)
 	}
 	return nil
+}
+
+// setAPIKey presents the optional API key on req (the X-Api-Key header;
+// a blank key sends no auth header — an open-access server).
+func setAPIKey(req *http.Request, key string) {
+	if key = strings.TrimSpace(key); key != "" {
+		req.Header.Set("X-Api-Key", key)
+	}
+}
+
+// maxImageBytes bounds the image bytes the image route buffers (a slide
+// photo, comfortably above any home-lab full-size image).
+const maxImageBytes = 64 << 20
+
+// Image fetches one image's bytes from the server (the backend image
+// route's upstream call): the browser loads the slideshow's images through
+// the dashboard's own route, and this call is where the optional API key
+// rides — the key never reaches the browser.
+func (c *Client) Image(ctx context.Context, id string) (contentType string, body []byte, err error) {
+	base, err := c.base()
+	if err != nil {
+		return "", nil, err
+	}
+	u := *base
+	u.Path = "/api/v1/assets/image/" + url.PathEscape(id)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("Accept", "image/*")
+	setAPIKey(req, c.Settings().APIKey)
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("immich image request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", nil, fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", nil, fmt.Errorf("immich image returned status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
+	if err != nil {
+		return "", nil, fmt.Errorf("read immich image: %w", err)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	return ct, data, nil
 }
 
 type rawAlbum struct {
@@ -201,7 +269,7 @@ func (c *Client) albumSlides(ctx context.Context, base *url.URL, albumID string,
 		}
 		images = append(images, rawImage{ID: a.ID, At: a.FileCreatedAt})
 	}
-	return c.buildSlides(base, images)
+	return c.buildSlides(images)
 }
 
 // rawSearchImage is one entry of the global image search (GET
@@ -243,22 +311,20 @@ func (c *Client) librarySlides(ctx context.Context, base *url.URL, limit int) ([
 		}
 		images = append(images, rawImage{ID: id})
 	}
-	return c.buildSlides(base, images)
+	return c.buildSlides(images)
 }
 
-// buildSlides turns normalized image entries into slides: the image URL
-// is assembled here (the browser loads it directly, like the HA embed
-// loads from the HA origin).
-func (c *Client) buildSlides(base *url.URL, images []rawImage) ([]Slide, error) {
+// buildSlides turns normalized image entries into slides (the slide's ID
+// addresses the image endpoint the backend's image route streams
+// through; the browser-facing URL is assembled by the API layer).
+func (c *Client) buildSlides(images []rawImage) ([]Slide, error) {
 	out := make([]Slide, 0, len(images))
 	for _, im := range images {
 		id := strings.TrimSpace(im.ID)
 		if id == "" {
 			continue
 		}
-		u := *base
-		u.Path = "/api/v1/assets/image/" + url.PathEscape(id)
-		s := Slide{ID: id, URL: u.String()}
+		s := Slide{ID: id}
 		if im.At != nil {
 			t := *im.At
 			s.CreatedAt = &t

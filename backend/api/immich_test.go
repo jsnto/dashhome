@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -11,16 +12,21 @@ import (
 	"github.com/jsnto/dashhome/backend/immich"
 )
 
-// fakeImmich implements ImmichClient: the album list and the slideshow's
-// image list, failing as configured (the API layer maps a client error
-// to 502, exactly like the other module endpoints).
+// fakeImmich implements ImmichClient: the album list, the slideshow's
+// image list, and one image's bytes, failing as configured (the API
+// layer maps a client error to 502, exactly like the other module
+// endpoints).
 type fakeImmich struct {
-	albums  []immich.Album
-	slides  []immich.Slide
-	err     error
-	albumID string
-	limit   int
-	calls   []string
+	albums    []immich.Album
+	slides    []immich.Slide
+	imgBytes  []byte
+	imgType   string
+	err       error
+	albumID   string
+	limit     int
+	imageID   string
+	imageSeen bool
+	calls     []string
 }
 
 func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
@@ -40,8 +46,17 @@ func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int) ([]i
 	return f.slides, nil
 }
 
+func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, error) {
+	f.calls = append(f.calls, "image")
+	f.imageID, f.imageSeen = id, true
+	if f.err != nil {
+		return "", nil, f.err
+	}
+	return f.imgType, f.imgBytes, nil
+}
+
 // immichCfgFor returns cfgFor with the Immich module configured in the
-// board file (the address is a pure settings value).
+// board file (the address is a settings value; the API key is optional).
 func immichCfgFor(t *testing.T, s config.ImmichSettings) *config.Config {
 	t.Helper()
 	cfg := cfgFor(t)
@@ -49,10 +64,12 @@ func immichCfgFor(t *testing.T, s config.ImmichSettings) *config.Config {
 	return cfg
 }
 
-// TestPutConfigImmich pins the settings save: a full section is stored
-// and echoed back, the other board fields survive, the validation errors
-// map to 400 bad_immich, a malformed body to 400 bad_request, and a
-// missing board file path to 503 no_board_file.
+// TestPutConfigImmich pins the settings save: a full section (address,
+// optional API key, source, album, interval, shuffle) is stored and
+// echoed back, the other board fields survive, an empty address stores
+// the home-lab default, the validation errors map to 400 bad_immich, a
+// malformed body to 400 bad_request, and a missing board file path to 503
+// no_board_file.
 func TestPutConfigImmich(t *testing.T) {
 	file := boardFileFor(t, `{"refresh_seconds": 30}`)
 	cfg := cfgFor(t)
@@ -61,7 +78,7 @@ func TestPutConfigImmich(t *testing.T) {
 	r := newServer(t, cfg, nil, nil, nil, nil, nil, nil)
 
 	w := do(r, "PUT", "/api/config/immich", map[string]any{
-		"url": "http://immich.local:2283", "source": "album", "album_id": "a1",
+		"url": "http://immich.local:2283", "api_key": "secret", "source": "album", "album_id": "a1",
 		"interval_seconds": 12, "shuffle": false,
 	}, nil)
 	if w.Code != 200 {
@@ -77,8 +94,8 @@ func TestPutConfigImmich(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resp.Board.Immich == nil || resp.Board.Immich.URL != "http://immich.local:2283" ||
-		resp.Board.Immich.Source != "album" || resp.Board.Immich.AlbumID != "a1" ||
-		resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
+		resp.Board.Immich.APIKey != "secret" || resp.Board.Immich.Source != "album" ||
+		resp.Board.Immich.AlbumID != "a1" || resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
 		t.Errorf("board.immich = %+v", resp.Board.Immich)
 	}
 	if resp.Board.RefreshSeconds != 30 {
@@ -100,6 +117,15 @@ func TestPutConfigImmich(t *testing.T) {
 	}
 	if cfgResp.Board.Immich == nil || cfgResp.Board.Immich.URL != "http://immich.local:2283" {
 		t.Errorf("board.immich lost after an unrelated save: %+v", cfgResp.Board.Immich)
+	}
+
+	// An empty address stores the home-lab default (the module stays
+	// configured; the default is the settings default, not a guess).
+	w = do(r, "PUT", "/api/config/immich", map[string]any{
+		"source": "all", "interval_seconds": 8,
+	}, nil)
+	if w.Code != 200 {
+		t.Fatalf("default-address save code = %d: %s", w.Code, w.Body.String())
 	}
 
 	// Validation errors: a bad source, an album source without an album
@@ -134,13 +160,15 @@ func TestPutConfigImmich(t *testing.T) {
 }
 
 // TestImmichSlideshow pins the slideshow endpoint: the configured source's
-// deck (the album id and the deck limit are forwarded to the client), an
-// empty deck answers an empty (non-null) array, and the error surface
-// (503 unconfigured, 502 upstream) matches the other module endpoints.
+// deck (the album id and the deck limit are forwarded to the client), each
+// slide's URL is the backend's image route (the images stream through the
+// dashboard, where the API key rides), an empty deck answers an empty
+// (non-null) array, and the error surface (503 unconfigured, 502 upstream)
+// matches the other module endpoints.
 func TestImmichSlideshow(t *testing.T) {
 	f := &fakeImmich{slides: []immich.Slide{
-		{ID: "i1", URL: "http://immich.local:2283/api/v1/assets/image/i1", CreatedAt: &[]time.Time{mustTime("2024-06-01T10:00:00Z")}[0]},
-		{ID: "i2", URL: "http://immich.local:2283/api/v1/assets/image/i2"},
+		{ID: "i1", CreatedAt: &[]time.Time{mustTime("2024-06-01T10:00:00Z")}[0]},
+		{ID: "i2"},
 	}}
 	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
 		URL: "http://immich.local:2283", Source: config.ImmichSourceAlbum, AlbumID: "a1",
@@ -167,6 +195,11 @@ func TestImmichSlideshow(t *testing.T) {
 	if len(resp.Slides) != 2 || resp.Slides[0].ID != "i1" || resp.Slides[1].ID != "i2" {
 		t.Errorf("slides = %+v", resp.Slides)
 	}
+	// The slide URLs are the backend's image route (the browser never
+	// loads cross-origin from the server; the key rides there).
+	if resp.Slides[0].URL != "/api/immich/image/i1" || resp.Slides[1].URL != "/api/immich/image/i2" {
+		t.Errorf("slide urls = %q, %q, want the backend image route", resp.Slides[0].URL, resp.Slides[1].URL)
+	}
 	if resp.Slides[0].CreatedAt == nil || *resp.Slides[0].CreatedAt != "2024-06-01T10:00:00Z" {
 		t.Errorf("slides[0].created_at = %v", resp.Slides[0].CreatedAt)
 	}
@@ -184,11 +217,18 @@ func TestImmichSlideshow(t *testing.T) {
 		t.Errorf("empty deck: code = %d, body = %s", w.Code, w.Body.String())
 	}
 
-	// Not configured (no address): 503.
-	r3 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, f2)
+	// Not configured (no Immich client wired): 503.
+	r3 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w = do(r3, "GET", "/api/immich/slideshow", nil, nil)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "immich_not_configured" {
 		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
+	}
+	// A board without a stored section still resolves (the home-lab
+	// default address applies): the endpoint serves the deck.
+	r3b := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, &fakeImmich{slides: []immich.Slide{{ID: "i9"}}})
+	w = do(r3b, "GET", "/api/immich/slideshow", nil, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "\"id\":\"i9\"") {
+		t.Errorf("default settings: code = %d, body = %s, want the deck (the default address is configured)", w.Code, w.Body.String())
 	}
 
 	// Upstream failure: 502.
@@ -230,8 +270,8 @@ func TestImmichAlbums(t *testing.T) {
 		t.Errorf("albums = %+v", resp.Albums)
 	}
 
-	// Not configured: 503; upstream failure: 502.
-	r2 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, f)
+	// Not configured (no Immich client wired): 503; upstream failure: 502.
+	r2 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w = do(r2, "GET", "/api/immich/albums", nil, nil)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "immich_not_configured" {
 		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
@@ -246,9 +286,9 @@ func TestImmichAlbums(t *testing.T) {
 	}
 }
 
-// TestGetConfigImmichIntegration pins the integration status: the
-// immich entry is set exactly when the board file's address is set (the
-// pure settings value; there is no environment layer).
+// TestGetConfigImmichIntegration pins the integration status: the immich
+// entry is set from the effective settings (the stored address, or the
+// home-lab default when none is stored; there is no environment layer).
 func TestGetConfigImmichIntegration(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.Board.Immich = &config.ImmichSettings{URL: "http://immich.local:2283", Source: config.ImmichSourceAll, IntervalSeconds: 8}
@@ -269,6 +309,8 @@ func TestGetConfigImmichIntegration(t *testing.T) {
 		t.Errorf("integrations.immich = false, want true (the address is set)")
 	}
 
+	// A board without a stored section is configured too (the home-lab
+	// default address applies).
 	r2 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
 	w = do(r2, "GET", "/api/config", nil, nil)
 	var uncfg struct {
@@ -279,8 +321,47 @@ func TestGetConfigImmichIntegration(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&uncfg); err != nil {
 		t.Fatal(err)
 	}
-	if uncfg.Integrations.Immich {
-		t.Errorf("integrations.immich = true, want false (no address)")
+	if !uncfg.Integrations.Immich {
+		t.Errorf("integrations.immich = false, want true (the default address applies)")
+	}
+}
+
+// TestImmichImage pins the backend image route: the slide's bytes stream
+// through the dashboard (the browser's image path; the API key rides on
+// the upstream call, never in the response), with the upstream's content
+// type, and the same error surface (503 unconfigured, 502 upstream).
+func TestImmichImage(t *testing.T) {
+	f := &fakeImmich{imgBytes: []byte("png-bytes"), imgType: "image/png"}
+	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAll, IntervalSeconds: 8, APIKey: "secret",
+	}), nil, nil, nil, nil, nil, f)
+
+	w := do(r, "GET", "/api/immich/image/i1", nil, nil)
+	if w.Code != 200 {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("content-type = %q, want the upstream's (image/png)", w.Header().Get("Content-Type"))
+	}
+	if !bytes.Equal(w.Body.Bytes(), f.imgBytes) {
+		t.Errorf("body = %q, want the slide's bytes", w.Body.String())
+	}
+	if !f.imageSeen || f.imageID != "i1" {
+		t.Errorf("client saw image %q (seen %v), want i1", f.imageID, f.imageSeen)
+	}
+
+	// Upstream failure: 502. The unconfigured guard (no client wired):
+	// 503.
+	fe := &fakeImmich{err: errUpstream}
+	r2 := newServer(t, immichCfgFor(t, config.ImmichSettings{URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8}), nil, nil, nil, nil, nil, fe)
+	w = do(r2, "GET", "/api/immich/image/i1", nil, nil)
+	if w.Code != 502 || errorCode(t, w.Body.String()) != "immich_unavailable" {
+		t.Errorf("upstream error: code = %d, body = %s", w.Code, w.Body.String())
+	}
+	r3 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
+	w = do(r3, "GET", "/api/immich/image/i1", nil, nil)
+	if w.Code != 503 || errorCode(t, w.Body.String()) != "immich_not_configured" {
+		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
 	}
 }
 

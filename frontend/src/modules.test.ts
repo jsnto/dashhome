@@ -10,7 +10,7 @@ import {
 
 /** The fresh-board state: every module installed; the Calendar and
  *  Hermes widgets on, the Home Assistant and Immich widgets off (no
- *  tiles to show / no server address to show images from). */
+ *  tiles to show / no legacy view to derive the slideshow from). */
 const freshBoard: ModulesState = {
   byId: {
     calendar: { enabled: true, widgets: { events: true } },

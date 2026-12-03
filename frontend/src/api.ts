@@ -56,7 +56,9 @@ export interface ImmichAlbum {
 /** One image of the configured Immich slideshow (GET /api/immich/slideshow). */
 export interface ImmichSlide {
   id: string
-  /** The full-size image URL on the Immich server (assembled by the backend). */
+  /** The dashboard's own image route (/api/immich/image/…): the image
+   *  streams through the backend, where the API key rides — the browser
+   *  never loads cross-origin from the server. */
   url: string
   /** When the image was created (known for the album source). */
   created_at?: string | null
@@ -234,26 +236,27 @@ export const api = {
 
   /**
    * The Immich module's albums (the settings' album picker). 503 = the
-   * module is not configured (no server address), 502 = the server
-   * unreachable.
+   * module is not configured, 502 = the server unreachable.
    */
   getImmichAlbums: () =>
     request<{ albums: ImmichAlbum[] }>('/immich/albums').then((b) => b.albums),
 
   /**
    * The configured Immich slideshow's image list (the deck the module's
-   * page and dashboard-home widget cycle, under the same settings). 503
-   * = the module is not configured, 502 = the Immich server unreachable.
+   * page and dashboard-home widget cycle, under the same settings). Each
+   * slide's URL is the dashboard's own image route (the images stream
+   * through the backend, where the API key rides). 503 = the module is
+   * not configured, 502 = the Immich server unreachable.
    */
   getImmichSlides: () =>
     request<{ slides: ImmichSlide[] }>('/immich/slideshow').then((b) => b.slides),
 
   /**
    * Persist the Immich module's settings (board.immich) server-side: the
-   * server address (a pure settings value; empty leaves the module
-   * unconfigured), the source, the album, the interval, the shuffle. A
-   * save is a complete statement of the section. The answer carries the
-   * saved board (adopt it).
+   * server address (an empty address resolves to the home-lab default),
+   * the optional API key (held server-side only), the source, the album,
+   * the interval, the shuffle. A save is a complete statement of the
+   * section. The answer carries the saved board (adopt it).
    */
   setImmich: (settings: ImmichSettings) =>
     request<{ board: ApiBoard }>('/config/immich', {
