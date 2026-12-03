@@ -53,7 +53,7 @@ export interface ImmichAlbum {
   asset_count?: number
 }
 
-/** One image of the configured Immich slideshow (GET /api/immich/slideshow). */
+/** One slide of the configured Immich slideshow (a photo or a video; GET /api/immich/slideshow). */
 export interface ImmichSlide {
   id: string
   /** The slide's media kind ("photo" or "video"): the URL is the

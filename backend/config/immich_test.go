@@ -140,8 +140,8 @@ func TestSetImmichNoBoardFile(t *testing.T) {
 // repairs to "all", an out-of-range interval to the default, the album
 // ID is kept only for the album source, the API key trimmed), an absent
 // section repairs to the defaults (the home-lab default address, all
-// images, eight seconds, shuffle on), and an empty stored address
-// repairs to the default.
+// photos and videos, eight seconds, shuffle on, videos on), and an empty
+// stored address repairs to the default.
 func TestImmichSettingsRepair(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dashhome.json")
@@ -196,8 +196,8 @@ func TestImmichSettingsRepair(t *testing.T) {
 		t.Errorf("url = %q, want the default %q (the stored address is blank)", got.URL, ImmichDefaultURL)
 	}
 
-	// An album source without its album id repairs to all images (the
-	// save path rejects the combo; the freehand surface repairs it).
+	// An album source without its album id repairs to all (the save path
+	// rejects the combo; the freehand surface repairs it).
 	cfg4 := &Config{Board: Board{Immich: &ImmichSettings{URL: "http://y", Source: ImmichSourceAlbum, IntervalSeconds: 8}}}
 	if got := cfg4.ImmichSettings(); got.Source != ImmichSourceAll || got.AlbumID != "" {
 		t.Errorf("album without id = %+v, want the source repaired to all", got)

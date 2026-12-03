@@ -375,7 +375,10 @@ a live photo's video part is dropped), so a library's HEIC stills no
 longer show up as broken slides. The video route presents each video
 original the browser can play natively (H.264/MP4 as-is, H.264 in
 another container remuxed to MP4) and transcodes the rest once to
-H.264/MP4 (the video route row in the API table below).
+H.264/MP4 (the video route row in the API table below). Both transcodes
+run the backend's `magick` and `ffmpeg` CLIs — the Docker runtime image
+ships them, a host install needs them on `PATH` — and without a CLI the
+affected route degrades to the original bytes (the route still answers).
 
 ### Dashboard config file (`dashhome.json`)
 

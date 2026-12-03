@@ -17,10 +17,10 @@
 // with <new shape fields>”), and buildSlides re-orders and caps the
 // response client-side, so the flat ordering fields buy nothing.
 // Like the HA dashboard embed, the dashboard reaches the server from the
-// backend; the images stream to the browser through the dashboard's own
-// image route, so the optional API key — held in the settings and sent
-// only by this client — never reaches the browser. The image route
-// serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
+// backend; the slides stream to the browser through the dashboard's own
+// image and video routes, so the optional API key — held in the settings
+// and sent only by this client — never reaches the browser. The image
+// route serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
 // original, which the route transcodes to JPEG before the browser sees
 // it (the viewer cannot decode HEIC — a home library's HEIC stills are
 // the live slideshow's broken slides) — so the deck keeps the assets the
@@ -302,8 +302,8 @@ const maxOriginalDownload = 10 * time.Minute
 // Image fetches one image's bytes from the server (GET
 // /api/assets/{id}/original, the spec's binary response — the
 // backend image route's upstream call): the browser loads the
-// slideshow's images through the dashboard's own route, and this call
-// is where the optional API key rides — the key never reaches the
+// slideshow's photo slides through the dashboard's own route, and this
+// call is where the optional API key rides — the key never reaches the
 // browser.
 func (c *Client) Image(ctx context.Context, id string) (contentType string, body []byte, err error) {
 	base, err := c.base()

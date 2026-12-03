@@ -875,10 +875,12 @@ type apiImmichSlide struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
-// immichSlideshow returns the configured slideshow's image list (the deck
-// the module's page and dashboard-home widget cycle, under the same
-// settings): the configured source's most recent images, capped by the
-// deck limit. Each slide's URL is the backend's image route (the images
+// immichSlideshow returns the configured slideshow's slide list (the
+// deck the module's page and dashboard-home widget cycle, under the same
+// settings): the configured source's most recent photos and, when the
+// module's videos setting is on (the default), its videos, mixed in
+// file-creation order and capped by the deck limit. Each slide's URL is
+// the backend's image or video route for the slide's kind (the slides
 // stream through the dashboard, not cross-origin from the server). Same
 // guards as the other module endpoints: 503 when the module is not
 // configured, 502 when the Immich server is unreachable or fails the
@@ -915,17 +917,17 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"slides": out})
 }
 
-// immichImage streams one slide's image from the Immich server: the
-// browser loads the slideshow's images through this path (never
-// cross-origin from the server), and the backend is where the optional
-// API key rides — held in the settings, sent only here, never exposed to
-// the browser. A HEIC/HEIF original is transcoded to JPEG before it
-// reaches the browser (the viewer cannot decode HEIC — the live
-// library's broken slides), and the transcoded JPEG is cached per asset
-// in the data dir so the photo converts once, not per slide; every other
-// original streams through byte-identical. Same guards as the slideshow
-// endpoint: 503 when the module is not configured, 502 when the Immich
-// server is unreachable or fails the request.
+// immichImage streams one photo slide's image from the Immich server:
+// the browser loads the slideshow's photo slides through this path
+// (never cross-origin from the server), and the backend is where the
+// optional API key rides — held in the settings, sent only here, never
+// exposed to the browser. A HEIC/HEIF original is transcoded to JPEG
+// before it reaches the browser (the viewer cannot decode HEIC — the
+// live library's broken slides), and the transcoded JPEG is cached per
+// asset in the data dir so the photo converts once, not per slide; every
+// other original streams through byte-identical. Same guards as the
+// slideshow endpoint: 503 when the module is not configured, 502 when
+// the Immich server is unreachable or fails the request.
 func (s *Server) immichImage(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",

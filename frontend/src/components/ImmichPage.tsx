@@ -153,7 +153,7 @@ export default function ImmichPage({
   }, [configured, count, step])
 
   const intervalSec = Math.max(1, settings.interval_seconds)
-  // The current image's metadata as the API provides it (its
+  // The current slide's metadata as the API provides it (its
   // file-creation date), presented in the caption.
   const dateLabel = current?.created_at
     ? new Date(current.created_at).toLocaleDateString(undefined, {

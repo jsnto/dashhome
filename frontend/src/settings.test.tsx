@@ -526,7 +526,8 @@ describe('settings: the Modules page', () => {
 
     // Set the API key (the masked field: the value is sent only when
     // changed), the interval, the shuffle, and save the new address (all
-    // images for now — the album is picked once the address is saved).
+    // photos and videos for now — the album is picked once the address
+    // is saved).
     fireEvent.change(within(page).getByLabelText('Immich API key'), {
       target: { value: 'key-1' },
     })
