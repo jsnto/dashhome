@@ -70,7 +70,7 @@ integration's service settings, editable and persisted to `dashhome.json`
 as `board.services`; see Configuration below); and an Updates section (the
 live-update interval — how often the calendar widget re-fetches from the
 backend, persisted to `dashhome.json`). The menu bar's *Settings*
-button opens the page; Escape or a click on the backdrop closes it.
+button opens the page — its own view, like the module pages.
 
 Live updates: the calendar widget polls the backend on the configured
 interval; the Home Assistant module polls entity states on its own fixed
