@@ -13,8 +13,9 @@ import (
 // The client's upstream contract is pinned to the official Immich openapi
 // spec (immich-app/immich v3.4.2, the current release — the flat
 // order/size/page search fields, GET /albums, and GET /assets/{id}/original
-// verified across v1.119.1 through v3.4.2), mounted under /api/v1 by the
-// server:
+// verified across v1.119.1 through v3.4.2), mounted under /api by the
+// server (the pinned spec's servers entry says /api — not /api/v1, which
+// the home-lab server 404s):
 //
 //	GET  /albums               -> AlbumResponseDto[] (id, albumName,
 //	                               assetCount)
@@ -92,13 +93,13 @@ func newMockImmich(t *testing.T, apiKey string, albums, libraryItems, albumItems
 		}
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/albums", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/albums", func(w http.ResponseWriter, r *http.Request) {
 		m.albumsCalls++
 		m.albumsPath = r.URL.Path
 		m.albumsAPIKey = r.Header.Get("X-Api-Key")
 		write(w, albums)
 	})
-	mux.HandleFunc("POST /api/v1/search/metadata", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/search/metadata", func(w http.ResponseWriter, r *http.Request) {
 		m.searchCalls++
 		m.searchPath = r.URL.Path
 		m.searchMethod = r.Method
@@ -118,13 +119,13 @@ func newMockImmich(t *testing.T, apiKey string, albums, libraryItems, albumItems
 		}
 		write(w, map[string]any{"albums": []any{}, "assets": map[string]any{"count": len(items), "items": items, "total": len(items)}})
 	})
-	mux.HandleFunc("GET /api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/assets/", func(w http.ResponseWriter, r *http.Request) {
 		m.imageCalls++
 		m.imagePath = r.URL.Path
 		m.imageMethod = r.Method
 		m.imageAPIKey = r.Header.Get("X-Api-Key")
 		w.Header().Set("Content-Type", "image/png")
-		// The path is /api/v1/assets/<id>/original — the id is the segment
+		// The path is /api/assets/<id>/original — the id is the segment
 		// before the trailing "original".
 		p := strings.TrimSuffix(r.URL.Path, "/original")
 		w.Write([]byte("png-bytes:" + p[strings.LastIndex(p, "/")+1:]))
@@ -150,8 +151,8 @@ func TestAlbums(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Albums: %v", err)
 	}
-	if m.albumsCalls != 1 || m.albumsPath != "/api/v1/albums" {
-		t.Fatalf("albums request = %d call(s), path %q, want one GET /api/v1/albums", m.albumsCalls, m.albumsPath)
+	if m.albumsCalls != 1 || m.albumsPath != "/api/albums" {
+		t.Fatalf("albums request = %d call(s), path %q, want one GET /api/albums", m.albumsCalls, m.albumsPath)
 	}
 	// The spec's AlbumResponseDto spells the name field "albumName" (a
 	// client reading a "name" field would decode empty names).
@@ -194,8 +195,8 @@ func TestSlidesAlbum(t *testing.T) {
 	// The request hits the spec's search endpoint (POST /search/metadata
 	// with a JSON MetadataSearchDto body — the only surface a current
 	// server serves an album's assets through).
-	if m.searchMethod != "POST" || m.searchPath != "/api/v1/search/metadata" {
-		t.Errorf("album request = %s %s, want POST /api/v1/search/metadata", m.searchMethod, m.searchPath)
+	if m.searchMethod != "POST" || m.searchPath != "/api/search/metadata" {
+		t.Errorf("album request = %s %s, want POST /api/search/metadata", m.searchMethod, m.searchPath)
 	}
 	// The body carries the spec's ordering (the modern orderBy object and
 	// the flat order field) and the album filter (the modern
@@ -249,8 +250,8 @@ func TestSlidesLibrary(t *testing.T) {
 	// The request hits the spec's search endpoint (POST /search/metadata
 	// with a JSON MetadataSearchDto body — the legacy GET /search/images
 	// endpoint is gone from the API).
-	if m.searchMethod != "POST" || m.searchPath != "/api/v1/search/metadata" {
-		t.Errorf("search request = %s %s, want POST /api/v1/search/metadata", m.searchMethod, m.searchPath)
+	if m.searchMethod != "POST" || m.searchPath != "/api/search/metadata" {
+		t.Errorf("search request = %s %s, want POST /api/search/metadata", m.searchMethod, m.searchPath)
 	}
 	if m.searchCT != "application/json" {
 		t.Errorf("search Content-Type = %q, want application/json", m.searchCT)
@@ -287,8 +288,8 @@ func TestSlidesLibrary(t *testing.T) {
 
 func TestBasePathMount(t *testing.T) {
 	// A base URL with a mount path (a reverse-proxied deployment) keeps
-	// it: the /api/v1 prefix joins onto the base's existing path at every
-	// request site (the origin-only case — /api/v1/... exactly — is what
+	// it: the /api prefix joins onto the base's existing path at every
+	// request site (the origin-only case — /api/... exactly — is what
 	// every other test pins).
 	mux := http.NewServeMux()
 	var got []string
@@ -297,13 +298,13 @@ func TestBasePathMount(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode([]any{})
 	}
-	mux.HandleFunc("GET /immich/api/v1/albums", albums)
-	mux.HandleFunc("GET /immich/api/v1/assets/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /immich/api/albums", albums)
+	mux.HandleFunc("GET /immich/api/assets/", func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "image/png")
 		w.Write([]byte("png"))
 	})
-	mux.HandleFunc("POST /immich/api/v1/search/metadata", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /immich/api/search/metadata", func(w http.ResponseWriter, r *http.Request) {
 		got = append(got, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"albums": []any{}, "assets": map[string]any{"items": []any{}}})
@@ -325,13 +326,13 @@ func TestBasePathMount(t *testing.T) {
 		t.Fatalf("Image (mounted base): %v", err)
 	}
 	want := []string{
-		"GET /immich/api/v1/albums",
-		"POST /immich/api/v1/search/metadata",
-		"POST /immich/api/v1/search/metadata",
-		"GET /immich/api/v1/assets/i1/original",
+		"GET /immich/api/albums",
+		"POST /immich/api/search/metadata",
+		"POST /immich/api/search/metadata",
+		"GET /immich/api/assets/i1/original",
 	}
 	if len(got) != len(want) {
-		t.Fatalf("request paths = %v, want %v (the mount path kept, /api/v1 joined onto it)", got, want)
+		t.Fatalf("request paths = %v, want %v (the mount path kept, /api joined onto it)", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
@@ -343,8 +344,8 @@ func TestBasePathMount(t *testing.T) {
 	if _, err := NewClient(srv.URL+"/immich/", "").Albums(context.Background()); err != nil {
 		t.Fatalf("Albums (trailing-slash base): %v", err)
 	}
-	if got[len(got)-1] != "GET /immich/api/v1/albums" {
-		t.Errorf("trailing-slash base albums path = %q, want /immich/api/v1/albums", got[len(got)-1])
+	if got[len(got)-1] != "GET /immich/api/albums" {
+		t.Errorf("trailing-slash base albums path = %q, want /immich/api/albums", got[len(got)-1])
 	}
 }
 
@@ -400,8 +401,8 @@ func TestImage(t *testing.T) {
 	}
 	// The spec's image endpoint (GET /assets/{id}/original — the legacy
 	// /assets/image/{id} path is gone from the API).
-	if m.imageMethod != "GET" || m.imagePath != "/api/v1/assets/img-42/original" {
-		t.Errorf("image request = %s %s, want GET /api/v1/assets/img-42/original", m.imageMethod, m.imagePath)
+	if m.imageMethod != "GET" || m.imagePath != "/api/assets/img-42/original" {
+		t.Errorf("image request = %s %s, want GET /api/assets/img-42/original", m.imageMethod, m.imagePath)
 	}
 	if m.imageCalls != 1 {
 		t.Errorf("image requests = %d, want 1", m.imageCalls)

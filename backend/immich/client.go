@@ -1,12 +1,13 @@
 // Package immich is a minimal read-only Immich client: the album list,
 // the slideshow's image lists, and one image's bytes (the backend image
-// route's upstream call), over the server's v1 REST API. The upstream
+// route's upstream call), over the server's REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
 // immich v3.4.2, the current release — the flat order/size/page, /albums,
 // and /assets/{id}/original shapes verified across v1.119.1 through
-// v3.4.2), mounted under /api/v1 by the server: GET /albums,
-// POST /search/metadata (the MetadataSearchDto body — the modern
-// orderBy/filter fields alongside the flat order/size/page/albumIds
+// v3.4.2), mounted under /api by the server (the pinned spec's servers
+// entry says /api — not /api/v1, which the home-lab server 404s):
+// GET /albums, POST /search/metadata (the MetadataSearchDto body — the
+// modern orderBy/filter fields alongside the flat order/size/page/albumIds
 // fields for older servers), and GET /assets/{id}/original. Like the HA
 // dashboard embed, the dashboard reaches the server from the backend; the
 // images stream to the browser through the dashboard's own image route,
@@ -102,9 +103,9 @@ func isImageType(t string) bool {
 }
 
 // base resolves the effective server base URL to the API root: the
-// spec's endpoints are mounted under /api/v1, joined onto the base's
+// spec's endpoints are mounted under /api, joined onto the base's
 // existing path (a base with a mount path — a reverse-proxied
-// deployment — keeps it; an origin-only base lands at /api/v1).
+// deployment — keeps it; an origin-only base lands at /api).
 func (c *Client) base() (*url.URL, error) {
 	base := strings.TrimSpace(c.Settings().BaseURL)
 	if base == "" {
@@ -114,7 +115,7 @@ func (c *Client) base() (*url.URL, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("invalid Immich server address %q", base)
 	}
-	u.Path = path.Join(strings.Trim(u.Path, "/"), "api", "v1")
+	u.Path = path.Join(strings.Trim(u.Path, "/"), "api")
 	if u.Path[0] != '/' {
 		u.Path = "/" + u.Path
 	}
@@ -190,7 +191,7 @@ func setAPIKey(req *http.Request, key string) {
 const maxImageBytes = 64 << 20
 
 // Image fetches one image's bytes from the server (GET
-// /api/v1/assets/{id}/original, the spec's binary response — the
+// /api/assets/{id}/original, the spec's binary response — the
 // backend image route's upstream call): the browser loads the
 // slideshow's images through the dashboard's own route, and this call
 // is where the optional API key rides — the key never reaches the
@@ -239,7 +240,7 @@ type rawAlbum struct {
 	AssetCount int    `json:"assetCount"`
 }
 
-// Albums lists the server's albums (GET /api/v1/albums).
+// Albums lists the server's albums (GET /api/albums).
 func (c *Client) Albums(ctx context.Context) ([]Album, error) {
 	u, err := c.base()
 	if err != nil {
@@ -284,7 +285,7 @@ type rawAsset struct {
 }
 
 // searchSlides lists the slideshow's images from the spec's search
-// endpoint (POST /api/v1/search/metadata): the assets of albumID (the
+// endpoint (POST /api/search/metadata): the assets of albumID (the
 // MetadataSearchDto's album filter — the modern filter.albumIds object
 // and the flat albumIds field, so servers that predate the filter object
 // still filter) or, with no album, the library's most recent images. The
