@@ -1039,7 +1039,7 @@ func (s *Server) transcodeHeic(c *gin.Context, id string, data []byte) ([]byte, 
 		os.Remove(tmp)
 		return nil, err
 	}
-	if cmdOut, err := exec.CommandContext(c.Request.Context(), "magick", in.Name(), tmp).CombinedOutput(); err != nil {
+	if cmdOut, err := exec.CommandContext(c.Request.Context(), "magick", in.Name(), "JPEG:"+tmp).CombinedOutput(); err != nil {
 		os.Remove(tmp)
 		return nil, fmt.Errorf("transcode the heic original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
 	}

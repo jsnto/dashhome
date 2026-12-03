@@ -2560,14 +2560,26 @@ func heicFixtureBytes(brand string) []byte {
 	return append(b, []byte("payload-heic-bytes")...)
 }
 
-// installFakeMagick puts a fake `magick` at the front of PATH: it marks
-// its output (so a test can tell the transcoded bytes from the original)
-// and appends a line to countFile per invocation (the cache test asserts
-// the transcode runs once, not per request).
+// installFakeMagick puts a fake `magick` at the front of PATH: it honors
+// the format-prefixed output spec (JPEG:<file> — ImageMagick takes the
+// output format from that prefix; a bare path would fall back to the
+// input's format, so the fake refuses it, which is the contract the
+// route must meet), marks the output (so a test can tell the transcoded
+// bytes from the original), and appends a line to countFile per
+// successful invocation (the cache test asserts the transcode runs once,
+// not per request).
 func installFakeMagick(t *testing.T, countFile string) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\necho TRANS >> \"$2\"\ncat \"$1\" >> \"$2\"\necho called >> " + countFile + "\n"
+	script := "#!/bin/sh\n" +
+		"case $2 in\n" +
+		"  JPEG:*) ;;\n" +
+		"  *) echo \"fake magick: output format not forced (want JPEG:<file>)\" >&2; exit 1 ;;\n" +
+		"esac\n" +
+		"out=${2#JPEG:}\n" +
+		"echo TRANS >> \"$out\"\n" +
+		"cat \"$1\" >> \"$out\"\n" +
+		"echo called >> " + countFile + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "magick"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
