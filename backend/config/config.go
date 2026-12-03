@@ -62,11 +62,11 @@ type Board struct {
 	// frontend persists one (PUT /api/config/modules).
 	Modules json.RawMessage `json:"modules,omitempty"`
 	// Immich configures the Immich module's slideshow (board.immich): the
-	// server address, the image source, the API key, the interval, the
-	// shuffle. An absent section (board files predating the module) or an
-	// empty address repairs to the documented defaults (the home-lab
-	// server's address, all images, eight seconds, shuffle on); an
-	// explicit address always wins.
+	// server address, the slide source, the API key, the interval, the
+	// shuffle, the videos mix. An absent section (board files predating
+	// the module) or an empty address repairs to the documented defaults
+	// (the home-lab server's address, all photos and videos, eight
+	// seconds, shuffle on, videos on); an explicit address always wins.
 	Immich *ImmichSettings `json:"immich,omitempty"`
 }
 
@@ -302,12 +302,12 @@ func (c *Config) SetHAEmbed(embed *HAEmbed) error {
 }
 
 // ImmichSettings configures the Immich module's slideshow: the Immich
-// server the images come from (an empty address resolves to the home-lab
+// server the slides come from (an empty address resolves to the home-lab
 // default, ImmichDefaultURL), the optional API key the backend presents
-// to the server, the source (all of the library's images, or one album),
-// the interval between slides, and the shuffle. The board file is a
-// freehand-editable surface, so the effective accessor repairs a stored
-// section to a valid setting.
+// to the server, the source (all of the library's photos and videos, or
+// one album), the interval between slides, the shuffle, and the videos
+// mix. The board file is a freehand-editable surface, so the effective
+// accessor repairs a stored section to a valid setting.
 type ImmichSettings struct {
 	// URL is the Immich server's base URL (e.g. http://10.10.20.210:2283).
 	// Empty resolves to ImmichDefaultURL.
@@ -315,17 +315,18 @@ type ImmichSettings struct {
 	// APIKey is the optional Immich API key the backend presents to the
 	// server (the X-Api-Key header; nil = the server is open access). It
 	// is held server-side only: the board surface blanks it (reporting
-	// only APIKeySet), the slideshow's images load through the
-	// dashboard's backend image route, and the key never reaches the
-	// browser.
+	// only APIKeySet), the slideshow's slides load through the
+	// dashboard's backend image and video routes, and the key never
+	// reaches the browser.
 	APIKey *string `json:"api_key,omitempty"`
 	// APIKeySet is the masked board-surface view of APIKey (boardJSON
 	// blanks the key itself and reports only whether one is stored). It
 	// is derived on the way out and never persisted: a stored section
 	// holds the key itself, and normalizeImmich drops the flag.
 	APIKeySet bool `json:"api_key_set,omitempty"`
-	// Source selects the slideshow's images: ImmichSourceAll (the
-	// library's most recent images) or ImmichSourceAlbum (one album).
+	// Source selects the slideshow's slides: ImmichSourceAll (the
+	// library's most recent photos and videos) or ImmichSourceAlbum
+	// (one album).
 	Source string `json:"source"`
 	// AlbumID is the album's ID when Source is ImmichSourceAlbum.
 	AlbumID string `json:"album_id,omitempty"`
@@ -900,9 +901,10 @@ func (c *Config) HAEntityLabel(id, friendlyName string) string {
 // ImmichSettings returns the effective Immich module settings: the stored
 // board.immich repaired to a valid setting (an absent section, or an
 // empty address, repairs to the defaults: the home-lab server's address,
-// all images, eight seconds, shuffle on). The address and the API key are
-// resolved on use, so a value changed in the settings UI takes effect
-// without a restart. Safe to read while the board mutates.
+// all photos and videos, eight seconds, shuffle on, videos on). The
+// address and the API key are resolved on use, so a value changed in the
+// settings UI takes effect without a restart. Safe to read while the
+// board mutates.
 func (c *Config) ImmichSettings() ImmichSettings {
 	c.boardMu.RLock()
 	defer c.boardMu.RUnlock()

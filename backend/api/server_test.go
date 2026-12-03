@@ -2746,8 +2746,9 @@ func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
 // output (the TRANS marker, as the fake magick), records its full
 // argument vector in argsFile (the tests assert the format-forcing and
 // codec arguments — the oracle the real CLI honors), and counts its
-// calls in countFile.
-func installFakeFFmpeg(t *testing.T, codecFile, countFile, argsFile string) {
+// calls in countFile. It returns the fake dir so a caller can compose
+// PATH against it.
+func installFakeFFmpeg(t *testing.T, codecFile, countFile, argsFile string) string {
 	t.Helper()
 	dir := t.TempDir()
 	ffprobe := "#!/bin/sh\n" +
@@ -2764,6 +2765,7 @@ func installFakeFFmpeg(t *testing.T, codecFile, countFile, argsFile string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
 }
 
 func ffmpegCallCount(t *testing.T, countFile string) int {
@@ -2917,6 +2919,7 @@ func TestImmichVideoProbeAndTranscodeFailuresDegrade(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.DataDir = t.TempDir()
 	orig := []byte("video-original-bytes")
+	origPath := os.Getenv("PATH")
 
 	// A probe failure (the ffprobe CLI is absent): the original streams
 	// through.
@@ -2939,17 +2942,21 @@ func TestImmichVideoProbeAndTranscodeFailuresDegrade(t *testing.T) {
 	}
 
 	// A transcode failure (ffmpeg fails): the original streams through.
+	// PATH is composed against the pristine one (subcase 1's empty-PATH
+	// replace is still in effect, restored only at test end): the probe
+	// succeeds and the failing ffmpeg shadows the fake one, so the
+	// transcode genuinely fails.
 	{
 		codec := filepath.Join(t.TempDir(), "codec")
 		os.WriteFile(codec, []byte("hevc\n"), 0o644)
 		count := filepath.Join(t.TempDir(), "calls")
-		installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
+		fakeDir := installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
 		// A failing ffmpeg (the real CLI fails on a corrupt original).
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+fakeDir+string(os.PathListSeparator)+origPath)
 		r := newServer(t, cfg, nil, nil, nil, nil, nil,
 			&fakeImmich{origType: "video/quicktime", origBytes: orig})
 		w := do(r, "GET", "/api/immich/video/v5", nil, nil)
