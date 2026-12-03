@@ -73,13 +73,14 @@ export default function ImmichModuleConfig({
       })
   }
 
-  // The picker loads the album list once on mount (against the saved
-  // address); Refresh re-loads it — also against the saved address (the
-  // typed one is listed only once it is saved).
+  // The picker loads the album list on mount and re-loads it whenever
+  // the SAVED address changes (a save that changes the address must not
+  // leave the previous server's list behind); Refresh re-loads it
+  // manually — always against the saved address (a typed address is
+  // listed only once it is saved).
   useEffect(() => {
     loadAlbums()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [savedUrl])
 
   const save = (e: FormEvent) => {
     e.preventDefault()

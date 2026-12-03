@@ -129,6 +129,7 @@ function stubModuleApis(initial: ApiBoard) {
   // exposes it, so the stub keeps it apart from the board.
   const initialKey = initial.immich?.api_key
   let immichKey = typeof initialKey === 'string' ? initialKey : ''
+  let albumsCalls = 0
   const savedImmichUrl = () => {
     const u = board.immich?.url
     return typeof u === 'string' && u.trim() !== '' ? u.trim() : DEFAULT_IMMICH_URL
@@ -169,12 +170,13 @@ function stubModuleApis(initial: ApiBoard) {
       return json({ dashboards: [{ url_path: 'energy', title: 'Energy' }] })
     }
     if (url === '/api/immich/albums') {
+      albumsCalls++
       return json({ albums: albumsByServer[savedImmichUrl()] ?? [] })
     }
     return json({ error: 'not_configured', detail: 'integration not configured' }, 503)
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { board, calls, responses }
+  return { board, calls, responses, albumsCalls: () => albumsCalls }
 }
 
 /** The module row in the Modules section (menu-bar order: Calendar, Home
@@ -435,7 +437,7 @@ describe('settings: the Modules page', () => {
   })
 
   it('the Immich configuration saves the address, source, interval, and shuffle', async () => {
-    const { board, calls, responses } = stubModuleApis(fixtureConfig.board)
+    const { board, calls, responses, albumsCalls } = stubModuleApis(fixtureConfig.board)
     renderPanelLive(fixtureConfig)
 
     // Expand the Immich row's configuration (the fourth row).
@@ -509,16 +511,19 @@ describe('settings: the Modules page', () => {
     expect(firstSave?.immich).not.toHaveProperty('api_key')
     expect(firstSave?.immich?.api_key_set).toBe(true)
 
-    // The address is saved now: the picker refreshes against it and
-    // lists that server's albums (replacing the default server's).
+    // The address is saved now: the SAVED address changed, so the picker
+    // re-fetches automatically (no manual Refresh) and lists that
+    // server's albums (replacing the default server's).
     fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
-    expect(
-      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
-    ).toBe(false)
-    fireEvent.click(within(row).getByRole('button', { name: 'Refresh albums' }))
     await within(row).findByText('Beach (5)')
     expect(within(row).queryByText('Vacation (12)')).toBeNull()
     expect(within(row).getByText('1 album on the server.')).toBeTruthy()
+    // The re-fetch was a real re-request (the mount load plus the
+    // saved-address change — no manual Refresh was clicked).
+    expect(albumsCalls()).toBe(2)
+    expect(
+      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
 
     // Pick the album and save the complete section: the untouched key is
     // kept (the body sends null), the answer still reports it set.

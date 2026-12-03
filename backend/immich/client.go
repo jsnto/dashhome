@@ -1,20 +1,27 @@
 // Package immich is a minimal read-only Immich client: the album list,
 // the slideshow's image lists, and one image's bytes (the backend image
-// route's upstream call), over the server's documented v1 REST API. Like
-// the HA dashboard embed, the dashboard reaches the server from the
-// backend; the images stream to the browser through the dashboard's own
-// image route, so the optional API key — held in the settings and sent
-// only by this client — never reaches the browser.
+// route's upstream call), over the server's v1 REST API. The upstream
+// contract is pinned to the official Immich openapi spec (immich-app/
+// immich v2.2.1, open-api/immich-openapi-specs.json — the same shapes
+// hold in v1.119.1, v1.131.0, and v3.4.2), mounted under /api/v1 by the
+// server: GET /albums, GET /albums/{id} (the assets inline),
+// POST /search/metadata (MetadataSearchDto order/size/page body), and
+// GET /assets/{id}/original. Like the HA dashboard embed, the dashboard
+// reaches the server from the backend; the images stream to the browser
+// through the dashboard's own image route, so the optional API key —
+// held in the settings and sent only by this client — never reaches the
+// browser.
 package immich
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
 )
@@ -35,8 +42,8 @@ type Album struct {
 // endpoint the backend's image route streams through).
 type Slide struct {
 	ID string `json:"id"`
-	// CreatedAt is the image's file-creation date (known for the album
-	// source; the global search result carries no date).
+	// CreatedAt is the image's file-creation date (both sources carry
+	// it; absent when the server sends none).
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
@@ -105,14 +112,39 @@ func (c *Client) base() (*url.URL, error) {
 	return u, nil
 }
 
-// getJSON fetches u and decodes the JSON response into into, with the
-// module's error surface: an auth failure (check the API key), or a
-// generic upstream error (status + short body) for everything else. The
+// maxSearchSize is the spec's MetadataSearchDto.size maximum (the
+// search page cap).
+const maxSearchSize = 1000
+
+// getJSON issues a GET and decodes the JSON response into into (the
+// spec's read-only endpoints that take no body), with the module's
+// error surface: an auth failure (check the API key), or a generic
+// upstream error (status + short body) for everything else. The
 // optional API key rides along as the X-Api-Key header.
 func (c *Client) getJSON(ctx context.Context, u *url.URL, into any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	return c.requestJSON(ctx, http.MethodGet, u, nil, into)
+}
+
+// requestJSON issues a JSON request (a GET with no body, or a POST with
+// the JSON body) and decodes the response into into, with the module's
+// error surface: an auth failure (check the API key), or a generic
+// upstream error (status + short body) for everything else. The
+// optional API key rides along as the X-Api-Key header.
+func (c *Client) requestJSON(ctx context.Context, method string, u *url.URL, body any, into any) error {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("encode immich request: %w", err)
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
 	setAPIKey(req, c.Settings().APIKey)
@@ -127,8 +159,8 @@ func (c *Client) getJSON(ctx context.Context, u *url.URL, into any) error {
 		return fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("immich returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("immich returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
 		return fmt.Errorf("decode immich response: %w", err)
@@ -148,17 +180,19 @@ func setAPIKey(req *http.Request, key string) {
 // photo, comfortably above any home-lab full-size image).
 const maxImageBytes = 64 << 20
 
-// Image fetches one image's bytes from the server (the backend image
-// route's upstream call): the browser loads the slideshow's images through
-// the dashboard's own route, and this call is where the optional API key
-// rides — the key never reaches the browser.
+// Image fetches one image's bytes from the server (GET
+// /api/v1/assets/{id}/original, the spec's binary response — the
+// backend image route's upstream call): the browser loads the
+// slideshow's images through the dashboard's own route, and this call
+// is where the optional API key rides — the key never reaches the
+// browser.
 func (c *Client) Image(ctx context.Context, id string) (contentType string, body []byte, err error) {
 	base, err := c.base()
 	if err != nil {
 		return "", nil, err
 	}
 	u := *base
-	u.Path = "/api/v1/assets/image/" + url.PathEscape(id)
+	u.Path = "/api/v1/assets/" + url.PathEscape(id) + "/original"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", nil, err
@@ -190,7 +224,9 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 
 type rawAlbum struct {
 	ID         string `json:"id"`
-	Name       string `json:"name"`
+	// Name comes from the spec's albumName field (AlbumResponseDto has
+	// no "name" field).
+	Name       string `json:"albumName"`
 	AssetCount int    `json:"assetCount"`
 }
 
@@ -216,17 +252,9 @@ func (c *Client) Albums(ctx context.Context) ([]Album, error) {
 	return out, nil
 }
 
-// rawImage is one image entry from either of the Slides sources (an album
-// asset or a global search result), normalized to the fields the slides
-// need.
-type rawImage struct {
-	ID   string
-	At   *time.Time
-}
-
-// Slides returns up to limit slideshow images: the assets of albumID, or
-// (empty albumID) the library's most recent images. The server orders the
-// list by creation date, newest first.
+// Slides returns up to limit slideshow images: the assets of albumID,
+// or (empty albumID) the library's most recent images. The list is
+// ordered by file-creation date, newest first.
 func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide, error) {
 	if limit <= 0 {
 		limit = SlideshowLimit
@@ -241,95 +269,83 @@ func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide
 	return c.librarySlides(ctx, u, limit)
 }
 
+// rawAsset is one asset entry of the spec's AssetResponseDto (the
+// fields the slides need), as carried by both Slides sources (an
+// album's assets or the search response's items).
 type rawAsset struct {
 	ID            string     `json:"id"`
 	Type          string     `json:"type"`
 	FileCreatedAt *time.Time `json:"fileCreatedAt"`
 }
 
-// albumSlides lists an album's image assets (GET
-// /api/v1/album/{id}/assets), newest first.
+// albumSlides lists an album's image assets (GET /api/v1/albums/{id};
+// the spec's AlbumResponseDto carries the assets inline — the endpoint
+// takes no limit or ordering, so the client orders and caps).
 func (c *Client) albumSlides(ctx context.Context, base *url.URL, albumID string, limit int) ([]Slide, error) {
 	u := *base
-	u.Path = "/api/v1/album/" + url.PathEscape(albumID) + "/assets"
-	q := u.Query()
-	q.Set("limit", strconv.Itoa(limit))
-	q.Set("orderBy", "fileCreatedAt")
-	q.Set("order", "desc")
-	u.RawQuery = q.Encode()
+	u.Path = "/api/v1/albums/" + url.PathEscape(albumID)
 
-	var raw []rawAsset
+	var raw struct {
+		Assets []rawAsset `json:"assets"`
+	}
 	if err := c.getJSON(ctx, &u, &raw); err != nil {
 		return nil, err
 	}
-	images := make([]rawImage, 0, len(raw))
-	for _, a := range raw {
-		if !isImageType(a.Type) {
-			continue
-		}
-		images = append(images, rawImage{ID: a.ID, At: a.FileCreatedAt})
-	}
-	return c.buildSlides(images)
+	return c.buildSlides(limit, raw.Assets)
 }
 
-// rawSearchImage is one entry of the global image search (GET
-// /api/v1/search/images): the asset's id (and, for image assets, the
-// same id as imageId).
-type rawSearchImage struct {
-	ID      string `json:"id"`
-	Type    string `json:"type"`
-	ImageID string `json:"imageId"`
-}
-
-// librarySlides lists the library's most recent images (GET
-// /api/v1/search/images), newest first.
+// librarySlides lists the library's most recent images (POST
+// /api/v1/search/metadata; the spec's MetadataSearchDto order/size/page
+// body, the SearchResponseDto's assets — paged under assets.items).
 func (c *Client) librarySlides(ctx context.Context, base *url.URL, limit int) ([]Slide, error) {
 	u := *base
-	u.Path = "/api/v1/search/images"
-	q := u.Query()
-	q.Set("limit", strconv.Itoa(limit))
-	q.Set("type", "all")
-	q.Set("size", "L")
-	q.Set("sortField", "fileCreatedAt")
-	q.Set("order", "desc")
-	u.RawQuery = q.Encode()
+	u.Path = "/api/v1/search/metadata"
+	size := limit
+	if size > maxSearchSize {
+		size = maxSearchSize
+	}
 
-	var raw []rawSearchImage
-	if err := c.getJSON(ctx, &u, &raw); err != nil {
+	var raw struct {
+		Assets struct {
+			Items []rawAsset `json:"items"`
+		} `json:"assets"`
+	}
+	body := map[string]any{"order": "desc", "size": size, "page": 1}
+	if err := c.requestJSON(ctx, http.MethodPost, &u, body, &raw); err != nil {
 		return nil, err
 	}
-	images := make([]rawImage, 0, len(raw))
-	for _, a := range raw {
+	return c.buildSlides(limit, raw.Assets.Items)
+}
+
+// buildSlides turns a source's asset entries into up to limit slides,
+// newest first: the image-type assets by file-creation date (assets
+// without a date keep their server order, after the dated ones). The
+// slide's ID addresses the image endpoint the backend's image route
+// streams through; the browser-facing URL is assembled by the API
+// layer.
+func (c *Client) buildSlides(limit int, assets []rawAsset) ([]Slide, error) {
+	sort.SliceStable(assets, func(i, j int) bool {
+		a, b := assets[i].FileCreatedAt, assets[j].FileCreatedAt
+		return a != nil && (b == nil || a.After(*b))
+	})
+	out := make([]Slide, 0, limit)
+	for _, a := range assets {
 		if !isImageType(a.Type) {
 			continue
 		}
-		// The image endpoint is addressed by the image id; the search
-		// result carries it (falling back to the asset id).
-		id := strings.TrimSpace(a.ImageID)
-		if id == "" {
-			id = strings.TrimSpace(a.ID)
-		}
-		images = append(images, rawImage{ID: id})
-	}
-	return c.buildSlides(images)
-}
-
-// buildSlides turns normalized image entries into slides (the slide's ID
-// addresses the image endpoint the backend's image route streams
-// through; the browser-facing URL is assembled by the API layer).
-func (c *Client) buildSlides(images []rawImage) ([]Slide, error) {
-	out := make([]Slide, 0, len(images))
-	for _, im := range images {
-		id := strings.TrimSpace(im.ID)
+		id := strings.TrimSpace(a.ID)
 		if id == "" {
 			continue
 		}
 		s := Slide{ID: id}
-		if im.At != nil {
-			t := *im.At
+		if a.FileCreatedAt != nil {
+			t := *a.FileCreatedAt
 			s.CreatedAt = &t
 		}
 		out = append(out, s)
+		if len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }
