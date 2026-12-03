@@ -5,8 +5,8 @@ import { enabledModules, type ModuleId, type ModulesState } from '../modules'
 export const ICONS = {
   home: (
     <svg
-      width="17"
-      height="17"
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -20,8 +20,8 @@ export const ICONS = {
   ),
   calendar: (
     <svg
-      width="17"
-      height="17"
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -34,8 +34,8 @@ export const ICONS = {
   ),
   home_assistant: (
     <svg
-      width="17"
-      height="17"
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -48,8 +48,8 @@ export const ICONS = {
   ),
   hermes: (
     <svg
-      width="17"
-      height="17"
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -77,8 +77,8 @@ export const ICONS = {
   ),
   settings: (
     <svg
-      width="17"
-      height="17"
+      width="20"
+      height="20"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -94,9 +94,25 @@ export const ICONS = {
 export type MenuView = 'home' | ModuleId
 
 /**
- * The bottom menu bar: one button for the dashboard home, one per
- * installed (enabled) module — tapping a module's button switches the
- * view to that module's page — and the Settings button. It is the app's
+ * The tile sub-labels (the short hint under each tile's label, the
+ * reference's "calendar · photos" / "tasks · verses"). Presentation only:
+ * the labels stay the modules' display names.
+ */
+const SUB_LABELS: Record<MenuView | 'settings', string> = {
+  home: 'the dashboard',
+  calendar: 'events · month',
+  home_assistant: 'tiles · dashboard',
+  hermes: 'chat · voice',
+  immich: 'photos · slideshow',
+  settings: 'appearance · services',
+}
+
+/**
+ * The bottom menu bar, as the wall's row of module tiles: one deep-green
+ * tile for the dashboard home, one per installed (enabled) module -
+ * tapping a tile switches the view to that module's page - and the
+ * Settings tile. Each tile carries a gold icon, a small-caps serif label,
+ * and a sub-label; the active tile carries a gold glow. It is the app's
  * only navigation (the views are full pages, not board tiles).
  */
 export default function BottomBar({
@@ -116,6 +132,7 @@ export default function BottomBar({
   const item = (
     active: boolean,
     label: string,
+    sub: string,
     icon: ReactNode,
     onClick: () => void,
     key?: string,
@@ -128,18 +145,31 @@ export default function BottomBar({
       onClick={onClick}
     >
       {icon}
-      <span>{label}</span>
+      <span className="bar-text">
+        <span className="bar-label">{label}</span>
+        {/* The sub-label is decorative: the tile's accessible name stays
+            the label (tests and screen readers both key on it). */}
+        <span className="bar-sub" aria-hidden="true">
+          {sub}
+        </span>
+      </span>
     </button>
   )
 
   return (
     <nav className="bottombar" aria-label="Dashboard navigation">
-      {item(view === 'home', 'Home', ICONS.home, onHome)}
+      {item(view === 'home', 'Home', SUB_LABELS.home, ICONS.home, onHome)}
       {enabledModules(modules).map((m) =>
-        item(view === m.id, m.label, ICONS[m.id], () => onModule(m.id), m.id),
+        item(
+          view === m.id,
+          m.label,
+          SUB_LABELS[m.id],
+          ICONS[m.id],
+          () => onModule(m.id),
+          m.id,
+        ),
       )}
-      <span className="bar-spacer" />
-      {item(false, 'Settings', ICONS.settings, onSettings)}
+      {item(false, 'Settings', SUB_LABELS.settings, ICONS.settings, onSettings)}
     </nav>
   )
 }

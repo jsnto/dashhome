@@ -24,7 +24,11 @@ export default function Widget({
     <section className="card widget">
       <div className="card-head">
         <h2>
-          <span className="widget-module">{moduleLabel}</span> {title}
+          <span className="widget-module">{moduleLabel}</span>
+          <span className="widget-sep" aria-hidden="true">
+            ·
+          </span>{' '}
+          {title}
         </h2>
         {actions && <div className="card-head-actions">{actions}</div>}
       </div>

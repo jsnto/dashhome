@@ -1,47 +1,91 @@
+/* The family-portal wall theme. The default (dark) palette is the wall
+   itself: a warm dark green ground with a faint crosshatch, cream/ivory
+   cards with gold borders and small-caps serif gold-brown heads, gold
+   accents, and a bottom row of deep-green module tiles with gold icons.
+   The light theme is the day-side variant of the same family (a parchment
+   ground, ivory cards, bronze accents); the module tiles keep the deep
+   green in both - they are the look's anchor. Every color in the app
+   flows through these variables (see theme.ts for the switch). */
+
 :root {
-  --bg: #0f1420;
-  --bg-card: #161d2e;
-  --bg-card-2: #1b2438;
-  --border: #263048;
-  --text: #e6ebf5;
-  --text-dim: #93a0b8;
-  --accent: #4cc2ff;
-  --good: #8de04c;
-  --warn: #ffb84c;
-  --err: #ff6b81;
-  --radius: 14px;
+  --bg: #24423a;
+  /* the faint crosshatch over the ground (the reference's woven texture) */
+  --bg-hatch: rgba(236, 229, 203, 0.05);
+  --bg-card: #f4ecd8;
+  --bg-card-2: #e9dfc5;
+  --border: #b39a63;
+  --border-soft: color-mix(in srgb, var(--border) 45%, transparent);
+  --text: #f0e8d2;
+  --text-dim: #b5a988;
+  /* the accent on the green ground (bright gold) and inside the cream
+     cards (a bronze dark enough to read on ivory) */
+  --accent: #dfb54f;
+  --accent-ink: #7b5c20;
+  /* the card heads' small-caps gold-brown */
+  --card-head: #7d5f22;
+  /* the ink inside the cream cards */
+  --ink: #3a3222;
+  --ink-dim: #6d5f3a;
+  --good: #34603f;
+  --warn: #7f5512;
+  --err: #96382d;
+  --radius: 12px;
   /* the HA toggle button's state colors (dark theme): the switch ON reads
-     as a dark button, the switch OFF as a bright one */
-  --ha-toggle-on-bg: #0a0f1a;
-  --ha-toggle-on-fg: #e6ebf5;
-  --ha-toggle-off-bg: #f2f6fd;
-  --ha-toggle-off-fg: #101623;
-  /* the Hermes orb (the voice chat button) */
-  --orb-1: #7b5cff;
-  --orb-2: #4cc2ff;
+     as the deep wall green (offering the turn-off), the switch OFF as
+     cream (offering the turn-on) */
+  --ha-toggle-on-bg: #24423a;
+  --ha-toggle-on-fg: #f0e8d2;
+  --ha-toggle-off-bg: #f4ecd8;
+  --ha-toggle-off-fg: #3a3222;
+  /* the Hermes orb (the voice chat button): a gold orb */
+  --orb-1: #b8862c;
+  --orb-2: #e9c96e;
+  /* the module tiles (the bottom row): deep green with a gold frame, in
+     both themes */
+  --tile-bg: #2c4c41;
+  --tile-on: #35594b;
+  --tile-border: #a3873f;
+  --tile-frame: rgba(163, 135, 63, 0.4);
+  --tile-accent: #dfb54f;
+  --tile-label: #f0e8d2;
+  --tile-sub: #c8b780;
+  --tile-glow: rgba(223, 181, 79, 0.45);
+  /* the header's gold rule */
+  --header-rule: rgba(201, 170, 94, 0.55);
+  /* the display type: the wall's serif (brand, clock, card heads, tiles) */
+  --serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
 }
 
-/* light theme: every color in the app flows through these variables */
+/* the day-side variant of the family: a warm parchment ground, ivory
+   cards, bronze accents. The module tiles keep the deep green (they are
+   defined once above, on :root). */
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg: #f2f5fa;
-  --bg-card: #ffffff;
-  --bg-card-2: #eef2f9;
-  --border: #d3dbe9;
-  --text: #1d2537;
-  --text-dim: #5b6a84;
-  --accent: #0a7dc2;
-  --good: #2e9e44;
-  --warn: #a8620a;
-  --err: #d63b56;
+  --bg: #e7e3cf;
+  --bg-hatch: rgba(64, 92, 71, 0.07);
+  --bg-card: #fbf6e7;
+  --bg-card-2: #f0e8d0;
+  --border: #c1a96f;
+  --text: #37452f;
+  --text-dim: #5f644d;
+  --accent: #9a7a28;
+  --accent-ink: #705421;
+  --card-head: #7d5f22;
+  --ink: #3a3222;
+  --ink-dim: #6d5f3a;
+  --good: #32603e;
+  --warn: #7f5512;
+  --err: #96382d;
   /* the HA toggle button's state colors (light theme) */
-  --ha-toggle-on-bg: #101623;
-  --ha-toggle-on-fg: #f2f6fd;
-  --ha-toggle-off-bg: #ffffff;
-  --ha-toggle-off-fg: #101623;
+  --ha-toggle-on-bg: #2c4c41;
+  --ha-toggle-on-fg: #f0e8d2;
+  --ha-toggle-off-bg: #fbf6e7;
+  --ha-toggle-off-fg: #3a3222;
   /* the Hermes orb (light theme) */
-  --orb-1: #6a4fe0;
-  --orb-2: #0a7dc2;
+  --orb-1: #a87f28;
+  --orb-2: #d9b458;
+  /* the header's gold rule */
+  --header-rule: rgba(163, 135, 63, 0.5);
 }
 
 :root[data-theme='dark'] {
@@ -61,7 +105,12 @@ body {
 }
 
 body {
-  background: var(--bg);
+  background-color: var(--bg);
+  /* the subtle crosshatch (the reference's woven ground): two diagonal
+     1px line lattices at a faint opacity */
+  background-image:
+    repeating-linear-gradient(45deg, var(--bg-hatch) 0 1px, transparent 1px 14px),
+    repeating-linear-gradient(-45deg, var(--bg-hatch) 0 1px, transparent 1px 14px);
   color: var(--text);
   font-family:
     -apple-system,
@@ -75,9 +124,10 @@ body {
   line-height: 1.45;
 }
 
-/* full-viewport app: the header on top, the current view (the dashboard
-   home or a module page) filling the middle and scrolling inside, and
-   the bottom menu bar pinned at the bottom */
+/* full-viewport app: the header on top (the module pages' brand bar; the
+   dashboard home carries its own wall header inside its content), the
+   current view filling the middle and scrolling inside, and the module
+   tiles row pinned at the bottom */
 .app {
   height: 100vh;
   height: 100dvh;
@@ -96,17 +146,30 @@ body {
   row-gap: 8px;
   padding: 6px 2px 12px;
   flex: none;
+  border-bottom: 1px solid var(--header-rule);
 }
 
+/* the brand: the serif small-caps wordmark over a letterspaced sub-label
+   (the reference's "THE BURROW / FAMILY PORTAL" composition) */
 .logo {
   margin: 0;
-  font-size: 26px;
+  font-family: var(--serif);
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  line-height: 1.15;
+  color: var(--accent);
 }
 
-.logo span {
-  color: var(--accent);
+.logo-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: var(--text-dim);
 }
 
 .head-actions {
@@ -116,29 +179,58 @@ body {
   gap: 12px;
 }
 
+/* the header's action buttons are gold-framed pills (the reference's
+   TIMER pill) rather than the cream card buttons */
+.head-actions .btn {
+  background: transparent;
+  border-color: var(--tile-border);
+  border-radius: 999px;
+  color: var(--accent);
+}
+
+:root[data-theme='light'] .head-actions .btn {
+  color: var(--accent-ink);
+}
+
+.head-actions .btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+:root[data-theme='light'] .head-actions .btn:hover:not(:disabled) {
+  color: var(--accent-ink);
+  border-color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent-ink) 10%, transparent);
+}
+
+:root[data-theme='light'] .logo,
+:root[data-theme='light'] .home-seconds {
+  color: var(--accent-ink);
+}
+
 .dot {
   font-size: 11.5px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
-  background: var(--bg-card);
+  border: 1px solid var(--border-soft);
+  color: var(--ink-dim);
+  background: var(--bg-card-2);
   white-space: nowrap;
 }
 
 .dot.ok {
   color: var(--good);
-  border-color: rgba(141, 224, 76, 0.4);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
 }
 
 .dot.off {
-  color: var(--text-dim);
-  opacity: 0.7;
+  color: var(--ink-dim);
 }
 
 .dot.warn {
   color: var(--warn);
-  border-color: rgba(255, 184, 76, 0.4);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 .dot.warn a {
@@ -146,14 +238,14 @@ body {
   text-decoration: underline;
 }
 
-/* the current view: fills the space between the header and the bottom
-   menu bar and scrolls inside when its content is taller */
+/* the current view: fills the space between the header and the module
+   tiles row and scrolls inside when its content is taller */
 .content {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 2px;
+  padding: 0 2px;
 }
 
 /* --- the dashboard home (the main page) -------------------------------- */
@@ -161,49 +253,103 @@ body {
 .home {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   padding: 10px 4px 18px;
 }
 
-/* the date and time: the home page's quick-view information */
+/* the wall header: the brand at the left, the quick-view integration
+   status in the center, and the large date + clock at the right, over a
+   gold rule (the reference's header composition - brand, timer/weather,
+   date + clock - mapped onto the home's content). It stays pinned while
+   the widgets scroll. */
+.home-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 8px 2px 12px;
+  border-bottom: 1px solid var(--header-rule);
+  background-color: var(--bg);
+  background-image:
+    repeating-linear-gradient(45deg, var(--bg-hatch) 0 1px, transparent 1px 14px),
+    repeating-linear-gradient(-45deg, var(--bg-hatch) 0 1px, transparent 1px 14px);
+}
+
+.home-brand {
+  flex: none;
+}
+
+/* the quick-view integration status, in the center of the wall header.
+   The pills ride the deep green (gold-framed) instead of the cream
+   card style used on the settings page. */
+.home-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 auto;
+}
+
+.home-status .dot {
+  background: var(--tile-bg);
+  border-color: var(--tile-frame);
+  color: var(--tile-sub);
+  font-size: 12.5px;
+  font-variant: small-caps;
+  letter-spacing: 0.6px;
+  padding: 4px 12px;
+}
+
+.home-status .dot.ok {
+  color: var(--tile-accent);
+  border-color: color-mix(in srgb, var(--tile-accent) 55%, transparent);
+}
+
+.home-status .dot.off {
+  color: var(--tile-sub);
+}
+
+/* the date and time, at the right of the wall header: the date in serif
+   over/beside the large serif clock (the reference's "Saturday 28
+   November  11:39 AM") */
 .home-clock {
-  text-align: center;
-  padding: 14px 0 2px;
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
 }
 
 .home-date {
-  font-size: 17px;
-  font-weight: 600;
+  font-family: var(--serif);
+  font-size: 21px;
   color: var(--text-dim);
   letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 
 .home-time {
-  font-size: 64px;
-  font-weight: 700;
-  line-height: 1.1;
+  font-family: var(--serif);
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
   letter-spacing: 1px;
+  white-space: nowrap;
 }
 
 .home-seconds {
-  font-size: 30px;
-  font-weight: 600;
+  font-size: 26px;
+  font-weight: 500;
   color: var(--accent);
-}
-
-/* the quick-view integration status row */
-.home-status {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 /* the widget slots: one card per enabled module widget */
 .home-widgets {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 14px;
   align-items: start;
 }
@@ -225,13 +371,16 @@ body {
   gap: 8px;
 }
 
+/* the widget head: the module's name (bright bronze), a separator, and
+   the widget's label, in the card head's small-caps serif */
 .widget-module {
-  font-size: 10.5px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--accent);
-  margin-right: 4px;
+  color: var(--accent-ink);
+}
+
+.widget-sep {
+  color: var(--ink-dim);
+  margin: 0 5px 0 3px;
 }
 
 /* the Calendar widget's upcoming-events list */
@@ -246,23 +395,27 @@ body {
   align-items: baseline;
   gap: 8px;
   padding: 5px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .widget-event:last-child {
   border-bottom: none;
 }
 
+/* the event's time: the reference's gold-brown serif times */
 .widget-event-when {
   flex: none;
   min-width: 104px;
-  font-size: 12px;
-  color: var(--text-dim);
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .widget-event-title {
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 14px;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -273,7 +426,7 @@ body {
 .widget-event-cal {
   flex: none;
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
 }
 
 /* the Home Assistant widget's tile rows */
@@ -288,7 +441,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 5px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .widget-ha-row:last-child {
@@ -298,7 +451,8 @@ body {
 .widget-ha-label {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 14px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -307,8 +461,9 @@ body {
 
 .widget-ha-state {
   flex: none;
-  font-size: 12.5px;
-  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
 }
 
@@ -326,7 +481,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
   padding-bottom: 6px;
 }
 
@@ -336,13 +491,15 @@ body {
 
 .widget-hermes-role {
   font-size: 10.5px;
-  color: var(--text-dim);
+  font-weight: 700;
+  color: var(--accent-ink);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.5px;
 }
 
 .widget-hermes-text {
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 13.5px;
   white-space: pre-wrap;
   word-break: break-word;
   display: -webkit-box;
@@ -362,7 +519,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 4px 2px 18px;
+  padding: 8px 2px 18px;
 }
 
 /* a single-card page (Calendar, Hermes): the card fills the area and
@@ -524,9 +681,9 @@ body {
   font-size: 14px;
   font-weight: 600;
   border-radius: 8px;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--bg);
+  border: 1px solid var(--accent-ink);
+  background: var(--accent-ink);
+  color: var(--bg-card);
   cursor: pointer;
   align-self: flex-start;
 }
@@ -542,10 +699,10 @@ body {
   cursor: default;
 }
 
-/* the button tile's toggle wears the switch's current state: ON (dark,
-   offering the turn-off) and OFF (bright, offering the turn-on); the
-   accent fill stays for a state that is neither. The per-theme tokens
-   keep both readings legible in either theme. */
+/* the button tile's toggle wears the switch's current state: ON (the deep
+   green, offering the turn-off) and OFF (the cream, offering the
+   turn-on); the bronze fill stays for a state that is neither. The
+   per-theme tokens keep both readings legible in either theme. */
 .ha-action.ha-action-on {
   background: var(--ha-toggle-on-bg);
   border-color: var(--ha-toggle-on-bg);
@@ -565,19 +722,21 @@ body {
 }
 
 .ha-state {
+  font-family: var(--serif);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: 0.5px;
+  color: var(--accent-ink);
 }
 
 .ha-updated {
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
 }
 
 .ha-entity {
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -604,9 +763,9 @@ body {
   padding: 6px 10px;
   font-size: 13px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   background: var(--bg-card-2);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .view-ha-badge {
@@ -617,8 +776,8 @@ body {
   letter-spacing: 0.5px;
   text-transform: uppercase;
   border-radius: 5px;
-  border: 1px solid var(--accent);
-  color: var(--accent);
+  border: 1px solid var(--accent-ink);
+  color: var(--accent-ink);
   vertical-align: middle;
 }
 
@@ -638,8 +797,8 @@ body {
 
 .btn {
   background: var(--bg-card-2);
-  color: var(--text);
-  border: 1px solid var(--border);
+  color: var(--ink);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
   padding: 5px 12px;
   font-size: 13px;
@@ -649,8 +808,8 @@ body {
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
 }
 
 .btn:disabled {
@@ -669,8 +828,8 @@ body {
 
 /* the pressed state (aria-pressed toggles) */
 .btn[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
   background: var(--bg-card-2);
 }
 
@@ -689,6 +848,12 @@ body {
   margin: 6px 0;
 }
 
+/* notes inside the cream cards (the widget notes, the settings notes)
+   take the card's muted ink instead of the ground's muted cream */
+.card .note {
+  color: var(--ink-dim);
+}
+
 .note.warn {
   color: var(--warn);
   display: flex;
@@ -705,77 +870,115 @@ body {
   color: var(--good);
 }
 
-/* --- the bottom menu bar ------------------------------------------------ */
+/* --- the module tiles (the bottom menu bar) ----------------------------- */
 
-/* one button for the dashboard home, one per installed module, and
-   Settings: the app's navigation. Tapping a module's button switches the
-   view to that module's page. */
+/* one deep-green tile for the dashboard home, one per installed module,
+   and Settings: the app's navigation (the reference's bottom row of
+   module tiles). Tapping a module's tile switches the view to that
+   module's page; the active tile carries a gold glow. */
 .bottombar {
   flex: none;
   display: flex;
   align-items: stretch;
-  gap: 4px;
-  margin-top: 10px;
-  padding: 5px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+  gap: 10px;
+  margin-top: 12px;
   position: relative;
   z-index: 5;
 }
 
 .bar-btn {
-  flex: 1 1 0;
-  max-width: 150px;
+  flex: 1 1 190px;
+  max-width: none;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 6px 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  background: transparent;
-  border: none;
-  border-radius: 10px;
+  gap: 13px;
+  padding: 11px 16px;
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  /* the reference's double gold frame: an inner hairline inset from the
+     border */
+  outline: 1px solid var(--tile-frame);
+  outline-offset: -5px;
+  border-radius: 12px;
   cursor: pointer;
   min-width: 0;
+  box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.65);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.bar-btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
-
-.bar-btn svg {
-  display: block;
+.bar-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .bar-btn:hover {
-  color: var(--text);
-  background: var(--bg-card-2);
+  border-color: var(--accent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .bar-btn.on {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--tile-on);
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent),
+    0 0 20px var(--tile-glow),
+    0 0 48px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-.bar-spacer {
-  flex: 1 1 0;
+.bar-btn svg {
+  flex: none;
+  display: block;
+  color: var(--tile-accent);
+}
+
+.bar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* the tile's label: the serif small-caps, letterspaced (the reference's
+   "THE DAY / FAMILY / THE HOUSE") */
+.bar-label {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant: small-caps;
+  letter-spacing: 1.4px;
+  color: var(--tile-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the tile's sub-label: the short hint under the label ("calendar ·
+   photos" in the reference) */
+.bar-sub {
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+  color: var(--tile-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-btn.on .bar-sub {
+  color: var(--tile-label);
 }
 
 /* --- the Hermes chat button (the floating orb) -------------------------- */
 
-/* The module's chat button: floating above the menu bar, available on
+/* The module's chat button: floating above the tiles row, available on
    every view. Tapping it opens the Siri-style voice overlay on top of
    the current page (which stays mounted and untouched). */
 .hermes-orb {
   position: fixed;
   right: 22px;
-  bottom: 78px;
+  bottom: 88px;
   z-index: 40;
   width: 54px;
   height: 54px;
@@ -785,7 +988,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--ink);
   background: linear-gradient(135deg, var(--orb-1), var(--orb-2));
   box-shadow: 0 6px 18px color-mix(in srgb, var(--orb-1) 45%, transparent);
   transition: transform 0.15s ease;
@@ -827,6 +1030,7 @@ body {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 20px;
+  color: var(--ink);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
 }
 
@@ -836,7 +1040,7 @@ body {
   right: 12px;
   padding: 2px 8px;
   font-size: 13px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -844,7 +1048,7 @@ body {
 }
 
 .chat-overlay-close:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* the orb inside the overlay: the listening toggle. It pulses while
@@ -858,7 +1062,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--ink);
   background: linear-gradient(135deg, var(--orb-1), var(--orb-2));
   transition: transform 0.15s ease;
 }
@@ -911,7 +1115,7 @@ body {
   min-height: 34px;
   padding: 8px 14px;
   background: var(--bg-card-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 12px;
   text-align: center;
 }
@@ -921,7 +1125,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--text-dim);
+  color: var(--accent-ink);
 }
 
 .chat-caption-text {
@@ -934,15 +1138,15 @@ body {
 }
 
 .chat-caption-q .chat-caption-text {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .chat-caption-a .chat-caption-text {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .chat-caption-text.muted {
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-style: italic;
 }
 
@@ -976,11 +1180,17 @@ body {
   overflow-x: hidden;
 }
 
+/* the cream/ivory card: the reference's card (a gold border on the green
+   ground, the small-caps serif gold-brown head) */
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 14px 16px 16px;
+  color: var(--ink);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 16px 34px -24px rgba(0, 0, 0, 0.6);
 }
 
 .card-head {
@@ -991,10 +1201,16 @@ body {
   margin-bottom: 10px;
 }
 
+/* the card's title: the serif small-caps, letterspaced, gold-brown (the
+   reference's "TODAY / TASKS / THIS WEEK" heads) */
 .card-head h2 {
   margin: 0;
-  font-size: 16px;
+  font-family: var(--serif);
+  font-size: 17.5px;
   font-weight: 600;
+  font-variant: small-caps;
+  letter-spacing: 1.6px;
+  color: var(--card-head);
 }
 
 /* actions pushed to the right side of a card's title row */
@@ -1015,8 +1231,8 @@ body {
 
 .tab {
   background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-dim);
+  border: 1px solid var(--border-soft);
+  color: var(--ink-dim);
   border-radius: 999px;
   padding: 4px 12px;
   font-size: 12.5px;
@@ -1024,9 +1240,9 @@ body {
 }
 
 .tab.on {
-  color: var(--text);
-  border-color: var(--accent);
-  background: rgba(76, 194, 255, 0.12);
+  color: var(--ink);
+  border-color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent-ink) 14%, transparent);
 }
 
 .tab:disabled {
@@ -1045,6 +1261,10 @@ body {
 }
 
 .month-title {
+  font-family: var(--serif);
+  font-variant: small-caps;
+  letter-spacing: 1.4px;
+  font-size: 18px;
   font-weight: 600;
   min-width: 150px;
   text-align: center;
@@ -1060,7 +1280,7 @@ body {
 .month-dow span {
   text-align: center;
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   padding: 2px 0;
 }
 
@@ -1073,7 +1293,7 @@ body {
 .cell {
   min-height: 74px;
   background: var(--bg-card-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
   padding: 4px 5px;
   cursor: pointer;
@@ -1084,7 +1304,7 @@ body {
 }
 
 .cell:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 .cell.out {
@@ -1092,21 +1312,21 @@ body {
 }
 
 .cell.sel {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent-ink);
+  box-shadow: 0 0 0 1px var(--accent-ink);
 }
 
 .cell-day {
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
 }
 
 /* Today's cell: a green tint so it reads as "now" and stays clearly
    apart from the accent-colored selection ring, the event chips, and
    the ordinary-day cells in both themes. */
 .cell.today {
-  background: color-mix(in srgb, var(--good) 16%, var(--bg-card-2));
-  border-color: color-mix(in srgb, var(--good) 55%, var(--border));
+  background: color-mix(in srgb, var(--good) 14%, var(--bg-card-2));
+  border-color: color-mix(in srgb, var(--good) 55%, var(--border-soft));
 }
 
 .cell.today .cell-day {
@@ -1118,13 +1338,17 @@ body {
   display: block;
   font-size: 10.5px;
   line-height: 1.25;
-  color: #10131c;
+  color: #241d10;
   background: var(--accent);
   border-radius: 4px;
   padding: 1.5px 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+:root[data-theme='light'] .chip {
+  background: var(--tile-accent);
 }
 
 .chip.inline {
@@ -1134,18 +1358,19 @@ body {
 
 .more {
   font-size: 10.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
 }
 
 .day-detail {
   margin-top: 10px;
-  border-top: 1px dashed var(--border);
+  border-top: 1px dashed var(--border-soft);
   padding-top: 8px;
 }
 
 .day-detail h4 {
   margin: 0 0 6px;
-  font-size: 13.5px;
+  font-family: var(--serif);
+  font-size: 15px;
 }
 
 .day-detail ul {
@@ -1158,13 +1383,13 @@ body {
 }
 
 .day-detail .when {
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-size: 12.5px;
   margin-left: 6px;
 }
 
 .day-detail em {
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-size: 12.5px;
   margin-left: 6px;
   font-style: normal;
@@ -1172,7 +1397,7 @@ body {
 
 .day-detail .desc {
   margin: 3px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-size: 12.5px;
   white-space: pre-wrap;
 }
@@ -1194,7 +1419,7 @@ body {
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   margin: 10px 0 4px;
 }
 
@@ -1207,19 +1432,20 @@ body {
   align-items: baseline;
   gap: 8px;
   padding: 4.5px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .schedule-time {
   flex: none;
   min-width: 108px;
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
 
 .schedule-title {
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 13.5px;
   font-weight: 600;
   min-width: 0;
   overflow: hidden;
@@ -1230,7 +1456,7 @@ body {
 .schedule-cal {
   flex: none;
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
 }
 
 /* Home Assistant: full dashboard in an iframe (fills the card body; the
@@ -1283,14 +1509,14 @@ body {
 
 .msg-role {
   font-size: 10.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
 .msg-text {
   background: var(--bg-card-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 10px;
   padding: 6px 10px;
   font-size: 13.5px;
@@ -1299,8 +1525,8 @@ body {
 }
 
 .msg.user .msg-text {
-  background: rgba(76, 194, 255, 0.14);
-  border-color: rgba(76, 194, 255, 0.35);
+  background: color-mix(in srgb, var(--accent-ink) 16%, var(--bg-card-2));
+  border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
 }
 
 .msg.error .msg-text {
@@ -1317,16 +1543,16 @@ body {
   flex: 1;
   min-width: 0;
   background: var(--bg-card-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
-  color: var(--text);
+  color: var(--ink);
   padding: 7px 10px;
   font-size: 13.5px;
   outline: none;
 }
 
 .chat-form input:focus {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 .chat-form .mic {
@@ -1338,7 +1564,7 @@ body {
 .chat-form .mic.listening {
   border-color: var(--err);
   color: var(--err);
-  background: rgba(255, 107, 107, 0.16);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
 }
 
 .chat-form .mic.listening:hover:not(:disabled) {
@@ -1386,26 +1612,28 @@ body {
   gap: 2px;
 }
 
+/* the sidebar chips sit inside the cream settings card, so they take
+   the card-ink palette; the active one stays gold-marked */
 .settings-nav button {
   text-align: left;
   padding: 7px 10px;
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .settings-nav button:hover {
-  background: var(--bg-card-2);
-  color: var(--text);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
 }
 
 .settings-nav button.on {
-  background: var(--bg-card-2);
-  color: var(--text);
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  color: var(--ink);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1422,13 +1650,15 @@ body {
   margin-top: 16px;
 }
 
+/* the section heads: the card head's serif small-caps gold-brown */
 .settings-section h3 {
   margin: 0 0 6px;
-  font-size: 12.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-dim);
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant: small-caps;
+  letter-spacing: 1.2px;
+  color: var(--card-head);
 }
 
 .settings-section .module-config-body h3 {
@@ -1442,7 +1672,7 @@ body {
   gap: 14px;
   flex-wrap: wrap;
   padding: 9px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .settings-section .settings-row:last-of-type {
@@ -1456,7 +1686,7 @@ body {
 
 .settings-row-desc {
   font-size: 12px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   margin-top: 2px;
   max-width: 440px;
 }
@@ -1468,7 +1698,7 @@ body {
 }
 
 .settings-interval-unit {
-  color: var(--text-dim);
+  color: var(--ink-dim);
   font-size: 13px;
 }
 
@@ -1485,30 +1715,29 @@ body {
   width: 280px;
   max-width: 100%;
   padding: 6px 10px;
-  font-size: 13px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   background: var(--bg-card-2);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .service-input:focus {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 .num-input {
   width: 84px;
   background: var(--bg-card-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
-  color: var(--text);
+  color: var(--ink);
   padding: 5px 8px;
   font-size: 13.5px;
   outline: none;
 }
 
 .num-input:focus {
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 /* --- the Modules settings page --------------------------------------------- */
@@ -1517,7 +1746,7 @@ body {
    (installed/removed, the widget option), and its configuration
    (expandable). */
 .module {
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   border-radius: 10px;
   padding: 12px 14px;
   margin-top: 10px;
@@ -1539,13 +1768,16 @@ body {
 }
 
 .module-name {
-  font-size: 14.5px;
+  font-family: var(--serif);
+  font-variant: small-caps;
+  letter-spacing: 0.8px;
+  font-size: 16px;
   font-weight: 700;
 }
 
 .module-desc {
   font-size: 12.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   max-width: 560px;
 }
 
@@ -1559,7 +1791,7 @@ body {
 .module-config {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed var(--border);
+  border-top: 1px dashed var(--border-soft);
 }
 
 .module-config-body {
@@ -1592,7 +1824,7 @@ body {
   flex: 1;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1611,7 +1843,7 @@ body {
   align-items: center;
   gap: 10px;
   padding: 9px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .view-row:last-of-type {
@@ -1625,7 +1857,7 @@ body {
 
 .view-size {
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   margin-top: 2px;
 }
 
@@ -1641,13 +1873,13 @@ body {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--text-dim);
+  color: var(--ink-dim);
   cursor: pointer;
   user-select: none;
 }
 
 .view-toggle input {
-  accent-color: var(--accent);
+  accent-color: var(--accent-ink);
   cursor: pointer;
 }
 
@@ -1664,6 +1896,6 @@ body {
 .card-scroll::-webkit-scrollbar-thumb,
 .chat-log::-webkit-scrollbar-thumb,
 .chat-caption-text::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--border-soft);
   border-radius: 4px;
 }

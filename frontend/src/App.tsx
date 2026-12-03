@@ -123,14 +123,21 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="top">
-        <h1 className="logo">
-          dash<span>home</span>
-        </h1>
-        <div className="head-actions">
-          <FullscreenButton />
-        </div>
-      </header>
+      {/* The brand bar is the module pages' header. The dashboard home
+          carries its own wall header (brand, the quick-view status, and
+          the large date + clock) inside its content, so the pages share
+          one look without a doubled header. */}
+      {currentView !== 'home' && (
+        <header className="top">
+          <h1 className="logo">
+            dash<span>home</span>
+            <span className="logo-sub">family dashboard</span>
+          </h1>
+          <div className="head-actions">
+            <FullscreenButton />
+          </div>
+        </header>
+      )}
 
       <main className="content">
         {cfg === null ? (
