@@ -174,7 +174,7 @@ describe('useSlideshowPreload', () => {
   })
 
   describe('a blob decision is dead with its blob (fm-6)', () => {
-    it('renders the route URL when the decision\'s blob has been evicted, never the revoked blob URL', async () => {
+    it("renders the route URL when the decision's blob has been evicted, never the revoked blob URL", async () => {
       // Staged fetches: each URL's preload settles only when the test
       // releases it, so the 4,096-byte photos land one at a time
       // against the 10,000-byte bound (at most 2 resident — the oldest
