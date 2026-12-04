@@ -5,21 +5,28 @@ import { nextHATileId, tileName } from '../../utils'
 
 /**
  * The Home Assistant module's configuration (Settings → Modules → Home
- * Assistant): the module's entity tiles (board.views.ha_tiles — a button
- * or a visual tile bound to one HA entity each, picked from
- * GET /api/ha/entities; saved through the existing board-views endpoint)
- * and the dashboard embed (board.ha_embed: which HA dashboard the module
- * page embeds, and whether the token rides in the embed URL — the token
- * itself is assembled server-side and never reaches the browser).
+ * Assistant): the module's connection settings (board.home_assistant —
+ * the server URL and the long-lived access token, saved through the
+ * module's settings endpoint; they override the .env values, and the
+ * token is held server-side only: the board surface reports only whether
+ * one is stored, and a save carries a set/clear statement), the module's
+ * entity tiles (board.views.ha_tiles — a button or a visual tile bound
+ * to one HA entity each, picked from GET /api/ha/entities; saved through
+ * the existing board-views endpoint) and the dashboard embed
+ * (board.ha_embed: which HA dashboard the module page embeds, and
+ * whether the token rides in the embed URL — the token itself is
+ * assembled server-side and never reaches the browser).
  */
 export default function HAModuleConfig({
   cfg,
   busy,
   onBoard,
+  onIntegrations,
 }: {
   cfg: ApiConfig
   busy: boolean
   onBoard?: (board: ApiBoard) => void
+  onIntegrations?: (integrations: ApiConfig['integrations']) => void
 }) {
   const tiles = cfg.board.views?.ha_tiles ?? []
   const [entities, setEntities] = useState<HAEntity[] | null>(null)
@@ -33,6 +40,15 @@ export default function HAModuleConfig({
   const [entity, setEntity] = useState('')
   const [kind, setKind] = useState<HAKind>('button')
   const [label, setLabel] = useState('')
+  // The connection settings draft (seeded from the masked board section:
+  // the URL value; the token is a set/clear field — the board surface
+  // reports only whether one is stored, and the input accepts a
+  // replacement or a clear).
+  const stored = cfg.board.home_assistant
+  const [connUrl, setConnUrl] = useState(stored?.url ?? '')
+  const [connToken, setConnToken] = useState({ value: '', dirty: false })
+  const connTokenSet = stored?.token_set === true
+  const [connSaving, setConnSaving] = useState(false)
   // The embed settings draft (seeded from the board; saved as a pair).
   const [embedPath, setEmbedPath] = useState(cfg.board.ha_embed?.url_path ?? '')
   const [embedToken, setEmbedToken] = useState(
@@ -87,6 +103,33 @@ export default function HAModuleConfig({
       on = false
     }
   }, [])
+
+  // The connection settings' dirty state (a URL change, or a changed
+  // token value — the untouched token sends null and keeps the stored
+  // one).
+  const connDirty = connUrl.trim() !== (stored?.url ?? '') || connToken.dirty
+
+  const saveConnection = () => {
+    if (busy || connSaving || !connDirty) return
+    setErr(null)
+    setConnSaving(true)
+    api
+      .setHomeAssistant({
+        url: connUrl.trim(),
+        token: connToken.dirty ? connToken.value : null,
+      })
+      .then((res) => {
+        setConnToken({ value: '', dirty: false })
+        onBoard?.(res.board)
+        onIntegrations?.(res.integrations)
+      })
+      .catch((e) =>
+        setErr(
+          e instanceof ApiError ? e : new ApiError(0, 'save_failed', String(e)),
+        ),
+      )
+      .finally(() => setConnSaving(false))
+  }
 
   // Persist the full ha_tiles list (the endpoint replaces the list). The
   // list renders from the board, so a failed save needs no rollback: the
@@ -154,6 +197,81 @@ export default function HAModuleConfig({
 
   return (
     <div className="module-config-body">
+      <h3>Connection</h3>
+      <p className="note">
+        Stored in the dashboard config file, where they override the .env values
+        (settings UI &gt; .env &gt; default). Changes are live on the next
+        request — no restart. The token shows only whether a value is stored;
+        saving a new value replaces the stored one.
+      </p>
+      <div className="settings-row">
+        <div>
+          <div className="settings-row-label">Server URL</div>
+          <div className="settings-row-desc">
+            Base URL of the Home Assistant server, e.g. https://ha.example.com.
+          </div>
+        </div>
+        <div className="service-field-inputs">
+          <input
+            className="service-input"
+            value={connUrl}
+            placeholder="https://ha.example.com"
+            disabled={busy || connSaving}
+            aria-label="Home Assistant server URL"
+            onChange={(e) => setConnUrl(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="settings-row">
+        <div>
+          <div className="settings-row-label">Access token</div>
+          <div className="settings-row-desc">
+            Long-lived access token (HA → Profile → Security). Held server-side
+            only — entering a token replaces the stored one, Clear removes it,
+            and leaving the field untouched keeps it.
+          </div>
+        </div>
+        <div className="service-field-inputs">
+          <span
+            className={`dot ${connTokenSet ? 'ok' : 'off'}`}
+            title={
+              connTokenSet ? 'Token stored (server-side)' : 'No token stored'
+            }
+          >
+            {connTokenSet ? 'Set' : 'Not set'}
+          </span>
+          <input
+            className="service-input"
+            type="password"
+            value={connToken.value}
+            placeholder="Access token"
+            disabled={busy || connSaving}
+            aria-label="Home Assistant access token"
+            onChange={(e) =>
+              setConnToken({ value: e.target.value, dirty: true })
+            }
+          />
+          {connTokenSet && (
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || connSaving}
+              onClick={() => setConnToken({ value: '', dirty: true })}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+      <button
+        className="btn primary"
+        type="button"
+        disabled={busy || connSaving || !connDirty}
+        onClick={saveConnection}
+      >
+        {busy || connSaving ? 'Saving…' : 'Save connection'}
+      </button>
+
       <h3>Entity tiles</h3>
       <p className="note">
         A <em>button</em> tile fires the allowlisted action (toggle) on its
@@ -192,7 +310,7 @@ export default function HAModuleConfig({
       {haOff ? (
         <p className="note">
           Home Assistant is not configured. Set the Home Assistant URL and token
-          in Settings → Services to add tiles.
+          in the Connection settings above to add tiles.
         </p>
       ) : (
         <form

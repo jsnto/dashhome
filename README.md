@@ -55,20 +55,23 @@ browser, defaults to the OS preference), a
 **Modules** section (the default): one row per installed module —
 install it or remove it from the dashboard (its menu button and widget
 leave with it), toggle its dashboard-home widget option, and edit its
-configuration — the Calendar module's page view (month grid or schedule
-summary) and its configured calendar list, the Home Assistant module's
-entity tiles (a button or visual tile bound to one entity each, picked
-from `GET /api/ha/entities`) and its dashboard embed settings (which HA
-dashboard the module page embeds, and whether the token rides in the
-embed URL), the Hermes module's conversation (clear it), and the Immich
-module's server address, optional API key, and slideshow source (all
-photos and videos, or one album) — plus the module's state (which modules are
-installed, which widgets are on),
-persisted to `dashhome.json` as `board.modules` (an opaque JSON section
-the backend stores verbatim); a Services section (the integrations in use
-and their status — including the full-dashboard embed settings — and each
-integration's service settings, editable and persisted to `dashhome.json`
-as `board.services`; see Configuration below); and an Updates section (the
+configuration — the Calendar module's Google credentials (the credential
+fields, and the Google login state and credential mode), its page view
+(month grid or schedule summary), and its configured calendar list, the
+Home Assistant module's connection settings (the server URL and the
+access token), its entity tiles (a button or visual tile bound to one
+entity each, picked from `GET /api/ha/entities`), and its dashboard embed
+settings (which HA dashboard the module page embeds, and whether the
+token rides in the embed URL), the Hermes module's connection settings
+(the chat connection fields, the auth value, and the push token) and its
+conversation (clear it), and the Immich module's server address,
+optional API key, and slideshow source (all photos and videos, or one
+album). The modules' connection settings persist to `dashhome.json` in
+their own sections (`board.google`, `board.home_assistant`,
+`board.hermes`; see Configuration below), alongside the module's state
+(which modules are installed, which widgets are on), persisted to
+`dashhome.json` as `board.modules` (an opaque JSON section the backend
+stores verbatim); and an Updates section (the
 live-update interval — how often the calendar widget re-fetches from the
 backend, persisted to `dashhome.json`). The menu bar's *Settings*
 button opens the page — its own view, like the module pages.
@@ -189,9 +192,11 @@ SDK on the host) and tests.
 ## Configuration
 
 Service settings (Home Assistant, Google Calendar, Hermes) can also be set
-in the settings UI: a value saved there (`board.services` in
-`dashhome.json`) wins over the matching environment variable, which wins
-over the documented default, and takes effect without a restart. Server and
+in the settings UI (each module's connection settings, in the module's own
+section of the Modules screen): a value saved there (`board.home_assistant`,
+`board.google`, or `board.hermes` in `dashhome.json`) wins over the matching
+environment variable, which wins over the documented default, and takes
+effect without a restart. Server and
 deploy variables stay in the environment. Everything else comes from
 environment variables (see `.env.example`) plus an optional dashboard
 config file. Never commit real credentials.
@@ -528,16 +533,40 @@ dashboard, no token in the URL):
   neighbour are dropped (the tile falls back to automatic placement), and
   `ha_tiles` entries with a bad id, entity, or kind are dropped.
 
-- `services` — the service settings saved from the settings screen's
-  Services section (optional; missing = environment variables only):
-  `homeassistant` (`url`, `token`), `google` (`service_account_file`,
-  `domain`, `client_id`, `client_secret`, `redirect_uri`, `token_cache`,
-  `access_token`, `endpoint`), `hermes_chat` (`base_url`, `chat_path`,
-  `auth_header`, `auth_value`), `hermes_push` (`token`). A value saved here
-  wins over the matching environment variable, which wins over the
-  documented default, and takes effect without a restart. Secret fields are
-  only ever written, never read back: `GET /api/config/services` reports
-  only whether they are set.
+- `home_assistant` — the Home Assistant module's connection settings
+  (optional; missing = environment variables only): `url` and `token`.
+  Saved from Settings → Modules → Home Assistant; a value saved here wins
+  over the matching environment variable, which wins over the documented
+  default, and takes effect without a restart. The token is only ever
+  written, never read back: the board surface reports only whether it is
+  set.
+
+- `google` — the Calendar module's Google credential settings (optional;
+  missing = environment variables only): `service_account_file`, `domain`,
+  `client_id`, `client_secret`, `redirect_uri`, `token_cache`,
+  `access_token`, `endpoint`. Saved from Settings → Modules → Calendar;
+  a value saved here wins over the matching environment variable, which
+  wins over the documented default, and takes effect without a restart.
+  The client secret and the static access token are only ever written,
+  never read back: the board surface reports only whether they are set.
+
+- `hermes` — the Hermes module's connection settings (optional; missing
+  = environment variables only): `base_url`, `chat_path`, `auth_header`,
+  `auth_value` (the chat API's authentication value), and `push_token`.
+  Saved from Settings → Modules → Hermes; a value saved here wins over
+  the matching environment variable, which wins over the documented
+  default, and takes effect without a restart. The auth value and the
+  push token are only ever written, never read back: the board surface
+  reports only whether they are set.
+
+- The retired `services` section (board files written before the module
+  settings): on load its stored values are merged into the per-module
+  sections above, field by field (a value already stored in the new
+  section wins — it was written more recently by the module's settings —
+  and an empty new field adopts the legacy value); the legacy section is
+  then inert (nothing reads it anymore) and drops from the board file on
+  the next write. A config written in the old shape loads and behaves
+  identically, with no configured value lost.
 
 Path: `CONFIG_FILE` (default `./dashhome.json`).
 
@@ -563,9 +592,10 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PUT /api/config/modules` | The dashboard's module state (a JSON object — the section is opaque to the backend, stored and echoed back verbatim; a non-object or > 64 KiB body is refused with `400 bad_modules`) → persist to `dashhome.json` as `board.modules` (the board file must be writable by the backend), `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/calendars` | `{"calendars": [{"id": "…", "label": "…"}]}` (a full-list replacement; an empty list restores "show every calendar visible to the credentials") → persist the Calendar module's configured calendars to `dashhome.json` (the board file must be writable by the backend); bad entries are refused with `400 bad_calendars`, `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |
-| `GET /api/config/services` | Masked service settings for the settings screen: per field the UI-set value, the environment fallback, and whether each layer is set; secret fields (tokens and credentials) carry only the set booleans, never a value |
-| `PUT /api/config/services` | `{"homeassistant": {...}, "google": {...}, "hermes_chat": {...}, "hermes_push": {...}}` (any subset; a field omitted or null keeps its value, an empty string clears the UI value back to the environment fallback, a non-empty string sets it; an update that changes nothing is a no-op) → persist the service settings to `dashhome.json` (`board.services`; the board file must be writable by the backend), `400 bad_request` for a malformed body, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, services, integrations}` |
-| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "media_source": "transcoded"\|"original" (which versions of the photos and videos the slideshow serves; the default is transcoded), "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
+| `PUT /api/config/home-assistant` | `{"url": "…", "token": "…"}` (a complete statement of the Home Assistant module's connection settings; the token omitted or null keeps the stored token, an empty string clears it back to the environment fallback) → persist them to `dashhome.json` as `board.home_assistant` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the token masked) |
+| `PUT /api/config/google` | `{"service_account_file": "…", "domain": "…", "client_id": "…", "client_secret": "…" (omitted or null keeps the stored secret; an empty string clears it), "redirect_uri": "…", "token_cache": "…", "access_token": "…" (omitted or null keeps the stored token; an empty string clears it), "endpoint": "…"}` (a complete statement of the Calendar module's Google credential settings; the secrets excepted) → persist them to `dashhome.json` as `board.google` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the secrets masked) |
+| `PUT /api/config/hermes` | `{"base_url": "…", "chat_path": "…", "auth_header": "…", "auth_value": "…" (omitted or null keeps the stored value; an empty string clears it), "push_token": "…" (omitted or null keeps the stored token; an empty string clears it)}` (a complete statement of the Hermes module's connection settings; the secrets excepted) → persist them to `dashhome.json` as `board.hermes` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the secrets masked) |
+| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "media_source": "transcoded"\|"original" (which versions of the photos and videos the slideshow serves; the default is transcoded), "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the key masked) |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |
@@ -601,9 +631,10 @@ into friendly setup notes.
   cannot inject HTML.
 - `GET /api/config` exposes only non-secret board settings and per-integration
   booleans; tokens and credentials (in `.env` or `dashhome.json`) are never
-  included in API responses — `GET /api/config/services` reports only
-  whether a secret field is set in the UI or in the environment, never its
-  value. One deliberate exception: `GET /api/ha/embed-url` returns the
+  included in API responses — the per-module connection settings
+  (`board.home_assistant`, `board.google`, `board.hermes`) report only
+  whether a secret field is set, never its value. One deliberate exception:
+  `GET /api/ha/embed-url` returns the
   embed URL with `?auth_long_lived=<token>` **only when `ha_embed.token_url`
   is set** — the token is assembled server-side for the iframe and never
   written to `dashhome.json` or browser storage.
@@ -617,8 +648,8 @@ into friendly setup notes.
   service or data payload — so the board can flip a light but
   cannot invoke arbitrary HA services.
 - Secrets live in env vars, your secrets store, or `dashhome.json`
-  (`board.services`, written by the settings UI); `.env`, `data/`, and
-  `dashhome.json` are git-ignored.
+  (the modules' connection sections, written by the settings UI); `.env`,
+  `data/`, and `dashhome.json` are git-ignored.
 
 ## Development
 

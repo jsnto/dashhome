@@ -11,7 +11,6 @@ import {
 import type { Theme } from '../theme'
 import SettingsAppearanceSection from './SettingsAppearanceSection'
 import SettingsModulesSection from './SettingsModulesSection'
-import SettingsServicesSection from './SettingsServicesSection'
 import SettingsUpdatesSection from './SettingsUpdatesSection'
 
 interface Props {
@@ -23,18 +22,17 @@ interface Props {
   /** Adopt a board just persisted server-side (keeps the dashboard in sync). */
   onBoard?: (board: ApiBoard) => void
   /** Adopt the integration status a save just changed (the effective
-   *  configuration after the service-settings save). */
+   *  configuration after a module's connection-settings save). */
   onIntegrations?: (integrations: ApiConfig['integrations']) => void
   /** Drop the shared Hermes transcript (the Hermes module's config). */
   onClearChat?: () => void
 }
 
-type SectionId = 'appearance' | 'modules' | 'services' | 'updates'
+type SectionId = 'appearance' | 'modules' | 'updates'
 
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: 'appearance', label: 'Appearance' },
   { id: 'modules', label: 'Modules' },
-  { id: 'services', label: 'Services' },
   { id: 'updates', label: 'Updates' },
 ]
 
@@ -44,8 +42,8 @@ const SECTIONS: { id: SectionId; label: string }[] = [
  * modal). A genuine page-level treatment: the page fills the content
  * area, its card is the page's single card (full width, like the other
  * pages), and the card's head is the page's title. The card body is a
- * left sidebar menu (Appearance, Modules, Services, Updates) that
- * navigates the sections; under the Modules heading the individual
+ * left sidebar menu (Appearance, Modules, Updates) that navigates the
+ * sections; under the Modules heading the individual
  * modules are listed as indented sub-pages — the Modules entry is the
  * overall view (every installed module: name, enabled state, widget
  * state), and each indented entry opens that module's own page (its
@@ -192,17 +190,10 @@ export default function SettingsPage({
                 cfg={cfg}
                 modules={modules}
                 onBoard={onBoard}
+                onIntegrations={onIntegrations}
                 onClearChat={onClearChat}
                 open={modulePage}
                 onOpen={setModulePage}
-              />
-            )}
-
-            {section === 'services' && (
-              <SettingsServicesSection
-                cfg={cfg}
-                onBoard={onBoard}
-                onIntegrations={onIntegrations}
               />
             )}
 

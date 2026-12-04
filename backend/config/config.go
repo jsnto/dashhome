@@ -44,14 +44,31 @@ type Board struct {
 	// original order, month-grid calendar, every tile at the default
 	// size).
 	Views *Views `json:"views,omitempty"`
-	// Services holds the service-integration settings the settings screen
-	// persists: Home Assistant, Google Calendar, Hermes chat, Hermes push.
-	// Every field is an optional override of the environment value of the
-	// same name (the UI value wins when set, the environment value is the
-	// fallback, and an empty stored value falls back to it). Secrets live
-	// here with the same local trust boundary as .env: the file is
-	// git-ignored and never leaves the host.
-	Services *Services `json:"services,omitempty"`
+	// HomeAssistant holds the Home Assistant module's connection settings
+	// (board.home_assistant, saved from the module's settings page): an
+	// optional override of the HOMEASSISTANT_URL / HOMEASSISTANT_TOKEN
+	// environment values (the UI value wins when set, the environment
+	// value is the fallback, and an empty stored value falls back to it).
+	// The token is a secret: the board surface masks it (reporting only
+	// TokenSet) and a save carries a set/clear statement, like the Immich
+	// API key. Secrets live in the board file with the same local trust
+	// boundary as .env: the file is git-ignored and never leaves the host.
+	HomeAssistant *HomeAssistantSettings `json:"home_assistant,omitempty"`
+	// Google holds the Calendar module's Google credential settings
+	// (board.google, saved from the Calendar module's settings page): an
+	// optional override of the GOOGLE_* environment values (same
+	// precedence as HomeAssistant). The client secret and the static
+	// access token are secrets, masked and set/clear like the Home
+	// Assistant token.
+	Google *GoogleSettingsBoard `json:"google,omitempty"`
+	// Hermes holds the Hermes module's connection settings (board.hermes,
+	// saved from the Hermes module's settings page): the chat connection
+	// (an override of HERMES_BASE_URL / HERMES_CHAT_PATH /
+	// HERMES_AUTH_HEADER / HERMES_AUTH_VALUE) and the push token (an
+	// override of HERMES_PUSH_TOKEN), with the same precedence as
+	// HomeAssistant. The auth value and the push token are secrets,
+	// masked and set/clear like the Home Assistant token.
+	Hermes *HermesSettings `json:"hermes,omitempty"`
 	// Modules is the dashboard's module state (which of the app's modules
 	// are installed/enabled and which of their widgets are on), as owned
 	// and interpreted by the web frontend. The backend treats it as an
@@ -70,89 +87,70 @@ type Board struct {
 	Immich *ImmichSettings `json:"immich,omitempty"`
 }
 
-// Services is the settings screen's service configuration (board
-// .services): one optional section per integrated service. A missing
-// section, a missing field, or an empty field means "use the environment
-// fallback (or the documented default)".
-type Services struct {
-	HomeAssistant *ServiceHomeAssistant `json:"homeassistant,omitempty"`
-	Google        *ServiceGoogle        `json:"google,omitempty"`
-	HermesChat    *ServiceHermesChat    `json:"hermes_chat,omitempty"`
-	HermesPush    *ServiceHermesPush    `json:"hermes_push,omitempty"`
+// HomeAssistantSettings is the Home Assistant module's connection
+// settings (board.home_assistant): the server base URL (an override of
+// HOMEASSISTANT_URL; empty = the environment value) and the long-lived
+// access token (an override of HOMEASSISTANT_TOKEN, held server-side only
+// — the board surface blanks it, reporting only TokenSet, and a save
+// carries a set/clear statement, never the stored value).
+type HomeAssistantSettings struct {
+	URL string `json:"url"`
+	// Token is the long-lived access token (a secret; nil/omitted in a
+	// save keeps the stored token, "" clears it, a value sets it).
+	Token *string `json:"token,omitempty"`
+	// TokenSet is the masked board-surface view of Token (boardJSON blanks
+	// the token itself and reports only whether one is stored). It is
+	// derived on the way out and never persisted.
+	TokenSet bool `json:"token_set,omitempty"`
 }
 
-// ServiceHomeAssistant is the UI override of HOMEASSISTANT_URL /
-// HOMEASSISTANT_TOKEN.
-type ServiceHomeAssistant struct {
-	URL   string `json:"url,omitempty"`
-	Token string `json:"token,omitempty"` // secret
+// GoogleSettingsBoard is the Calendar module's Google credential settings
+// (board.google): the UI override of the GOOGLE_* credential settings, one
+// field per environment value (empty = the environment value). Credential
+// mode precedence when several are set (mirroring NewGoogle): static
+// access token, then service account, then OAuth client. The client
+// secret and the static access token are secrets, masked and set/clear
+// like HomeAssistantSettings.Token.
+type GoogleSettingsBoard struct {
+	ServiceAccountFile string `json:"service_account_file"`
+	Domain             string `json:"domain"`
+	ClientID           string `json:"client_id"`
+	// ClientSecret is the OAuth client secret (a secret; nil/omitted in a
+	// save keeps the stored secret, "" clears it, a value sets it).
+	ClientSecret *string `json:"client_secret,omitempty"`
+	RedirectURI  string  `json:"redirect_uri"`
+	TokenCache   string  `json:"token_cache"`
+	// AccessToken is the static OAuth access token (a secret; set/clear
+	// like ClientSecret).
+	AccessToken *string `json:"access_token,omitempty"`
+	Endpoint    string  `json:"endpoint"`
+	// ClientSecretSet and AccessTokenSet are the masked board-surface
+	// views of the secret fields (derived on the way out, never
+	// persisted).
+	ClientSecretSet bool `json:"client_secret_set,omitempty"`
+	AccessTokenSet  bool `json:"access_token_set,omitempty"`
 }
 
-// ServiceGoogle is the UI override of the GOOGLE_* credential settings.
-// Credential-mode precedence when several are set (mirroring NewGoogle):
-// static access token, then service account, then OAuth client.
-type ServiceGoogle struct {
-	ServiceAccountFile string `json:"service_account_file,omitempty"`
-	Domain             string `json:"domain,omitempty"`
-	ClientID           string `json:"client_id,omitempty"`
-	ClientSecret       string `json:"client_secret,omitempty"` // secret
-	RedirectURI        string `json:"redirect_uri,omitempty"`
-	TokenCache         string `json:"token_cache,omitempty"`
-	AccessToken        string `json:"access_token,omitempty"` // secret
-	Endpoint           string `json:"endpoint,omitempty"`
-}
-
-// ServiceHermesChat is the UI override of HERMES_BASE_URL /
-// HERMES_CHAT_PATH / HERMES_AUTH_HEADER / HERMES_AUTH_VALUE.
-type ServiceHermesChat struct {
-	BaseURL    string `json:"base_url,omitempty"`
-	ChatPath   string `json:"chat_path,omitempty"`
-	AuthHeader string `json:"auth_header,omitempty"`
-	AuthValue  string `json:"auth_value,omitempty"` // secret
-}
-
-// ServiceHermesPush is the UI override of HERMES_PUSH_TOKEN.
-type ServiceHermesPush struct {
-	Token string `json:"token,omitempty"` // secret
-}
-
-// ServicesUpdate is a partial service-settings update (PUT
-// /api/config/services). Each group is nil = leave the group alone; within
-// a group each field is nil = leave the field alone (a JSON null or an
-// omitted key), "" clears the UI value (back to the environment fallback
-// / documented default), and a non-empty string sets it.
-type ServicesUpdate struct {
-	HomeAssistant *ServiceHomeAssistantUpdate `json:"homeassistant"`
-	Google        *ServiceGoogleUpdate        `json:"google"`
-	HermesChat    *ServiceHermesChatUpdate    `json:"hermes_chat"`
-	HermesPush    *ServiceHermesPushUpdate    `json:"hermes_push"`
-}
-
-type ServiceHomeAssistantUpdate struct {
-	URL   *string `json:"url"`
-	Token *string `json:"token"`
-}
-
-type ServiceGoogleUpdate struct {
-	ServiceAccountFile *string `json:"service_account_file"`
-	Domain             *string `json:"domain"`
-	ClientID           *string `json:"client_id"`
-	ClientSecret       *string `json:"client_secret"`
-	RedirectURI        *string `json:"redirect_uri"`
-	TokenCache         *string `json:"token_cache"`
-	AccessToken        *string `json:"access_token"`
-	Endpoint           *string `json:"endpoint"`
-}
-
-type ServiceHermesChatUpdate struct {
-	BaseURL    *string `json:"base_url"`
-	ChatPath   *string `json:"chat_path"`
-	AuthHeader *string `json:"auth_header"`
-	AuthValue  *string `json:"auth_value"`
-}
-
-type ServiceHermesPushUpdate struct {
-	Token *string `json:"token"`
+// HermesSettings is the Hermes module's connection settings (board.hermes):
+// the chat connection (overrides of HERMES_BASE_URL / HERMES_CHAT_PATH /
+// HERMES_AUTH_HEADER / HERMES_AUTH_VALUE; empty = the environment values)
+// and the push token (an override of HERMES_PUSH_TOKEN). The auth value
+// and the push token are secrets, masked and set/clear like
+// HomeAssistantSettings.Token.
+type HermesSettings struct {
+	BaseURL    string `json:"base_url"`
+	ChatPath   string `json:"chat_path"`
+	AuthHeader string `json:"auth_header"`
+	// AuthValue is the full chat auth header value (a secret; nil/omitted
+	// in a save keeps the stored value, "" clears it, a value sets it).
+	AuthValue *string `json:"auth_value,omitempty"`
+	// PushToken is the shared push auth token (a secret; set/clear like
+	// AuthValue).
+	PushToken *string `json:"push_token,omitempty"`
+	// AuthValueSet and PushTokenSet are the masked board-surface views of
+	// the secret fields (derived on the way out, never persisted).
+	AuthValueSet bool `json:"auth_value_set,omitempty"`
+	PushTokenSet bool `json:"push_token_set,omitempty"`
 }
 
 // CalendarRef names one Google calendar by ID with an optional label.
@@ -613,7 +611,8 @@ type GoogleConfig = calendar.GoogleSettings
 // fallback layer of the UI > env > default precedence; the effective
 // service settings on use come from the *Effective accessors (HASettings,
 // HermesChatSettings, PushTokenEffective, GoogleSettings), which also read
-// the board's services section, so a value changed in the settings UI
+// the board's per-module settings sections (board.home_assistant,
+// board.google, board.hermes), so a value changed in a module's settings
 // takes effect without a restart.
 type Config struct {
 	// Port is the HTTP listen port. Default 3000.
@@ -697,84 +696,91 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// uiServices returns a copy of the board's services section (a zero value
-// when absent). Safe to read while the board mutates. The returned copy
-// shares the section subtrees, which are immutable once published (every
-// SetServices write installs a fresh tree), so the fields may be read
-// after the unlock.
-func (c *Config) uiServices() Services {
-	c.boardMu.RLock()
-	defer c.boardMu.RUnlock()
-	if c.Board.Services == nil {
-		return Services{}
-	}
-	return *c.Board.Services
-}
-
 // HASettings returns the effective Home Assistant settings: the UI value
-// (board.services.homeassistant), then the environment value, then the
-// documented default (empty for both fields). Resolved on use, so a value
-// changed in the settings UI takes effect without a restart.
+// (board.home_assistant), then the environment value, then the documented
+// default (empty for both fields). Resolved on use, so a value changed in
+// the module's settings takes effect without a restart.
 func (c *Config) HASettings() (baseURL, token string) {
-	s := c.uiServices()
-	var ui ServiceHomeAssistant
-	if s.HomeAssistant != nil {
-		ui = *s.HomeAssistant
+	c.boardMu.RLock()
+	var ui HomeAssistantSettings
+	if c.Board.HomeAssistant != nil {
+		ui = *c.Board.HomeAssistant
 	}
-	return firstNonEmpty(ui.URL, c.HAURL), firstNonEmpty(ui.Token, c.HAToken)
+	c.boardMu.RUnlock()
+	tok := ""
+	if ui.Token != nil {
+		tok = *ui.Token
+	}
+	return firstNonEmpty(ui.URL, c.HAURL), firstNonEmpty(tok, c.HAToken)
 }
 
 // HermesChatSettings returns the effective Hermes chat settings: the UI
-// value (board.services.hermes_chat), then the environment value, then the
-// documented defaults (chat path /chat/completions, auth header
-// Authorization — applied by Load to the environment values). Resolved on
-// use, so a value changed in the settings UI takes effect without a
-// restart.
+// value (board.hermes), then the environment value, then the documented
+// defaults (chat path /chat/completions, auth header Authorization —
+// applied by Load to the environment values). Resolved on use, so a value
+// changed in the module's settings takes effect without a restart.
 func (c *Config) HermesChatSettings() (baseURL, chatPath, authHeader, authValue string) {
-	s := c.uiServices()
-	var ui ServiceHermesChat
-	if s.HermesChat != nil {
-		ui = *s.HermesChat
+	c.boardMu.RLock()
+	var ui HermesSettings
+	if c.Board.Hermes != nil {
+		ui = *c.Board.Hermes
+	}
+	c.boardMu.RUnlock()
+	auth := ""
+	if ui.AuthValue != nil {
+		auth = *ui.AuthValue
 	}
 	return firstNonEmpty(ui.BaseURL, c.HermesBaseURL),
 		firstNonEmpty(ui.ChatPath, c.HermesChatPath),
 		firstNonEmpty(ui.AuthHeader, c.HermesAuthHeader),
-		firstNonEmpty(ui.AuthValue, c.HermesAuthValue)
+		firstNonEmpty(auth, c.HermesAuthValue)
 }
 
 // PushTokenEffective returns the effective Hermes push token: the UI value
-// (board.services.hermes_push.token), then the environment value, then the
+// (board.hermes.push_token), then the environment value, then the
 // documented default (empty = push ingestion disabled). Resolved on use,
-// so a value changed in the settings UI takes effect without a restart.
+// so a value changed in the module's settings takes effect without a
+// restart.
 func (c *Config) PushTokenEffective() string {
-	s := c.uiServices()
-	var ui ServiceHermesPush
-	if s.HermesPush != nil {
-		ui = *s.HermesPush
+	c.boardMu.RLock()
+	var ui HermesSettings
+	if c.Board.Hermes != nil {
+		ui = *c.Board.Hermes
 	}
-	return firstNonEmpty(ui.Token, c.PushToken)
+	c.boardMu.RUnlock()
+	tok := ""
+	if ui.PushToken != nil {
+		tok = *ui.PushToken
+	}
+	return firstNonEmpty(tok, c.PushToken)
 }
 
 // GoogleSettings returns the effective Google Calendar settings: each
-// field the UI value (board.services.google), then the environment value,
-// then the documented default (empty, except the token cache, which
-// defaults under DATA_DIR and is applied by Load to the environment
-// value). Resolved on use, so a value changed in the settings UI takes
-// effect without a restart.
+// field the UI value (board.google), then the environment value, then the
+// documented default (empty, except the token cache, which defaults under
+// DATA_DIR and is applied by Load to the environment value). Resolved on
+// use, so a value changed in the module's settings takes effect without a
+// restart.
 func (c *Config) GoogleSettings() GoogleConfig {
-	s := c.uiServices()
-	g := c.Google
-	if s.Google != nil {
-		ui := *s.Google
-		g.ServiceAccountFile = firstNonEmpty(ui.ServiceAccountFile, g.ServiceAccountFile)
-		g.Domain = firstNonEmpty(ui.Domain, g.Domain)
-		g.ClientID = firstNonEmpty(ui.ClientID, g.ClientID)
-		g.ClientSecret = firstNonEmpty(ui.ClientSecret, g.ClientSecret)
-		g.RedirectURI = firstNonEmpty(ui.RedirectURI, g.RedirectURI)
-		g.TokenCache = firstNonEmpty(ui.TokenCache, g.TokenCache)
-		g.AccessToken = firstNonEmpty(ui.AccessToken, g.AccessToken)
-		g.Endpoint = firstNonEmpty(ui.Endpoint, g.Endpoint)
+	c.boardMu.RLock()
+	var ui GoogleSettingsBoard
+	if c.Board.Google != nil {
+		ui = *c.Board.Google
 	}
+	c.boardMu.RUnlock()
+	g := c.Google
+	g.ServiceAccountFile = firstNonEmpty(ui.ServiceAccountFile, g.ServiceAccountFile)
+	g.Domain = firstNonEmpty(ui.Domain, g.Domain)
+	g.ClientID = firstNonEmpty(ui.ClientID, g.ClientID)
+	if ui.ClientSecret != nil {
+		g.ClientSecret = firstNonEmpty(*ui.ClientSecret, g.ClientSecret)
+	}
+	g.RedirectURI = firstNonEmpty(ui.RedirectURI, g.RedirectURI)
+	g.TokenCache = firstNonEmpty(ui.TokenCache, g.TokenCache)
+	if ui.AccessToken != nil {
+		g.AccessToken = firstNonEmpty(*ui.AccessToken, g.AccessToken)
+	}
+	g.Endpoint = firstNonEmpty(ui.Endpoint, g.Endpoint)
 	return g
 }
 
@@ -851,6 +857,148 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// legacyBoardServices mirrors the retired board file's `services` section
+// (the settings screen's service configuration, predating the per-module
+// settings sections): one optional group per integrated service. It exists
+// only to migrate stored values into their module's settings section on
+// load (migrateLegacyServices) — a config written in the old shape loads
+// and behaves identically, with no configured value lost.
+type legacyBoardServices struct {
+	HomeAssistant *legacyHomeAssistant `json:"homeassistant"`
+	Google        *legacyGoogle        `json:"google"`
+	HermesChat    *legacyHermesChat    `json:"hermes_chat"`
+	HermesPush    *legacyHermesPush    `json:"hermes_push"`
+}
+
+type legacyHomeAssistant struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+type legacyGoogle struct {
+	ServiceAccountFile string `json:"service_account_file"`
+	Domain             string `json:"domain"`
+	ClientID           string `json:"client_id"`
+	ClientSecret       string `json:"client_secret"`
+	RedirectURI        string `json:"redirect_uri"`
+	TokenCache         string `json:"token_cache"`
+	AccessToken        string `json:"access_token"`
+	Endpoint           string `json:"endpoint"`
+}
+
+type legacyHermesChat struct {
+	BaseURL    string `json:"base_url"`
+	ChatPath   string `json:"chat_path"`
+	AuthHeader string `json:"auth_header"`
+	AuthValue  string `json:"auth_value"`
+}
+
+type legacyHermesPush struct {
+	Token string `json:"token"`
+}
+
+// migrateLegacyServices merges the retired `services` section's stored
+// values into the per-module settings sections, field by field: a value
+// already stored in the new section wins (it was written more recently,
+// by the module's settings), and an empty new field adopts the legacy
+// value (a UI setting the user saved before the migration). Every
+// configured value is preserved in its module's section, where it keeps
+// its meaning (the same UI > env > default precedence); the legacy
+// section itself is then inert — nothing reads it anymore, and it drops
+// from the board file on the next write.
+func migrateLegacyServices(b *Board, ls *legacyBoardServices) {
+	if ls == nil {
+		return
+	}
+	// created tracks the sections the migration opened (an entirely empty
+	// one is pruned again, so a legacy section of blank values leaves no
+	// trace on the board surface).
+	var createdHA, createdGoogle, createdHermes bool
+	if g := ls.HomeAssistant; g != nil {
+		createdHA = b.HomeAssistant == nil
+		if b.HomeAssistant == nil {
+			b.HomeAssistant = &HomeAssistantSettings{}
+		}
+		if b.HomeAssistant.URL == "" && g.URL != "" {
+			b.HomeAssistant.URL = g.URL
+		}
+		if (b.HomeAssistant.Token == nil || *b.HomeAssistant.Token == "") && g.Token != "" {
+			b.HomeAssistant.Token = &g.Token
+		}
+	}
+	if g := ls.Google; g != nil {
+		createdGoogle = b.Google == nil
+		if b.Google == nil {
+			b.Google = &GoogleSettingsBoard{}
+		}
+		if b.Google.ServiceAccountFile == "" && g.ServiceAccountFile != "" {
+			b.Google.ServiceAccountFile = g.ServiceAccountFile
+		}
+		if b.Google.Domain == "" && g.Domain != "" {
+			b.Google.Domain = g.Domain
+		}
+		if b.Google.ClientID == "" && g.ClientID != "" {
+			b.Google.ClientID = g.ClientID
+		}
+		if (b.Google.ClientSecret == nil || *b.Google.ClientSecret == "") && g.ClientSecret != "" {
+			b.Google.ClientSecret = &g.ClientSecret
+		}
+		if b.Google.RedirectURI == "" && g.RedirectURI != "" {
+			b.Google.RedirectURI = g.RedirectURI
+		}
+		if b.Google.TokenCache == "" && g.TokenCache != "" {
+			b.Google.TokenCache = g.TokenCache
+		}
+		if (b.Google.AccessToken == nil || *b.Google.AccessToken == "") && g.AccessToken != "" {
+			b.Google.AccessToken = &g.AccessToken
+		}
+		if b.Google.Endpoint == "" && g.Endpoint != "" {
+			b.Google.Endpoint = g.Endpoint
+		}
+	}
+	if hc := ls.HermesChat; hc != nil {
+		createdHermes = b.Hermes == nil
+		if b.Hermes == nil {
+			b.Hermes = &HermesSettings{}
+		}
+		if b.Hermes.BaseURL == "" && hc.BaseURL != "" {
+			b.Hermes.BaseURL = hc.BaseURL
+		}
+		if b.Hermes.ChatPath == "" && hc.ChatPath != "" {
+			b.Hermes.ChatPath = hc.ChatPath
+		}
+		if b.Hermes.AuthHeader == "" && hc.AuthHeader != "" {
+			b.Hermes.AuthHeader = hc.AuthHeader
+		}
+		if (b.Hermes.AuthValue == nil || *b.Hermes.AuthValue == "") && hc.AuthValue != "" {
+			b.Hermes.AuthValue = &hc.AuthValue
+		}
+	}
+	if hp := ls.HermesPush; hp != nil && hp.Token != "" {
+		if b.Hermes == nil {
+			createdHermes = true
+			b.Hermes = &HermesSettings{}
+		}
+		if b.Hermes.PushToken == nil || *b.Hermes.PushToken == "" {
+			b.Hermes.PushToken = &hp.Token
+		}
+	}
+	if createdHA && b.HomeAssistant != nil && b.HomeAssistant.URL == "" && b.HomeAssistant.Token == nil {
+		b.HomeAssistant = nil
+	}
+	if createdGoogle && b.Google != nil &&
+		b.Google.ServiceAccountFile == "" && b.Google.Domain == "" && b.Google.ClientID == "" &&
+		b.Google.ClientSecret == nil && b.Google.RedirectURI == "" && b.Google.TokenCache == "" &&
+		b.Google.AccessToken == nil && b.Google.Endpoint == "" {
+		b.Google = nil
+	}
+	if createdHermes && b.Hermes != nil &&
+		b.Hermes.BaseURL == "" && b.Hermes.ChatPath == "" && b.Hermes.AuthHeader == "" &&
+		b.Hermes.AuthValue == nil && b.Hermes.PushToken == nil {
+		b.Hermes = nil
+	}
+}
+
 func (c *Config) loadBoard() error {
 	// A directory where the board file should be is treated as "no board
 	// file": Docker auto-creates a missing bind-mount source as a directory
@@ -876,6 +1024,15 @@ func (c *Config) loadBoard() error {
 	var b Board
 	if err := json.Unmarshal(data, &b); err != nil {
 		return fmt.Errorf("parse board file %s: %w", c.BoardFile, err)
+	}
+	// Migrate the retired services section's stored values into their
+	// module's settings section (a board file written before the per-
+	// module sections keeps working, with every configured value intact).
+	var legacy struct {
+		Services *legacyBoardServices `json:"services"`
+	}
+	if err := json.Unmarshal(data, &legacy); err == nil {
+		migrateLegacyServices(&b, legacy.Services)
 	}
 	c.Board = b
 	return nil
@@ -1073,76 +1230,31 @@ func (c *Config) SetRefreshSeconds(n int) error {
 	return nil
 }
 
-// SetServices persists a partial service-settings update (board.services)
-// to the board file. Each group is nil = leave the group alone; within a
-// group, each field is nil = leave it alone, "" clears the UI value (back
-// to the environment fallback / documented default), and a non-empty
-// string sets it. An update with no effective field change is a no-op
-// (nothing is written). Mirrors SetViews: the in-memory board is updated
-// only after the write succeeds, so a failed write leaves the running
-// config (and the file) unchanged, and a persistence failure is wrapped
-// in ErrBoardFileNotWritable (an absent board file path is
-// ErrNoBoardFile).
-func (c *Config) SetServices(u *ServicesUpdate) error {
+// SetHomeAssistant persists the Home Assistant module's connection
+// settings (board.home_assistant): the server base URL (an empty value
+// clears the UI value, back to the environment fallback) and the access
+// token (a set/clear field like the Immich API key: nil or omitted keeps
+// the stored token, "" clears it, a non-empty value sets it). A save is a
+// complete statement of the section, the token excepted. Mirrors
+// SetImmich: the in-memory board is updated only after the write
+// succeeds, and a persistence failure is wrapped in ErrBoardFileNotWritable
+// (an absent board file path is ErrNoBoardFile).
+func (c *Config) SetHomeAssistant(s HomeAssistantSettings) error {
 	if c.BoardFile == "" {
 		return ErrNoBoardFile
 	}
 	c.boardMu.Lock()
-	// Deep-copy the current services tree before mutating: the board
-	// struct copy shares the subtree pointers, and a failed write must not
-	// have mutated the live board.
-	cur := cloneServices(c.Board.Services)
-	changed := false
-	// apply sets one field only when the provided value differs from the
-	// current one, so an update with no effective field change is a no-op
-	// (nothing is written, even on an unwritable board file).
-	apply := func(dst *string, src *string) {
-		if src != nil && *dst != *src {
-			*dst = *src
-			changed = true
-		}
-	}
-	if u.HomeAssistant != nil {
-		if cur.HomeAssistant == nil {
-			cur.HomeAssistant = &ServiceHomeAssistant{}
-		}
-		apply(&cur.HomeAssistant.URL, u.HomeAssistant.URL)
-		apply(&cur.HomeAssistant.Token, u.HomeAssistant.Token)
-	}
-	if u.Google != nil {
-		if cur.Google == nil {
-			cur.Google = &ServiceGoogle{}
-		}
-		apply(&cur.Google.ServiceAccountFile, u.Google.ServiceAccountFile)
-		apply(&cur.Google.Domain, u.Google.Domain)
-		apply(&cur.Google.ClientID, u.Google.ClientID)
-		apply(&cur.Google.ClientSecret, u.Google.ClientSecret)
-		apply(&cur.Google.RedirectURI, u.Google.RedirectURI)
-		apply(&cur.Google.TokenCache, u.Google.TokenCache)
-		apply(&cur.Google.AccessToken, u.Google.AccessToken)
-		apply(&cur.Google.Endpoint, u.Google.Endpoint)
-	}
-	if u.HermesChat != nil {
-		if cur.HermesChat == nil {
-			cur.HermesChat = &ServiceHermesChat{}
-		}
-		apply(&cur.HermesChat.BaseURL, u.HermesChat.BaseURL)
-		apply(&cur.HermesChat.ChatPath, u.HermesChat.ChatPath)
-		apply(&cur.HermesChat.AuthHeader, u.HermesChat.AuthHeader)
-		apply(&cur.HermesChat.AuthValue, u.HermesChat.AuthValue)
-	}
-	if u.HermesPush != nil {
-		if cur.HermesPush == nil {
-			cur.HermesPush = &ServiceHermesPush{}
-		}
-		apply(&cur.HermesPush.Token, u.HermesPush.Token)
-	}
-	if !changed {
-		c.boardMu.Unlock()
-		return nil
-	}
 	updated := c.Board
-	updated.Services = &cur
+	stored := HomeAssistantSettings{URL: strings.TrimSpace(s.URL)}
+	// A token omitted from the save keeps the stored one.
+	if s.Token == nil {
+		if cur := updated.HomeAssistant; cur != nil {
+			stored.Token = cur.Token
+		}
+	} else if tok := secretString(s.Token); tok != nil {
+		stored.Token = tok
+	}
+	updated.HomeAssistant = &stored
 	err := WriteBoardFile(c.BoardFile, updated)
 	if err == nil {
 		c.Board = updated
@@ -1154,144 +1266,117 @@ func (c *Config) SetServices(u *ServicesUpdate) error {
 	return nil
 }
 
-// cloneServices deep-copies the services tree (a nil source yields a zero
-// value) so callers can mutate the copy without touching the live board.
-func cloneServices(s *Services) Services {
-	var out Services
-	if s == nil {
-		return out
+// SetGoogle persists the Calendar module's Google credential settings
+// (board.google): every field as stored (an empty value clears the UI
+// value, back to the environment fallback), the client secret and the
+// static access token as set/clear fields (nil or omitted keeps the stored
+// value, "" clears it, a non-empty value sets it). A save is a complete
+// statement of the section, the secrets excepted. Mirrors SetImmich: the
+// in-memory board is updated only after the write succeeds, and a
+// persistence failure is wrapped in ErrBoardFileNotWritable (an absent
+// board file path is ErrNoBoardFile).
+func (c *Config) SetGoogle(s GoogleSettingsBoard) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
 	}
-	out = *s
-	if s.HomeAssistant != nil {
-		p := *s.HomeAssistant
-		out.HomeAssistant = &p
+	c.boardMu.Lock()
+	updated := c.Board
+	stored := GoogleSettingsBoard{
+		ServiceAccountFile: strings.TrimSpace(s.ServiceAccountFile),
+		Domain:             strings.TrimSpace(s.Domain),
+		ClientID:           strings.TrimSpace(s.ClientID),
+		RedirectURI:        strings.TrimSpace(s.RedirectURI),
+		TokenCache:         strings.TrimSpace(s.TokenCache),
+		Endpoint:           strings.TrimSpace(s.Endpoint),
 	}
-	if s.Google != nil {
-		p := *s.Google
-		out.Google = &p
+	// The secrets omitted from the save keep the stored ones.
+	if s.ClientSecret == nil {
+		if cur := updated.Google; cur != nil {
+			stored.ClientSecret = cur.ClientSecret
+		}
+	} else if cs := secretString(s.ClientSecret); cs != nil {
+		stored.ClientSecret = cs
 	}
-	if s.HermesChat != nil {
-		p := *s.HermesChat
-		out.HermesChat = &p
+	if s.AccessToken == nil {
+		if cur := updated.Google; cur != nil {
+			stored.AccessToken = cur.AccessToken
+		}
+	} else if at := secretString(s.AccessToken); at != nil {
+		stored.AccessToken = at
 	}
-	if s.HermesPush != nil {
-		p := *s.HermesPush
-		out.HermesPush = &p
+	updated.Google = &stored
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
 	}
-	return out
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
 }
 
-// ServiceField is one service setting as exposed to the settings UI (GET
-// /api/config/services): the UI-set value (empty = not set in the UI, so
-// the fallback is active), the environment fallback value (for the UI's
-// placeholder), and whether each layer is set. Secret fields never carry
-// a value in either layer — only the set booleans — so a secret set in
-// the UI or in .env is never displayed, only acknowledged.
-type ServiceField struct {
-	Value       string `json:"value"`
-	Fallback    string `json:"fallback"`
-	Set         bool   `json:"set"`
-	FallbackSet bool   `json:"fallback_set"`
+// SetHermes persists the Hermes module's connection settings
+// (board.hermes): the chat connection fields (an empty value clears the UI
+// value, back to the environment fallback) and the auth value and push
+// token as set/clear fields (nil or omitted keeps the stored value, ""
+// clears it, a non-empty value sets it). A save is a complete statement of
+// the section, the secrets excepted. Mirrors SetImmich: the in-memory
+// board is updated only after the write succeeds, and a persistence
+// failure is wrapped in ErrBoardFileNotWritable (an absent board file
+// path is ErrNoBoardFile).
+func (c *Config) SetHermes(s HermesSettings) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	c.boardMu.Lock()
+	updated := c.Board
+	stored := HermesSettings{
+		BaseURL:    strings.TrimSpace(s.BaseURL),
+		ChatPath:   strings.TrimSpace(s.ChatPath),
+		AuthHeader: strings.TrimSpace(s.AuthHeader),
+	}
+	// The secrets omitted from the save keep the stored values.
+	if s.AuthValue == nil {
+		if cur := updated.Hermes; cur != nil {
+			stored.AuthValue = cur.AuthValue
+		}
+	} else if av := secretString(s.AuthValue); av != nil {
+		stored.AuthValue = av
+	}
+	if s.PushToken == nil {
+		if cur := updated.Hermes; cur != nil {
+			stored.PushToken = cur.PushToken
+		}
+	} else if pt := secretString(s.PushToken); pt != nil {
+		stored.PushToken = pt
+	}
+	updated.Hermes = &stored
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
 }
 
-// ServicesView is the masked view of the service settings: non-secret
-// fields expose the UI value and the environment fallback; secret fields
-// expose only the set booleans.
-type ServicesView struct {
-	HomeAssistant ServiceHomeAssistantView `json:"homeassistant"`
-	Google        ServiceGoogleView        `json:"google"`
-	HermesChat    ServiceHermesChatView    `json:"hermes_chat"`
-	HermesPush    ServiceHermesPushView    `json:"hermes_push"`
+// secretString normalizes one set/clear secret field for a complete-section
+// save: nil keeps the stored value (returns nil), an empty or
+// whitespace-only value clears it (returns nil), and a non-empty value is
+// stored trimmed.
+func secretString(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	if t := strings.TrimSpace(*v); t != "" {
+		return &t
+	}
+	return nil
 }
 
-type ServiceHomeAssistantView struct {
-	URL   ServiceField `json:"url"`
-	Token ServiceField `json:"token"`
-}
-
-type ServiceGoogleView struct {
-	ServiceAccountFile ServiceField `json:"service_account_file"`
-	Domain             ServiceField `json:"domain"`
-	ClientID           ServiceField `json:"client_id"`
-	ClientSecret       ServiceField `json:"client_secret"`
-	RedirectURI        ServiceField `json:"redirect_uri"`
-	TokenCache         ServiceField `json:"token_cache"`
-	AccessToken        ServiceField `json:"access_token"`
-	Endpoint           ServiceField `json:"endpoint"`
-}
-
-type ServiceHermesChatView struct {
-	BaseURL    ServiceField `json:"base_url"`
-	ChatPath   ServiceField `json:"chat_path"`
-	AuthHeader ServiceField `json:"auth_header"`
-	AuthValue  ServiceField `json:"auth_value"`
-}
-
-type ServiceHermesPushView struct {
-	Token ServiceField `json:"token"`
-}
-
-// ServicesView returns the masked view of the service settings (the UI
-// values plus the environment fallbacks, secrets reduced to set booleans).
-// Safe to read while the board mutates.
-func (c *Config) ServicesView() ServicesView {
-	s := c.uiServices()
-	var uiHA ServiceHomeAssistant
-	if s.HomeAssistant != nil {
-		uiHA = *s.HomeAssistant
-	}
-	var uiG ServiceGoogle
-	if s.Google != nil {
-		uiG = *s.Google
-	}
-	var uiC ServiceHermesChat
-	if s.HermesChat != nil {
-		uiC = *s.HermesChat
-	}
-	var uiP ServiceHermesPush
-	if s.HermesPush != nil {
-		uiP = *s.HermesPush
-	}
-	return ServicesView{
-		HomeAssistant: ServiceHomeAssistantView{
-			URL:   field(uiHA.URL, c.HAURL, false),
-			Token: field(uiHA.Token, c.HAToken, true),
-		},
-		Google: ServiceGoogleView{
-			ServiceAccountFile: field(uiG.ServiceAccountFile, c.Google.ServiceAccountFile, false),
-			Domain:             field(uiG.Domain, c.Google.Domain, false),
-			ClientID:           field(uiG.ClientID, c.Google.ClientID, false),
-			ClientSecret:       field(uiG.ClientSecret, c.Google.ClientSecret, true),
-			RedirectURI:        field(uiG.RedirectURI, c.Google.RedirectURI, false),
-			TokenCache:         field(uiG.TokenCache, c.Google.TokenCache, false),
-			AccessToken:        field(uiG.AccessToken, c.Google.AccessToken, true),
-			Endpoint:           field(uiG.Endpoint, c.Google.Endpoint, false),
-		},
-		HermesChat: ServiceHermesChatView{
-			BaseURL:    field(uiC.BaseURL, c.HermesBaseURL, false),
-			ChatPath:   field(uiC.ChatPath, c.HermesChatPath, false),
-			AuthHeader: field(uiC.AuthHeader, c.HermesAuthHeader, false),
-			AuthValue:  field(uiC.AuthValue, c.HermesAuthValue, true),
-		},
-		HermesPush: ServiceHermesPushView{
-			Token: field(uiP.Token, c.PushToken, true),
-		},
-	}
-}
-
-// field builds one masked service-setting field: for non-secret fields
-// Value/Fallback carry the UI and environment values; for secret fields
-// both stay empty and only the set booleans are exposed.
-func field(ui, env string, secret bool) ServiceField {
-	f := ServiceField{
-		Set:         ui != "",
-		FallbackSet: env != "",
-	}
-	if !secret {
-		f.Value, f.Fallback = ui, env
-	}
-	return f
-}
 
 // defaultViewSizes returns the default per-tile sizes: every view at the
 // default step ("m").

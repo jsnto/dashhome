@@ -51,7 +51,8 @@ export default function HAWidget({
       {haOff ? (
         <p className="note">
           Home Assistant is not configured. Set the Home Assistant URL and token
-          in Settings → Services.
+          in the module's Connection settings (Settings → Modules → Home
+          Assistant).
         </p>
       ) : tiles.length === 0 ? (
         <p className="note">

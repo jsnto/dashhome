@@ -439,7 +439,7 @@ describe('api.getImmichSlides', () => {
 })
 
 describe('api.setImmich', () => {
-  it('PUTs the complete section and returns the persisted board', async () => {
+  it('PUTs the complete section and returns the persisted board and integration status', async () => {
     const board: ApiBoard = {
       ha_entities: [],
       ha_labels: {},
@@ -447,8 +447,9 @@ describe('api.setImmich', () => {
       refresh_seconds: 45,
       immich: { url: 'http://immich.local:2283', source: 'album', album_id: 'a1', interval_seconds: 12, shuffle: false },
     }
+    const integrations = { homeassistant: true, google: { configured: true, login_required: false, login_url: '' }, hermes_chat: true, hermes_push: true, immich: true }
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ board }), {
+      new Response(JSON.stringify({ board, integrations }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -462,13 +463,14 @@ describe('api.setImmich', () => {
       interval_seconds: 12,
       shuffle: false,
     })
-    expect(got.immich).toEqual({
+    expect(got.board.immich).toEqual({
       url: 'http://immich.local:2283',
       source: 'album',
       album_id: 'a1',
       interval_seconds: 12,
       shuffle: false,
     })
+    expect(got.integrations).toEqual(integrations)
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/config/immich')
@@ -511,5 +513,117 @@ describe('api.setImmich', () => {
     await expect(
       api.setImmich({ url: 'http://immich.local:2283', source: 'all', interval_seconds: 8, shuffle: true }),
     ).rejects.toMatchObject({ status: 503, code: 'no_board_file' })
+  })
+})
+
+
+describe('api.setHomeAssistant', () => {
+  it('PUTs the connection section and returns the persisted board and integration status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          board: { home_assistant: { url: 'http://ha.local', token_set: true } },
+          integrations: { homeassistant: true },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setHomeAssistant({ url: 'http://ha.local', token: 'tok' })
+    expect(got.board.home_assistant).toEqual({ url: 'http://ha.local', token_set: true })
+    expect(got.integrations).toMatchObject({ homeassistant: true })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/home-assistant')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ url: 'http://ha.local', token: 'tok' })
+  })
+
+  it('surfaces backend validation errors as ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: 'bad_home_assistant', detail: 'nope' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    await expect(api.setHomeAssistant({ url: 'http://ha.local', token: null })).rejects.toMatchObject({
+      status: 400,
+      code: 'bad_home_assistant',
+    })
+  })
+})
+
+describe('api.setGoogle', () => {
+  it('PUTs the credentials section and returns the persisted board and integration status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          board: { google: { client_id: 'c', client_secret_set: true, access_token_set: false } },
+          integrations: { google: { configured: true, login_required: false, login_url: '' } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setGoogle({
+      service_account_file: '',
+      domain: '',
+      client_id: 'c',
+      client_secret: 's',
+      redirect_uri: 'http://cb',
+      token_cache: '/tmp/t',
+      access_token: null,
+      endpoint: '',
+    })
+    expect(got.board.google?.client_secret_set).toBe(true)
+    expect(got.integrations.google?.configured).toBe(true)
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/google')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toMatchObject({ client_id: 'c', client_secret: 's', access_token: null })
+  })
+})
+
+describe('api.setHermes', () => {
+  it('PUTs the connection section and returns the persisted board and integration status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          board: { hermes: { base_url: 'http://hermes.local', auth_value_set: true, push_token_set: true } },
+          integrations: { hermes_chat: true, hermes_push: true },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setHermes({
+      base_url: 'http://hermes.local',
+      chat_path: '/chat',
+      auth_header: 'Authorization',
+      auth_value: 'av',
+      push_token: 'pt',
+    })
+    expect(got.board.hermes).toEqual({
+      base_url: 'http://hermes.local',
+      auth_value_set: true,
+      push_token_set: true,
+    })
+    expect(got.integrations).toMatchObject({ hermes_chat: true, hermes_push: true })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/hermes')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      base_url: 'http://hermes.local',
+      auth_value: 'av',
+      push_token: 'pt',
+    })
   })
 })
