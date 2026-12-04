@@ -337,9 +337,9 @@ export default function ImmichModuleConfig({
             <div className="settings-row-label">Videos</div>
             <div className="settings-row-desc">
               Mix the source's videos into the slideshow (a video slide plays
-              inline at the slideshow's interval; a video the browser cannot
-              play natively is transcoded once and cached by the backend). Off
-              shows photos only.
+              inline at the slideshow's interval; in the original media source a
+              video the browser cannot play natively is transcoded once and
+              cached by the backend). Off shows photos only.
             </div>
           </div>
           <label className="view-toggle">
