@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { ImmichSlide } from './api'
 import {
   PRELOAD_PHOTO_BUDGET_BYTES,
@@ -31,12 +31,15 @@ interface InFlight {
  *
  * A preload failure or timeout never blocks, delays, or corrupts the
  * current slide — it degrades to the on-demand fetch (the pre-preload
- * behavior). The hook returns the slide's src for display: the
- * preloaded photo's object URL when the slide becomes active (already
- * local), the slide's route URL otherwise (on demand, as before). The
- * src is decided once when a slide becomes active (no mid-show swap),
- * so a blob that lands after activation is used the next time the
- * slide appears.
+ * behavior). The hook returns the slide's src for display, decided in
+ * the render (the commit) where the slide is active: the preloaded
+ * photo's object URL when it is local (the instant transition), the
+ * slide's route URL otherwise (on demand, exactly the pre-change
+ * behavior for that commit). The decision is kept per slide id and
+ * stands for the slide's show (no mid-show swap — a blob that lands
+ * after activation is used the next time the slide appears); the
+ * commit where the index changes always renders the NEW slide's src,
+ * never the previous slide's.
  */
 export function useSlideshowPreload(
   deck: readonly ImmichSlide[],
@@ -54,16 +57,20 @@ export function useSlideshowPreload(
   // The in-flight preload fetches (aborted on unmount — a leaving
   // page drops its preloads).
   const inflightRef = useRef<Map<string, InFlight>>(new Map())
-  // The active slide's decided src (null = nothing decided yet).
-  const [activeSrc, setActiveSrc] = useState<string | null>(null)
-  // A render tick (unused directly — a landed photo blob bumps it so
-  // the next active-slide decision sees the cache).
-  const [, setTick] = useState(0)
-  // The active slide's decision record (the src was decided for this
-  // id + url — a blob decision stands; a url change re-decides).
-  const decidedRef = useRef<{ id: string; url: string } | null>(null)
+  // The per-slide src decisions (id -> the src decided in the commit
+  // the slide became active, with the url it was decided for: a url
+  // change for the id re-decides). A render-time decision — no
+  // post-commit state lag, so an index change renders the new slide's
+  // src, never the previous slide's.
+  const decisionsRef = useRef<Map<string, { url: string; src: string }>>(
+    new Map(),
+  )
+  // The active slide's id (the eviction's protected entry — the slide
+  // on screen is never dropped out from under the element showing it).
+  const activeIdRef = useRef<string | null>(null)
 
   const current = count > 0 ? deck[index % count] : null
+  activeIdRef.current = current?.id ?? null
 
   // Drop the photos evictToBudget names (the policy is the pure
   // helper; this applies it and revokes the object URLs).
@@ -76,7 +83,7 @@ export function useSlideshowPreload(
       orderRef.current,
       bytes,
       PRELOAD_PHOTO_BUDGET_BYTES,
-      decidedRef.current?.id ?? null,
+      activeIdRef.current,
     )
     if (drop.length === 0) return
     for (const id of drop) {
@@ -92,7 +99,9 @@ export function useSlideshowPreload(
 
   // A photo preload: fetch the slide's route into the object-URL cache
   // (under the bound). A failure or the deadline's abort leaves nothing
-  // behind — the slide fetches on demand at activation.
+  // behind — the slide fetches on demand at activation. The bound is
+  // enforced AFTER the new entry is added (the incoming photo counts
+  // against it — the resident total stays within the bound).
   const preloadPhoto = useCallback(
     async (id: string, url: string) => {
       if (photosRef.current.has(id) || inflightRef.current.has(id)) return
@@ -104,13 +113,14 @@ export function useSlideshowPreload(
         if (!res.ok) return
         const blob = await res.blob()
         if (blob.size === 0) return
-        evict()
-        if (photosRef.current.has(id)) return
         const objectUrl = URL.createObjectURL(blob)
         photosRef.current.set(id, { objectUrl, bytes: blob.size })
         orderRef.current = [...orderRef.current, id]
         photosBytesRef.current += blob.size
-        setTick((t) => t + 1)
+        // Evict after the insert: the bound holds including the
+        // incoming entry (the newest entry is the last eviction
+        // candidate, so it survives when the budget allows).
+        evict()
       } catch {
         // A preload failure never blocks: on demand at activation.
       } finally {
@@ -162,34 +172,6 @@ export function useSlideshowPreload(
     }
   }, [deck, index, count, preloadPhoto, preloadVideo])
 
-  // The active slide's src, decided when the slide becomes active:
-  // the preloaded blob if it is local (the instant transition), the
-  // route URL otherwise (on demand, as before the preload). A blob
-  // decision stands (no mid-show swap — the media already showing is
-  // not swapped for a blob that lands after activation); a url change
-  // for the showing id re-decides (the element must load the new
-  // address).
-  useEffect(() => {
-    const id = current?.id
-    if (!id) {
-      decidedRef.current = null
-      setActiveSrc(null)
-      return
-    }
-    const entry = photosRef.current.get(id)
-    if (entry) {
-      if (decidedRef.current?.id !== id) {
-        decidedRef.current = { id, url: current.url }
-        setActiveSrc(entry.objectUrl)
-      }
-      return
-    }
-    if (decidedRef.current?.id === id && decidedRef.current.url === current.url)
-      return
-    decidedRef.current = { id, url: current.url }
-    setActiveSrc(current.url)
-  }, [current?.id, current?.url])
-
   // Unmount: abort the in-flight preloads and revoke the object URLs.
   useEffect(() => {
     const inflight = inflightRef.current
@@ -207,5 +189,24 @@ export function useSlideshowPreload(
     }
   }, [])
 
-  return activeSrc
+  // The active slide's src, decided in this render (the commit where
+  // the slide is active): the preloaded blob if it is local then (the
+  // instant transition — decided here, so the index change never
+  // renders the previous slide's src), the route URL otherwise (on
+  // demand, exactly the pre-change behavior for that commit). The
+  // decision stands for the slide's show (no mid-show swap); a url
+  // change for the id re-decides (the element must load the new
+  // address).
+  if (!current) return null
+  const prev = decisionsRef.current.get(current.id)
+  if (prev && prev.url !== current.url) decisionsRef.current.delete(current.id)
+  let decision = decisionsRef.current.get(current.id)
+  if (!decision) {
+    decision = {
+      url: current.url,
+      src: photosRef.current.get(current.id)?.objectUrl ?? current.url,
+    }
+    decisionsRef.current.set(current.id, decision)
+  }
+  return decision.src
 }
