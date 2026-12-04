@@ -1163,19 +1163,56 @@ const fragMP4Movflags = "frag_keyframe+empty_moov+default_base_moof"
 type videoPrep struct {
 	done    chan struct{}
 	growing string
+	// viewerMu guards viewerCtx alone (the preparation's worker reads
+	// it in the slot wait without holding videoPrepMu, and a joining
+	// viewer upgrades it under videoPrepMu — done and growing are
+	// untouched by it).
+	viewerMu sync.Mutex
 	// viewerCtx is the request context of the preparation's waiting
 	// viewer — nil when no activation response is waiting (a bounded
 	// Range request: the preload's head fetch, best-effort). A
 	// viewer-backed preparation blocks for a worker slot instead of
 	// failing on the best-effort queue wait (see videoPrepQueueWait)
 	// and is released when its viewer's request goes away (a departed
-	// viewer is not held for).
+	// viewer is not held for). A viewer that JOINS a prep already in
+	// flight upgrades it (the frontend's preload-first ordering: the
+	// head fetch creates the prep, the element's fetch is the viewer)
+	// — one-way, never demoted.
 	viewerCtx context.Context
 }
 
 // finish closes the preparation exactly once (the caller's last step).
 func (p *videoPrep) finish() {
 	close(p.done)
+}
+
+// upgradeViewer adopts the joining viewer's request context (called
+// under videoPrepMu, for a prep a viewer found already in flight):
+// the upgrade is one-way (nil → non-nil, never demoted), the first
+// live viewer's context governs, and a viewer whose context has
+// already ended does not hold the preparation — a later viewer can
+// upgrade again.
+func (p *videoPrep) upgradeViewer(ctx context.Context) {
+	p.viewerMu.Lock()
+	defer p.viewerMu.Unlock()
+	if p.viewerCtx == nil {
+		p.viewerCtx = ctx
+		return
+	}
+	select {
+	case <-p.viewerCtx.Done():
+		p.viewerCtx = ctx
+	default:
+	}
+}
+
+// viewCtx returns the preparation's waiting viewer's context (nil
+// when none) under viewerMu (the slot wait reads it without holding
+// videoPrepMu).
+func (p *videoPrep) viewCtx() context.Context {
+	p.viewerMu.Lock()
+	defer p.viewerMu.Unlock()
+	return p.viewerCtx
 }
 
 // ensureVideoPrep returns the asset's background preparation, starting
@@ -1186,7 +1223,10 @@ func (p *videoPrep) finish() {
 // the request is the element's own fetch (an unbounded range — a
 // bounded Range is the preload's head fetch, best-effort): a
 // viewer-backed preparation never fails on the queue wait (see
-// videoPrepQueueWait). The growing file is created in the cache dir
+// videoPrepQueueWait), and a viewer that finds the preparation
+// already in flight (the preload's head fetch started it first — the
+// frontend's ordering) upgrades it to viewer-backed. The growing file
+// is created in the cache dir
 // itself (the rename that publishes it must stay on one filesystem),
 // under a unique per-preparation name (the route's progressive serving
 // tails this exact file — a stale file from a dead process can never
@@ -1197,6 +1237,12 @@ func (s *Server) ensureVideoPrep(id string, viewerCtx context.Context) *videoPre
 	s.videoPrepMu.Lock()
 	defer s.videoPrepMu.Unlock()
 	if p, ok := s.videoPreps[id]; ok {
+		if viewerCtx != nil {
+			// A viewer joining a prep the preload's head fetch already
+			// started upgrades it: a waiting viewer is never failed on
+			// the best-effort queue wait.
+			p.upgradeViewer(viewerCtx)
+		}
 		return p
 	}
 	p := &videoPrep{done: make(chan struct{}), viewerCtx: viewerCtx}
@@ -1237,7 +1283,11 @@ func (s *Server) ensureVideoPrep(id string, viewerCtx context.Context) *videoPre
 // — the slide's activation is what the file is for. A failure
 // (upstream, probe, transcode, the as-is passthrough, or no worker
 // slot in time) publishes nothing and fails the preparation: the route
-// degrades to the on-demand fetch. A preparation with a waiting viewer
+// degrades to the on-demand fetch. A failed preparation is released
+// from the in-flight map (only if it is still the asset's), so a later
+// view starts a fresh one — the as-is outcome and a published cache
+// are not released: the memo and the cache serve the later views.
+// A preparation with a waiting viewer
 // never fails on the queue wait: it blocks for a slot until one frees
 // (bounded by its own deadline, released when the viewer leaves) — the
 // active slide's first view is what the slot is for.
@@ -1252,6 +1302,17 @@ func (s *Server) prepareVideo(id string, p *videoPrep) {
 		}
 		os.Remove(p.growing)
 		p.finish()
+		// A failed preparation publishes nothing: release the asset's
+		// in-flight slot (only when the map still points at THIS prep —
+		// a newer one may have replaced it) so a LATER view starts a
+		// fresh preparation — a transient queue-timeout failure must
+		// not degrade the asset to the on-demand fetch for the
+		// process's life.
+		s.videoPrepMu.Lock()
+		if s.videoPreps[id] == p {
+			delete(s.videoPreps, id)
+		}
+		s.videoPrepMu.Unlock()
 	}
 	if final == "" {
 		// No cache-safe name for the id: the on-demand fetch serves the
@@ -1305,13 +1366,14 @@ func (s *Server) acquireVideoSlot(ctx context.Context, p *videoPrep) error {
 	case <-ctx.Done():
 		return fmt.Errorf("no worker slot within %s", videoPrepDeadline)
 	}
-	if p.viewerCtx == nil {
+	vc := p.viewCtx()
+	if vc == nil {
 		return fmt.Errorf("no worker slot within %s", videoPrepQueueWait)
 	}
 	select {
 	case s.videoWork <- struct{}{}:
 		return nil
-	case <-p.viewerCtx.Done():
+	case <-vc.Done():
 		return fmt.Errorf("the viewer left before a worker slot freed")
 	case <-ctx.Done():
 		return fmt.Errorf("no worker slot within %s", videoPrepDeadline)

@@ -37,9 +37,11 @@ interface InFlight {
  * slide's route URL otherwise (on demand, exactly the pre-change
  * behavior for that commit). The decision is kept per slide id and
  * stands for the slide's show (no mid-show swap — a blob that lands
- * after activation is used the next time the slide appears); the
- * commit where the index changes always renders the NEW slide's src,
- * never the previous slide's.
+ * after activation is used the next time the slide appears); a
+ * decision whose blob has been evicted (its object URL revoked) is
+ * dead with the blob and falls back to the slide's route URL (the
+ * pre-change on-demand fetch); the commit where the index changes
+ * always renders the NEW slide's src, never the previous slide's.
  */
 export function useSlideshowPreload(
   deck: readonly ImmichSlide[],
@@ -92,6 +94,10 @@ export function useSlideshowPreload(
       photosRef.current.delete(id)
       photosBytesRef.current -= e.bytes
       URL.revokeObjectURL(e.objectUrl)
+      // The decision is dead with its blob (a revoked URL would blank
+      // the slide at its next show): the slide fetches on demand at
+      // activation, exactly as before the preload.
+      decisionsRef.current.delete(id)
     }
     const dropped = new Set(drop)
     orderRef.current = orderRef.current.filter((id) => !dropped.has(id))
@@ -196,11 +202,25 @@ export function useSlideshowPreload(
   // demand, exactly the pre-change behavior for that commit). The
   // decision stands for the slide's show (no mid-show swap); a url
   // change for the id re-decides (the element must load the new
-  // address).
+  // address); a decision whose blob no longer lives in the cache (its
+  // object URL revoked — evicted) re-decides to the route URL.
   if (!current) return null
   const prev = decisionsRef.current.get(current.id)
   if (prev && prev.url !== current.url) decisionsRef.current.delete(current.id)
   let decision = decisionsRef.current.get(current.id)
+  if (
+    decision &&
+    decision.src !== current.url &&
+    photosRef.current.get(current.id)?.objectUrl !== decision.src
+  ) {
+    // A blob decision stands only while its blob is live in the cache
+    // (a revoked URL would fail the element's load and show the slide
+    // blank); a dead one re-decides to the route URL — a LIVING blob
+    // decision still stands (no mid-show swap).
+    decisionsRef.current.delete(current.id)
+    decision = { url: current.url, src: current.url }
+    decisionsRef.current.set(current.id, decision)
+  }
   if (!decision) {
     decision = {
       url: current.url,

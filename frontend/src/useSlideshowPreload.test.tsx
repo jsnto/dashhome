@@ -172,4 +172,84 @@ describe('useSlideshowPreload', () => {
       unmount()
     })
   })
+
+  describe('a blob decision is dead with its blob (fm-6)', () => {
+    it('renders the route URL when the decision\'s blob has been evicted, never the revoked blob URL', async () => {
+      // Staged fetches: each URL's preload settles only when the test
+      // releases it, so the 4,096-byte photos land one at a time
+      // against the 10,000-byte bound (at most 2 resident — the oldest
+      // is evicted as the third lands).
+      const pending = new Map<string, () => void>()
+      const fetchMock = vi.fn(
+        (input: RequestInfo | URL) =>
+          new Promise<Response>((resolve) => {
+            pending.set(String(input), () =>
+              resolve({
+                ok: true,
+                blob: async () => new Blob([new Uint8Array(4_096)]),
+              } as unknown as Response),
+            )
+          }),
+      )
+      vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch)
+      const { revokeSpy } = stubObjectUrls()
+      const release = (part: string) => {
+        for (const [u, r] of [...pending]) {
+          if (u.includes(part)) {
+            pending.delete(u)
+            r()
+          }
+        }
+      }
+
+      const deck = photoDeck(5)
+      const origin = window.location.origin
+      let index = 1
+      const { rerender } = render(<Probe deck={deck} index={index} />)
+
+      // p3 preloaded while p2 shows; p3 becomes active WITH its blob
+      // resident: the decision is p3's BLOB url (the instant
+      // transition).
+      release('/p3')
+      await settle()
+      index = 2
+      rerender(<Probe deck={deck} index={index} />)
+      const blobP3 = slideSrc()
+      expect(blobP3).toMatch(/^blob:/)
+
+      // p4 lands (both resident), then p5: the bound fits 2, so p3 —
+      // the oldest — is evicted while p4 becomes active (p3's blob
+      // decision now points at a REVOKED url).
+      release('/p4')
+      await settle()
+      index = 3
+      rerender(<Probe deck={deck} index={index} />)
+      release('/p5')
+      await settle()
+      expect(revokeSpy).toHaveBeenCalledWith(blobP3)
+
+      // Walk on: the deck cycles past p3 (its blob is re-fetched in
+      // the background, left in flight — a landing would be a NEW,
+      // live entry, not the revoked one).
+      index = 4
+      rerender(<Probe deck={deck} index={index} />)
+      release('/p1')
+      await settle()
+      index = 0
+      rerender(<Probe deck={deck} index={index} />)
+      release('/p2')
+      await settle()
+      index = 1
+      rerender(<Probe deck={deck} index={index} />)
+
+      // Back to p3: the decision for the REVOKED blob must not reach
+      // the screen — the rendered src is p3's ROUTE url (the pre-change
+      // on-demand fetch), never the revoked blob url (the element
+      // would fail to load and the slide would show blank).
+      index = 2
+      rerender(<Probe deck={deck} index={index} />)
+      expect(slideSrc()).toBe(`${origin}/api/immich/image/p3`)
+      expect(slideSrc()).not.toBe(blobP3)
+    })
+  })
 })

@@ -3073,6 +3073,97 @@ func TestImmichVideoViewerPrepBlocksForSlot(t *testing.T) {
 	}
 }
 
+// TestImmichVideoPreloadPrepViewerUpgrade pins the preload-FIRST
+// ordering the frontend produces for every preloaded video: the
+// bounded-Range head fetch CREATES the preparation (no waiting
+// viewer — the best-effort queue wait), and the element's own fetch
+// (an unbounded range — the waiting viewer) JOINS it afterwards. The
+// prep's viewer-backed status must not be frozen at creation: the
+// joining viewer upgrades it, so the preparation blocks for a worker
+// slot (the slide holds on the indeterminate bar) instead of failing
+// on the queue wait and sending the active slide to the on-demand
+// transcode (the pre-fix stall).
+func TestImmichVideoPreloadPrepViewerUpgrade(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	release := filepath.Join(t.TempDir(), "release")
+	installFakeFFmpegBlocking(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		release, 2)
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: []byte("original")})
+	oldWait := videoPrepQueueWait
+	videoPrepQueueWait = 300 * time.Millisecond
+	defer func() { videoPrepQueueWait = oldWait }()
+
+	// Hold both worker slots: two in-flight preparations whose fake
+	// transcode blocks until the release (their workers hold the slots
+	// and produce no growing bytes).
+	v1c := make(chan *httptest.ResponseRecorder, 1)
+	v2c := make(chan *httptest.ResponseRecorder, 1)
+	go func() { v1c <- do(r, "GET", "/api/immich/video/v1", nil, nil) }()
+	go func() { v2c <- do(r, "GET", "/api/immich/video/v2", nil, nil) }()
+	for i := 0; ffmpegCallCount(t, count) < 2 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := ffmpegCallCount(t, count); n != 2 {
+		t.Fatalf("in-flight preparations = %d, want 2 (the held slots)", n)
+	}
+
+	// The PRELOAD head fetch for v3 (a bounded Range — the frontend
+	// always fetches the head first): it creates v3's preparation
+	// WITHOUT a waiting viewer (the best-effort queue wait).
+	hdr := map[string]string{"Content-Type": "application/json", "Range": "bytes=0-1023"}
+	preload := make(chan *httptest.ResponseRecorder, 1)
+	go func() { preload <- do(r, "GET", "/api/immich/video/v3", nil, hdr) }()
+
+	// The slide activates: the element's own fetch (no Range header —
+	// the waiting viewer) joins the prep already in the queue and must
+	// upgrade its viewer-backed status.
+	time.Sleep(50 * time.Millisecond)
+	viewer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { viewer <- do(r, "GET", "/api/immich/video/v3", nil, nil) }()
+
+	// The best-effort queue wait has long expired: a prep NOT upgraded
+	// by the joining viewer would have failed by now (its viewer's
+	// response would be complete — degraded to the on-demand
+	// transcode). The upgraded preparation is still held (the slide
+	// waits on the indeterminate bar) rather than degraded.
+	select {
+	case w := <-viewer:
+		t.Fatalf("the preparation failed the queue wait after a viewer joined (code %d): it must block for a slot instead of sending the active slide to the on-demand transcode", w.Code)
+	case <-time.After(400 * time.Millisecond):
+	}
+
+	// A slot frees: the upgraded preparation takes it, and the
+	// viewer's response streams its output.
+	os.WriteFile(release, nil, 0o644)
+	for name, c := range map[string]chan *httptest.ResponseRecorder{"v1": v1c, "v2": v2c, "viewer": viewer} {
+		select {
+		case w := <-c:
+			if w.Code != http.StatusOK || w.Body.String() != "TRANS\n" {
+				t.Errorf("%s: code = %d, body = %q, want 200 TRANS (the preparation's output)", name, w.Code, w.Body.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s did not complete after the slot freed", name)
+		}
+	}
+	select {
+	case w := <-preload:
+		if w.Code != http.StatusPartialContent || w.Body.String() != "TRANS\n" {
+			t.Errorf("preload head: code = %d, body = %q, want 206 TRANS (the head of the prepared file)", w.Code, w.Body.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the preload head fetch did not complete after the slot freed")
+	}
+	if n := ffmpegCallCount(t, count); n != 3 {
+		t.Errorf("transcode invocations = %d, want 3 (one per asset — v3's ran in the freed slot, not on demand)", n)
+	}
+}
+
 // TestImmichVideoPreloadPrepDegradesOnQueueWait pins the other side of
 // the priority rule: a preparation WITHOUT a waiting viewer (the
 // preload's head fetch — a bounded Range) keeps the best-effort queue
