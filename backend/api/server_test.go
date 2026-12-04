@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2787,6 +2789,44 @@ func ffmpegArgsOf(t *testing.T, argsFile string) string {
 	return string(b)
 }
 
+// installFakeFFmpegStaged installs a fake ffprobe (the codec recorded in
+// codecFile, as installFakeFFmpeg) and a fake ffmpeg that writes the
+// chunks in order to its output file, sleeping sleep between the writes
+// — the progressive output a real transcode produces (a fragmented MP4
+// grows a fragment per keyframe, long after the first one). The test's
+// chunks are the script's own literals (shell-safe).
+func installFakeFFmpegStaged(t *testing.T, codecFile, countFile, argsFile string, chunks []string, sleep time.Duration) string {
+	t.Helper()
+	dir := t.TempDir()
+	ffprobe := "#!/bin/sh\n" +
+		"if [ -f " + codecFile + " ]; then cat " + codecFile + "; else exit 1; fi\n"
+	var ffmpeg string
+	ffmpeg = "#!/bin/sh\n" +
+		"for a; do out=$a; done\n" +
+		"{ echo args:; for a; do echo \"  $a\"; done; } >> " + argsFile + "\n"
+	for i, c := range chunks {
+		if i > 0 {
+			ffmpeg += "sleep " + strconv.FormatFloat(sleep.Seconds(), 'f', 2, 64) + "\n"
+		}
+		mode := ">>"
+		if i == 0 {
+			mode = ">"
+		}
+		// printf (not echo): the chunk is a shell-safe token, the
+		// newline is the format's — the script line stays on one line.
+		ffmpeg += "printf '%s\\n' " + c + " " + mode + " \"$out\"\n"
+	}
+	ffmpeg += "echo called >> " + countFile + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(ffprobe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(ffmpeg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
 // TestImmichVideoHEVCTranscodesAndCaches pins the video route's transcode
 // path: an HEVC original (a non-MP4 container) is transcoded once to
 // H.264/MP4 at the original's resolution (the ffmpeg call is
@@ -2824,6 +2864,14 @@ func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
 			t.Errorf("ffmpeg args %s missing %q (the format/codec contract)", a, want)
 		}
 	}
+	// The output is a fragmented MP4 (the initial moov at the front,
+	// a new fragment per keyframe): the browser plays the growing file
+	// from the front while the rest is still being written. (The fake
+	// records each argument on its own line — check the flag and its
+	// value separately.)
+	if !strings.Contains(a, "-movflags") || !strings.Contains(a, fragMP4Movflags) {
+		t.Errorf("ffmpeg args %s missing the fragmented-MP4 movflags (the progressive contract)", a)
+	}
 	if strings.Contains(a, "-vf") {
 		t.Errorf("ffmpeg args %s scale the transcode (the original's resolution is kept)", a)
 	}
@@ -2846,11 +2894,16 @@ func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
 	}
 }
 
-// TestImmichVideoH264MP4StreamsUnchanged pins the route's native subset:
-// an H.264 original in an MP4 container streams through byte-identical
-// (no ffmpeg, no cache — the route's pre-transcode behavior, as with
-// non-HEIC images).
-func TestImmichVideoH264MP4StreamsUnchanged(t *testing.T) {
+// TestImmichVideoH264MP4StreamsThroughNoCache pins the route's native
+// subset (its passthrough contract): an H.264 original in an MP4
+// container streams through byte-identical (no ffmpeg — the
+// original's bytes are what the browser gets), with no per-asset cache
+// copy (the slide's original is fetched once per view, as before the
+// cache — the route never accumulates a permanent copy of the native
+// originals). The preparation's probe records the as-is memo, so a
+// second view of the asset streams on demand directly (one upstream
+// fetch) instead of paying the preparation's download again.
+func TestImmichVideoH264MP4StreamsThroughNoCache(t *testing.T) {
 	cfg := cfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
@@ -2859,8 +2912,8 @@ func TestImmichVideoH264MP4StreamsUnchanged(t *testing.T) {
 	installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
 	orig := []byte("h264-mp4-original")
 
-	r := newServer(t, cfg, nil, nil, nil, nil, nil,
-		&fakeImmich{origType: "video/mp4", origBytes: orig})
+	f := &fakeImmich{origType: "video/mp4", origBytes: orig}
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, f)
 	w := do(r, "GET", "/api/immich/video/v2", nil, nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
 		w.Body.String() != string(orig) {
@@ -2870,8 +2923,317 @@ func TestImmichVideoH264MP4StreamsUnchanged(t *testing.T) {
 	if n := ffmpegCallCount(t, count); n != 0 {
 		t.Errorf("ffmpeg invocations = %d, want 0 (the native subset is untouched)", n)
 	}
-	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "v2.mp4")); !os.IsNotExist(err) {
-		t.Errorf("cache file for a passthrough: %v, want none (streamed, not cached)", err)
+	// No cache file: the native original streams through, never copied
+	// into the per-asset cache (the route's passthrough contract — the
+	// pre-change behavior, restored).
+	cache := filepath.Join(cfg.DataDir, "immich-transcode", "v2.mp4")
+	if b, err := os.ReadFile(cache); err == nil {
+		t.Errorf("cache file = %q, want none (the native original is streamed, not cached)", b)
+	}
+	// The first view's upstream fetches: the preparation's download +
+	// probe (its as-is outcome records the memo) and the on-demand
+	// stream — the second view goes straight to the on-demand stream
+	// (one fetch).
+	if n := upstreamCallCount(f, "original"); n != 2 {
+		t.Errorf("first view: upstream original fetches = %d, want 2 (the preparation's probe + the on-demand stream)", n)
+	}
+
+	w = do(r, "GET", "/api/immich/video/v2", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != string(orig) {
+		t.Errorf("memo hit: code = %d, ct = %q, body = %q, want the original bytes streamed on demand",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := upstreamCallCount(f, "original"); n != 3 {
+		t.Errorf("second view: upstream original fetches = %d, want 3 (the memo skips the preparation's download — one fetch)", n)
+	}
+	if b, err := os.ReadFile(cache); err == nil {
+		t.Errorf("cache file after the second view = %q, want none (no permanent copy of the native original)", b)
+	}
+}
+
+// upstreamCallCount counts the fake client's calls of a kind (the
+// original's re-fetch is the as-is video's per-view cost the cache
+// removes).
+func upstreamCallCount(f *fakeImmich, kind string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// installFakeFFmpegBlocking installs a fake ffprobe (the codec recorded
+// in codecFile, as installFakeFFmpeg) and a fake ffmpeg that writes
+// TRANS to its output and appends a line to countFile. The first block
+// invocations wait for the release file to appear (the controllable
+// in-flight preparations — their workers hold the worker slots and
+// produce no growing bytes until the release), and the rest complete
+// at once. The slot-holding is the test's deterministic stand-in for a
+// transcode in flight.
+func installFakeFFmpegBlocking(t *testing.T, codecFile, countFile, argsFile, releaseFile string, block int) string {
+	t.Helper()
+	dir := t.TempDir()
+	ffprobe := "#!/bin/sh\n" +
+		"if [ -f " + codecFile + " ]; then cat " + codecFile + "; else exit 1; fi\n"
+	ffmpeg := "#!/bin/sh\n" +
+		"for a; do out=$a; done\n" +
+		"while ! mkdir " + filepath.Join(dir, "lock") + " 2>/dev/null; do sleep 0.01; done\n" +
+		"n=$(cat " + filepath.Join(dir, "num") + " 2>/dev/null || echo 0); n=$((n+1)); echo $n > " + filepath.Join(dir, "num") + "; rmdir " + filepath.Join(dir, "lock") + "\n" +
+		"echo called >> " + countFile + "\n" +
+		"if [ \"$n\" -le " + strconv.Itoa(block) + " ] && [ ! -f " + releaseFile + " ]; then\n" +
+		"while [ ! -f " + releaseFile + " ]; do sleep 0.05; done\n" +
+		"fi\n" +
+		"{ echo args:; for a; do echo \"  $a\"; done; } >> " + argsFile + "\n" +
+		"echo TRANS > \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(ffprobe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(ffmpeg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// TestImmichVideoViewerPrepBlocksForSlot pins the active slide's
+// priority: a preparation WITH a waiting viewer (the element's own
+// fetch — an unbounded range) does NOT fail when the best-effort queue
+// wait expires while every worker slot is held — a failure would send
+// the active slide down the synchronous on-demand transcode (the
+// pre-fix stall). It blocks until a slot frees instead (the slide
+// holds on the indeterminate progress bar — the existing slow-video
+// behavior) and its response streams the preparation's output once the
+// slot frees.
+func TestImmichVideoViewerPrepBlocksForSlot(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	release := filepath.Join(t.TempDir(), "release")
+	installFakeFFmpegBlocking(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		release, 2)
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: []byte("original")})
+	oldWait := videoPrepQueueWait
+	videoPrepQueueWait = 100 * time.Millisecond
+	defer func() { videoPrepQueueWait = oldWait }()
+
+	// Hold both worker slots: two in-flight preparations whose fake
+	// transcode blocks until the release (their workers hold the slots
+	// and produce no growing bytes).
+	v1c := make(chan *httptest.ResponseRecorder, 1)
+	v2c := make(chan *httptest.ResponseRecorder, 1)
+	go func() { v1c <- do(r, "GET", "/api/immich/video/v1", nil, nil) }()
+	go func() { v2c <- do(r, "GET", "/api/immich/video/v2", nil, nil) }()
+	for i := 0; ffmpegCallCount(t, count) < 2 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := ffmpegCallCount(t, count); n != 2 {
+		t.Fatalf("in-flight preparations = %d, want 2 (the held slots)", n)
+	}
+
+	// The active slide's activation (no Range header — the element's
+	// own fetch: a waiting viewer) arrives while both slots are held.
+	v3c := make(chan *httptest.ResponseRecorder, 1)
+	go func() { v3c <- do(r, "GET", "/api/immich/video/v3", nil, nil) }()
+
+	// The best-effort queue wait expires: a preparation WITHOUT a
+	// waiting viewer would have degraded to the on-demand fetch by now
+	// (its response complete — the third transcode is not blocked). The
+	// viewer-backed preparation must still be held (the slide waits on
+	// the indeterminate bar) rather than degraded.
+	select {
+	case w := <-v3c:
+		t.Fatalf("the viewer-backed preparation degraded after the queue wait (code %d): it must block for a slot instead of sending the active slide to the on-demand transcode", w.Code)
+	case <-time.After(400 * time.Millisecond):
+	}
+
+	// A slot frees: the viewer's preparation takes it, and the response
+	// streams its output.
+	os.WriteFile(release, nil, 0o644)
+	for name, c := range map[string]chan *httptest.ResponseRecorder{"v1": v1c, "v2": v2c, "v3": v3c} {
+		select {
+		case w := <-c:
+			if w.Code != http.StatusOK || w.Body.String() != "TRANS\n" {
+				t.Errorf("%s: code = %d, body = %q, want 200 TRANS (the preparation's output)", name, w.Code, w.Body.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s did not complete after the slot freed", name)
+		}
+	}
+	if n := ffmpegCallCount(t, count); n != 3 {
+		t.Errorf("transcode invocations = %d, want 3 (one per asset — v3's ran in the freed slot, not on demand)", n)
+	}
+}
+
+// TestImmichVideoPreloadPrepViewerUpgrade pins the preload-FIRST
+// ordering the frontend produces for every preloaded video: the
+// bounded-Range head fetch CREATES the preparation (no waiting
+// viewer — the best-effort queue wait), and the element's own fetch
+// (an unbounded range — the waiting viewer) JOINS it afterwards. The
+// prep's viewer-backed status must not be frozen at creation: the
+// joining viewer upgrades it, so the preparation blocks for a worker
+// slot (the slide holds on the indeterminate bar) instead of failing
+// on the queue wait and sending the active slide to the on-demand
+// transcode (the pre-fix stall).
+func TestImmichVideoPreloadPrepViewerUpgrade(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	release := filepath.Join(t.TempDir(), "release")
+	installFakeFFmpegBlocking(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		release, 2)
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: []byte("original")})
+	oldWait := videoPrepQueueWait
+	videoPrepQueueWait = 300 * time.Millisecond
+	defer func() { videoPrepQueueWait = oldWait }()
+
+	// Hold both worker slots: two in-flight preparations whose fake
+	// transcode blocks until the release (their workers hold the slots
+	// and produce no growing bytes).
+	v1c := make(chan *httptest.ResponseRecorder, 1)
+	v2c := make(chan *httptest.ResponseRecorder, 1)
+	go func() { v1c <- do(r, "GET", "/api/immich/video/v1", nil, nil) }()
+	go func() { v2c <- do(r, "GET", "/api/immich/video/v2", nil, nil) }()
+	for i := 0; ffmpegCallCount(t, count) < 2 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := ffmpegCallCount(t, count); n != 2 {
+		t.Fatalf("in-flight preparations = %d, want 2 (the held slots)", n)
+	}
+
+	// The PRELOAD head fetch for v3 (a bounded Range — the frontend
+	// always fetches the head first): it creates v3's preparation
+	// WITHOUT a waiting viewer (the best-effort queue wait).
+	hdr := map[string]string{"Content-Type": "application/json", "Range": "bytes=0-1023"}
+	preload := make(chan *httptest.ResponseRecorder, 1)
+	go func() { preload <- do(r, "GET", "/api/immich/video/v3", nil, hdr) }()
+
+	// The slide activates: the element's own fetch (no Range header —
+	// the waiting viewer) joins the prep already in the queue and must
+	// upgrade its viewer-backed status.
+	time.Sleep(50 * time.Millisecond)
+	viewer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { viewer <- do(r, "GET", "/api/immich/video/v3", nil, nil) }()
+
+	// The best-effort queue wait has long expired: a prep NOT upgraded
+	// by the joining viewer would have failed by now (its viewer's
+	// response would be complete — degraded to the on-demand
+	// transcode). The upgraded preparation is still held (the slide
+	// waits on the indeterminate bar) rather than degraded.
+	select {
+	case w := <-viewer:
+		t.Fatalf("the preparation failed the queue wait after a viewer joined (code %d): it must block for a slot instead of sending the active slide to the on-demand transcode", w.Code)
+	case <-time.After(400 * time.Millisecond):
+	}
+
+	// A slot frees: the upgraded preparation takes it, and the
+	// viewer's response streams its output.
+	os.WriteFile(release, nil, 0o644)
+	for name, c := range map[string]chan *httptest.ResponseRecorder{"v1": v1c, "v2": v2c, "viewer": viewer} {
+		select {
+		case w := <-c:
+			if w.Code != http.StatusOK || w.Body.String() != "TRANS\n" {
+				t.Errorf("%s: code = %d, body = %q, want 200 TRANS (the preparation's output)", name, w.Code, w.Body.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s did not complete after the slot freed", name)
+		}
+	}
+	// The head may come from the growing tail or from the completed
+	// cache (serveLocalVideo): http.ServeContent answers a bounded
+	// Range that covers the whole (small) file with 206 and the head
+	// bytes (verified on the repo's toolchain — golang:1.26-alpine:
+	// bytes=0-1023 on the 6-byte cache answers 206; the browser's
+	// element accepts 200 or 206, the pinned path answers 206).
+	select {
+	case w := <-preload:
+		if w.Code != http.StatusPartialContent || w.Body.String() != "TRANS\n" {
+			t.Errorf("preload head: code = %d, body = %q, want 206 TRANS (the head of the prepared file)", w.Code, w.Body.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the preload head fetch did not complete after the slot freed")
+	}
+	if n := ffmpegCallCount(t, count); n != 3 {
+		t.Errorf("transcode invocations = %d, want 3 (one per asset — v3's ran in the freed slot, not on demand)", n)
+	}
+}
+
+// TestImmichVideoPreloadPrepDegradesOnQueueWait pins the other side of
+// the priority rule: a preparation WITHOUT a waiting viewer (the
+// preload's head fetch — a bounded Range) keeps the best-effort queue
+// wait: when the slots are not free in time it degrades to the
+// on-demand fetch (the preload has a deadline; it does not hold the
+// active slide's slot either).
+func TestImmichVideoPreloadPrepDegradesOnQueueWait(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	release := filepath.Join(t.TempDir(), "release")
+	installFakeFFmpegBlocking(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		release, 2)
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: []byte("original")})
+	oldWait := videoPrepQueueWait
+	videoPrepQueueWait = 100 * time.Millisecond
+	defer func() { videoPrepQueueWait = oldWait }()
+
+	v1c := make(chan *httptest.ResponseRecorder, 1)
+	v2c := make(chan *httptest.ResponseRecorder, 1)
+	go func() { v1c <- do(r, "GET", "/api/immich/video/v1", nil, nil) }()
+	go func() { v2c <- do(r, "GET", "/api/immich/video/v2", nil, nil) }()
+	for i := 0; ffmpegCallCount(t, count) < 2 && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := ffmpegCallCount(t, count); n != 2 {
+		t.Fatalf("in-flight preparations = %d, want 2 (the held slots)", n)
+	}
+
+	// The preload's head fetch (a bounded Range — no waiting viewer)
+	// arrives while both slots are held: its preparation degrades to
+	// the on-demand fetch after the queue wait — the response is
+	// complete while the slots are still held (the third transcode is
+	// not blocked).
+	hdr := map[string]string{"Content-Type": "application/json", "Range": "bytes=0-1023"}
+	w := do(r, "GET", "/api/immich/video/v3", nil, hdr)
+	// The degraded on-demand fetch publishes the 6-byte cache, and
+	// serveLocalVideo (http.ServeContent) answers a bounded Range that
+	// covers the whole (small) file with 206 and the head bytes
+	// (verified on the repo's toolchain — golang:1.26-alpine).
+	if w.Code != http.StatusPartialContent || w.Body.String() != "TRANS\n" {
+		t.Errorf("preload head: code = %d, body = %q, want 206 TRANS (the on-demand fetch after the queue wait)",
+			w.Code, w.Body.String())
+	}
+	if n := ffmpegCallCount(t, count); n != 3 {
+		t.Errorf("transcode invocations = %d, want 3 (the on-demand fetch ran while the slots were held)", n)
+	}
+
+	// The held slots still block: release them and the two in-flight
+	// preparations complete.
+	os.WriteFile(release, nil, 0o644)
+	for name, c := range map[string]chan *httptest.ResponseRecorder{"v1": v1c, "v2": v2c} {
+		select {
+		case w := <-c:
+			if w.Code != http.StatusOK || w.Body.String() != "TRANS\n" {
+				t.Errorf("%s: code = %d, body = %q, want 200 TRANS", name, w.Code, w.Body.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s did not complete after the release", name)
+		}
 	}
 }
 
@@ -2905,8 +3267,232 @@ func TestImmichVideoH264RemuxedToMP4(t *testing.T) {
 			t.Errorf("ffmpeg args %s missing %q (the lossless remux contract)", a, want)
 		}
 	}
+	// The remux is a fragmented MP4 too (the progressive contract — the
+	// browser plays the growing file from the front). (The fake records
+	// each argument on its own line — check the flag and its value
+	// separately.)
+	if !strings.Contains(a, "-movflags") || !strings.Contains(a, fragMP4Movflags) {
+		t.Errorf("ffmpeg args %s missing the fragmented-MP4 movflags (the progressive contract)", a)
+	}
 	if strings.Contains(a, "libx264") {
 		t.Errorf("ffmpeg args %s re-encode an H.264 original (the remux is a stream copy)", a)
+	}
+}
+
+// TestImmichVideoFirstViewStreamsWhileTranscoding is the regression for
+// the board's dead video slides: the first view of a video that needs a
+// transcode must not wait on the full-file synchronous encode — the
+// route streams the growing (fragmented) output, so the first fragment
+// reaches the browser while ffmpeg is still running; the completed file
+// is cached per asset, and the second view serves it (ffmpeg runs
+// once).
+func TestImmichVideoFirstViewStreamsWhileTranscoding(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("hevc\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeFFmpegStaged(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		[]string{"FRAG1", "FRAG2"}, time.Second)
+	orig := []byte("hevc-original-bytes")
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: orig})
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/immich/video/vp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("code = %d, want 200 (the growing stream)", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("content-type = %q, want video/mp4", ct)
+	}
+	// The first fragment arrives while the transcode is still running:
+	// the fake ffmpeg sleeps a second between the fragments, so a first
+	// byte inside that window proves the route streams the growing file
+	// (the pre-fix behavior held the response until the whole file
+	// existed — the board's 30s+ stalls).
+	start := time.Now()
+	buf := make([]byte, 16)
+	n, err := resp.Body.Read(buf)
+	if err != nil || n == 0 {
+		t.Fatalf("first read: %v (%d bytes)", err, n)
+	}
+	if elapsed := time.Since(start); elapsed > 800*time.Millisecond {
+		t.Errorf("first bytes took %s, want < 800ms (before the transcode completes)", elapsed)
+	}
+	rest, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(append([]byte{}, append(buf[:n], rest...)...)); got != "FRAG1\nFRAG2\n" {
+		t.Errorf("body = %q, want the growing file's full content", got)
+	}
+	// The transcode ran once and published the cache.
+	if n := ffmpegCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1", n)
+	}
+	cache := filepath.Join(cfg.DataDir, "immich-transcode", "vp.mp4")
+	b, err := os.ReadFile(cache)
+	if err != nil || string(b) != "FRAG1\nFRAG2\n" {
+		t.Errorf("cache file = %q (err %v), want the served MP4", b, err)
+	}
+
+	// The second view serves the cache: no second transcode.
+	w := do(r, "GET", "/api/immich/video/vp", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != "FRAG1\nFRAG2\n" {
+		t.Errorf("cache hit: code = %d, ct = %q, body = %q",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := ffmpegCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations after the cache hit = %d, want 1", n)
+	}
+}
+
+// TestImmichVideoPreloadHeadFetchHonorsRange pins the preload contract:
+// a Range request on an asset whose cache is still growing is answered
+// up to its end offset (the browser's head fetch — the slide's
+// activation re-fetches the rest from the completed cache), and the
+// transcode keeps running in the background after the head fetch ends
+// (a client leaving must not kill the preparation — the slide's
+// activation is what the file is for).
+func TestImmichVideoPreloadHeadFetchHonorsRange(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("hevc\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeFFmpegStaged(t, codec, count, filepath.Join(t.TempDir(), "args"),
+		[]string{"HEAD-BYTES", "FRAG2"}, time.Second)
+	orig := []byte("hevc-original-bytes")
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: orig})
+	ts := httptest.NewServer(r)
+	defer ts.Close()
+
+	// The preload's head fetch: the first 10 bytes ("HEAD-BYTES").
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/api/immich/video/vh", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-9")
+	start := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+if resp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("code = %d, want 206 (the head of the growing file)", resp.StatusCode)
+	}
+	if cr := resp.Header.Get("Content-Range"); !strings.HasPrefix(cr, "bytes 0-9/") {
+		t.Errorf("content-range = %q, want \"bytes 0-9/…\"", cr)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "HEAD-BYTES" {
+		t.Errorf("head body = %q, want exactly the requested range", body)
+	}
+	// The head fetch ends while the transcode is still running (the
+	// second fragment lands a second later) — and the transcode
+	// continues to its published cache after the response ended.
+	if elapsed := time.Since(start); elapsed > 800*time.Millisecond {
+		t.Errorf("head fetch took %s, want < 800ms (it ends at its end offset)", elapsed)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(filepath.Join(cfg.DataDir, "immich-transcode", "vh.mp4")); err == nil && string(b) == "HEAD-BYTES\nFRAG2\n" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	b, err := os.ReadFile(filepath.Join(cfg.DataDir, "immich-transcode", "vh.mp4"))
+	if err != nil || string(b) != "HEAD-BYTES\nFRAG2\n" {
+		t.Errorf("cache file = %q (err %v), want the completed transcode (it ran on after the head fetch)", b, err)
+	}
+}
+
+// TestImmichVideoRangeServedFromCache pins the browser's seek path:
+// a Range request on a completed cache file is answered 206 with the
+// requested slice (http.ServeContent — the cached or transcoded file
+// seeks).
+func TestImmichVideoRangeServedFromCache(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	cache := filepath.Join(cfg.DataDir, "immich-transcode", "vr.mp4")
+	os.MkdirAll(filepath.Dir(cache), 0o755)
+	os.WriteFile(cache, []byte("0123456789"), 0o644)
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, &fakeImmich{})
+	w := do(r, "GET", "/api/immich/video/vr", nil, map[string]string{"Range": "bytes=2-5"})
+	if w.Code != http.StatusPartialContent {
+		t.Fatalf("code = %d, want 206", w.Code)
+	}
+	if cr := w.Header().Get("Content-Range"); cr != "bytes 2-5/10" {
+		t.Errorf("content-range = %q, want bytes 2-5/10", cr)
+	}
+	if w.Body.String() != "2345" {
+		t.Errorf("body = %q, want the requested slice", w.Body.String())
+	}
+	// A satisfied whole-range request answers the same slice as a 200
+	// body (the element's full-fetch path on a small cache).
+	w = do(r, "GET", "/api/immich/video/vr", nil, nil)
+	if w.Code != http.StatusOK || w.Body.String() != "0123456789" {
+		t.Errorf("full fetch: code = %d, body = %q", w.Code, w.Body.String())
+	}
+}
+
+// TestImmichTranscodeTempsCleanedAtStartup pins the startup
+// crash-recovery sweep: the transcode cache dir's temp files a dead
+// process left behind (a .videoprep-*.part growing file — the prep's
+// own paths remove it only when the prep runs to a finish — and a
+// .transcode-*.tmp on-demand temp) are removed when the engine is
+// built (the once-at-startup cleanup, before any route serves), while
+// a PUBLISHED cache entry (it ends in .mp4, never a temp pattern)
+// survives byte-identical.
+func TestImmichTranscodeTempsCleanedAtStartup(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	dir := filepath.Join(cfg.DataDir, "immich-transcode")
+	os.MkdirAll(dir, 0o755)
+	orphanPart := filepath.Join(dir, ".videoprep-abc123.part")
+	orphanTmp := filepath.Join(dir, ".transcode-def456.tmp")
+	published := filepath.Join(dir, "vr.mp4")
+	os.WriteFile(orphanPart, []byte("partial-transcode-bytes"), 0o644)
+	os.WriteFile(orphanTmp, []byte("partial-on-demand-bytes"), 0o644)
+	os.WriteFile(published, []byte("published-cache-bytes"), 0o644)
+
+	// Building the engine runs the startup sweep (Engine is built once
+	// at process start, before the first route serves).
+	newServer(t, cfg, nil, nil, nil, nil, nil, &fakeImmich{})
+
+	for _, orphan := range []string{orphanPart, orphanTmp} {
+		if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+			t.Errorf("orphan %s still present after startup (err %v), want removed (a dead process's temp is orphaned by definition)",
+				filepath.Base(orphan), err)
+		}
+	}
+	b, err := os.ReadFile(published)
+	if err != nil || string(b) != "published-cache-bytes" {
+		t.Errorf("published cache = %q (err %v), want byte-identical (the sweep matches the two temp patterns only, never the .mp4/.jpg entries)",
+			b, err)
+	}
+
+	// A second startup with no orphan temps leaves the published entry
+	// untouched.
+	newServer(t, cfg, nil, nil, nil, nil, nil, &fakeImmich{})
+	b, err = os.ReadFile(published)
+	if err != nil || string(b) != "published-cache-bytes" {
+		t.Errorf("published cache after a clean startup = %q (err %v), want byte-identical", b, err)
 	}
 }
 

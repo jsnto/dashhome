@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,13 @@ import (
 // upstream call), failing as configured (the API layer maps a client
 // error to 502, exactly like the other module endpoints).
 type fakeImmich struct {
+	// The fake's state is mutated from concurrent preparation workers
+	// (the route's single-flight preps) and read from the test's main
+	// goroutine: the mutations are guarded by mu (the call log and the
+	// seen flags — the configured inputs are set once, before any
+	// request, and never mutated).
+	mu sync.Mutex
+
 	albums        []immich.Album
 	slides        []immich.Slide
 	imgBytes      []byte
@@ -41,7 +49,9 @@ type fakeImmich struct {
 }
 
 func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, "albums")
+	f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -49,8 +59,10 @@ func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
 }
 
 func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, "slides")
 	f.albumID, f.limit, f.includeVideos = albumID, limit, includeVideos
+	f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -58,8 +70,10 @@ func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int, incl
 }
 
 func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, "image")
 	f.imageID, f.imageSeen = id, true
+	f.mu.Unlock()
 	if f.err != nil {
 		return "", nil, f.err
 	}
@@ -70,8 +84,10 @@ func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, erro
 // real client streams the upstream's bytes to a temp file; the fake does
 // the same so the route sees a real file, rewound to the start).
 func (f *fakeImmich) DownloadOriginal(ctx context.Context, id string) (string, *os.File, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, "original")
 	f.origID, f.origSeen = id, true
+	f.mu.Unlock()
 	if f.err != nil {
 		return "", nil, f.err
 	}

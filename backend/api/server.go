@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -71,11 +74,43 @@ type Server struct {
 	hermes hermes.Chatter      // nil = not configured
 	immich ImmichClient        // nil = not configured
 	pushes store.PushStore
+
+	// The video route's background preparations (the preload worker: a
+	// per-asset single-flight download + transcode that produces the
+	// per-asset cache file while the slide's response streams the
+	// growing output — see immichVideo). The map is guarded by
+	// videoPrepMu; videoWork bounds the concurrent preparations (the
+	// transcode saturates the CPU; queued work gives up after a
+	// deadline rather than starving the active slide).
+	videoPrepMu sync.Mutex
+	videoPreps  map[string]*videoPrep
+	videoWork   chan struct{}
+
+	// The per-asset as-is memo: an asset probed as the browser-decodable
+	// native subset (H.264 in an MP4 container) is never cached (the
+	// route's passthrough contract — the original streams, no permanent
+	// copy). The memo (guarded by asIsMu) remembers the probe so a
+	// second view of the asset goes straight to the on-demand stream
+	// instead of paying the preparation's download again.
+	asIsMu   sync.Mutex
+	asIsMemo map[string]bool
 }
 
 // NewServer builds a Server. All dependencies may be nil (unconfigured).
 func NewServer(cfg *config.Config, google GoogleAPI, haClient ha.StatesClient, haSvc ha.ServiceCaller, haDash ha.DashboardsClient, hermesClient hermes.Chatter, pushes store.PushStore, immichClient ImmichClient) *Server {
-	return &Server{cfg: cfg, google: google, ha: haClient, haSvc: haSvc, haDash: haDash, hermes: hermesClient, pushes: pushes, immich: immichClient}
+	return &Server{
+		cfg:       cfg,
+		google:    google,
+		ha:        haClient,
+		haSvc:     haSvc,
+		haDash:    haDash,
+		hermes:    hermesClient,
+		pushes:    pushes,
+		immich:    immichClient,
+		videoPreps: map[string]*videoPrep{},
+		videoWork:  make(chan struct{}, videoWorkSlots),
+		asIsMemo:   map[string]bool{},
+	}
 }
 
 // Engine builds the gin engine with all routes.
@@ -119,7 +154,52 @@ func (s *Server) Engine() *gin.Engine {
 		api.GET("/auth/google/login", s.googleLogin)
 		api.GET("/auth/google/callback", s.googleCallback)
 	}
+	// The startup crash-recovery sweep, before the first route serves.
+	s.cleanOrphanedTranscodeTemps()
 	return r
+}
+
+// cleanOrphanedTranscodeTemps is the startup crash-recovery sweep of
+// the transcode cache dir: it removes the temp files a dead process
+// left behind — the background preparation's .videoprep-*.part
+// growing file (removed only by the prep's own completion paths, so a
+// process death mid-prep orphans it) and the on-demand .transcode-*.tmp
+// temps (image and video). Anything matching is orphaned by
+// definition — the just-started process owns no in-flight temps — and
+// the published cache entries (.mp4/.jpg) never match the temp
+// patterns. It runs once at startup (the end of Engine, before any
+// route serves); an unreadable dir or a failed remove is logged and
+// ignored — the cleanup must never fail startup.
+func (s *Server) cleanOrphanedTranscodeTemps() {
+	dir := filepath.Join(s.cfg.DataDir, "immich-transcode")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("immich: orphaned temp cleanup: read %s: %v (ignored)", dir, err)
+		}
+		return
+	}
+	var n int
+	var freed int64
+	for _, e := range entries {
+		name := e.Name()
+		temp := (strings.HasPrefix(name, ".transcode-") && strings.HasSuffix(name, ".tmp")) ||
+			(strings.HasPrefix(name, ".videoprep-") && strings.HasSuffix(name, ".part"))
+		if !temp || e.IsDir() {
+			continue
+		}
+		if st, err := e.Info(); err == nil {
+			freed += st.Size()
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			log.Printf("immich: orphaned temp cleanup: remove %s: %v (ignored)", name, err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		log.Printf("immich: removed %d orphaned transcode temp file(s) at startup, freeing %d bytes", n, freed)
+	}
 }
 
 // --- helpers -----------------------------------------------------------
@@ -1074,20 +1154,363 @@ func (s *Server) transcodeHeic(c *gin.Context, id string, data []byte) ([]byte, 
 
 // --- Immich video slides --------------------------------------------------
 
+// videoWorkSlots bounds the concurrent background video preparations
+// (the download + transcode workers): the transcode saturates the
+// host's CPU, so a few in-flight preparations are the most the board's
+// active slide can share it with — a preparation WITHOUT a waiting
+// viewer (the preload's head fetch) that cannot take a slot in time
+// gives up (the route degrades to the on-demand fetch); one WITH a
+// waiting viewer (the active slide's activation) blocks until a slot
+// frees instead (the slide holds on the indeterminate bar — the
+// existing slow-video behavior).
+const videoWorkSlots = 2
+
+// videoPrepQueueWait bounds how long a background preparation WITHOUT
+// a waiting viewer waits for a worker slot before giving up (its route
+// request degrades to the synchronous on-demand fetch — queued preload
+// work is best-effort and has a deadline). A preparation with a waiting
+// viewer (an open activation response — the element's own fetch) does
+// NOT fail on this wait: it blocks until a slot frees, bounded by the
+// preparation's own deadline, the slide holding on the indeterminate
+// bar meanwhile (the existing slow-video behavior) — a failure would
+// send the active slide down the synchronous on-demand transcode, the
+// stall this route removes.
+var videoPrepQueueWait = 2 * time.Minute
+
+// videoPrepDeadline bounds one whole background preparation (download +
+// probe + transcode): a hung stage must fail the preparation and free
+// the worker and its slot, not hold them indefinitely.
+const videoPrepDeadline = 30 * time.Minute
+
+// videoTailTick is the poll interval of the growing-file tail (a new
+// fragment is appended per keyframe; sub-second is responsive, the
+// tick keeps the tail from hot-spinning a slow transcode).
+const videoTailTick = 200 * time.Millisecond
+
+// fragMP4Movflags makes the ffmpeg output a fragmented MP4 (an initial
+// moov lands at the front of the file and each keyframe starts a new
+// fragment): the browser plays the growing file from the front while
+// the rest is still being written — a classic MP4 hides its moov at
+// the end, where the whole file is unplayable until it is complete
+// (the pre-transcode stall the board's dead video slides were).
+const fragMP4Movflags = "frag_keyframe+empty_moov+default_base_moof"
+
+// videoPrep is one asset's in-flight background preparation: the
+// single-flight download + probe + transcode that produces the
+// per-asset cache file. growing names the file the worker writes
+// (created before the worker starts, so the route's progressive
+// serving tails this exact file — a stale file from a dead process can
+// never be mistaken for the in-flight one), and done closes when the
+// preparation completes: the cache file published (the growing file
+// renamed to it) or the worker failed (nothing published, or a
+// partial growing file — the files on disk are the contract; the
+// route checks them, not a flag here).
+type videoPrep struct {
+	done    chan struct{}
+	growing string
+	// viewerMu guards viewerCtx alone (the preparation's worker reads
+	// it in the slot wait without holding videoPrepMu, and a joining
+	// viewer upgrades it under videoPrepMu — done and growing are
+	// untouched by it).
+	viewerMu sync.Mutex
+	// viewerCtx is the request context of the preparation's waiting
+	// viewer — nil when no activation response is waiting (a bounded
+	// Range request: the preload's head fetch, best-effort). A
+	// viewer-backed preparation blocks for a worker slot instead of
+	// failing on the best-effort queue wait (see videoPrepQueueWait)
+	// and is released when its viewer's request goes away (a departed
+	// viewer is not held for). A viewer that JOINS a prep already in
+	// flight upgrades it (the frontend's preload-first ordering: the
+	// head fetch creates the prep, the element's fetch is the viewer)
+	// — one-way, never demoted.
+	viewerCtx context.Context
+}
+
+// finish closes the preparation exactly once (the caller's last step).
+func (p *videoPrep) finish() {
+	close(p.done)
+}
+
+// upgradeViewer adopts the joining viewer's request context (called
+// under videoPrepMu, for a prep a viewer found already in flight):
+// the upgrade is one-way (nil → non-nil, never demoted), the first
+// live viewer's context governs, and a viewer whose context has
+// already ended does not hold the preparation — a later viewer can
+// upgrade again.
+func (p *videoPrep) upgradeViewer(ctx context.Context) {
+	p.viewerMu.Lock()
+	defer p.viewerMu.Unlock()
+	if p.viewerCtx == nil {
+		p.viewerCtx = ctx
+		return
+	}
+	select {
+	case <-p.viewerCtx.Done():
+		p.viewerCtx = ctx
+	default:
+	}
+}
+
+// viewCtx returns the preparation's waiting viewer's context (nil
+// when none) under viewerMu (the slot wait reads it without holding
+// videoPrepMu).
+func (p *videoPrep) viewCtx() context.Context {
+	p.viewerMu.Lock()
+	defer p.viewerMu.Unlock()
+	return p.viewerCtx
+}
+
+// ensureVideoPrep returns the asset's background preparation, starting
+// one when none is in flight (single-flight: concurrent requests — the
+// slide's activation and its preload, a fast double-tap — share the
+// preparation, so a large original is downloaded and transcoded once,
+// not per request). viewerCtx is the requesting viewer's context when
+// the request is the element's own fetch (an unbounded range — a
+// bounded Range is the preload's head fetch, best-effort): a
+// viewer-backed preparation never fails on the queue wait (see
+// videoPrepQueueWait), and a viewer that finds the preparation
+// already in flight (the preload's head fetch started it first — the
+// frontend's ordering) upgrades it to viewer-backed. The growing file
+// is created in the cache dir
+// itself (the rename that publishes it must stay on one filesystem),
+// under a unique per-preparation name (the route's progressive serving
+// tails this exact file — a stale file from a dead process can never
+// be mistaken for the in-flight one). A preparation that cannot be
+// named (the cache dir) comes back pre-failed: the route degrades to
+// the on-demand fetch (today's behavior).
+func (s *Server) ensureVideoPrep(id string, viewerCtx context.Context) *videoPrep {
+	s.videoPrepMu.Lock()
+	defer s.videoPrepMu.Unlock()
+	if p, ok := s.videoPreps[id]; ok {
+		if viewerCtx != nil {
+			// A viewer joining a prep the preload's head fetch already
+			// started upgrades it: a waiting viewer is never failed on
+			// the best-effort queue wait.
+			p.upgradeViewer(viewerCtx)
+		}
+		return p
+	}
+	p := &videoPrep{done: make(chan struct{}), viewerCtx: viewerCtx}
+	final := s.transcodeVideoCacheFile(id)
+	if final != "" {
+		dir := filepath.Dir(final)
+		if err := os.MkdirAll(dir, 0o755); err == nil {
+			if g, err := os.CreateTemp(dir, ".videoprep-*.part"); err == nil {
+				g.Close()
+				p.growing = g.Name()
+			}
+		}
+	}
+	if p.growing != "" {
+		s.videoPreps[id] = p
+		go s.prepareVideo(id, p)
+	} else {
+		close(p.done)
+	}
+	return p
+}
+
+// prepareVideo is the background preparation worker (see videoPrep):
+// it downloads the asset's original, probes it, and produces the
+// per-asset cache file at its growing path — an H.264 original in
+// another container remuxed (a stream copy), and every other original
+// transcoded to H.264/MP4 (the rest of the common encodings; both
+// ffmpeg paths emit the fragmented MP4 above, so the browser plays the
+// growing file from the front). The browser-decodable native subset —
+// an H.264 original in an MP4 container — publishes no cache at all
+// (the route's passthrough contract: the original streams, no
+// permanent copy; the preparation records the memo and fails cleanly
+// so the route degrades to the on-demand stream). The growing file is
+// renamed to the cache file on completion — the same atomic publish as
+// the on-demand path (a concurrent request never reads a half-written
+// entry). The worker runs on its own context, not a request's: a
+// client leaving or a preload timing out must not kill the preparation
+// — the slide's activation is what the file is for. A failure
+// (upstream, probe, transcode, the as-is passthrough, or no worker
+// slot in time) publishes nothing and fails the preparation: the route
+// degrades to the on-demand fetch. A failed preparation is released
+// from the in-flight map (only if it is still the asset's), so a later
+// view starts a fresh one — the as-is outcome and a published cache
+// are not released: the memo and the cache serve the later views.
+// A preparation with a waiting viewer
+// never fails on the queue wait: it blocks for a slot until one frees
+// (bounded by its own deadline, released when the viewer leaves) — the
+// active slide's first view is what the slot is for.
+func (s *Server) prepareVideo(id string, p *videoPrep) {
+	final := s.transcodeVideoCacheFile(id)
+	fail := func(err error) {
+		// The route degrades to the on-demand fetch on failure — but a
+		// silent death is how the board's dead video slides hid; the
+		// asset id and the reason go to the log.
+		if err != nil {
+			log.Printf("immich: video prepare %s failed: %v (degrading to on-demand)", id, err)
+		}
+		os.Remove(p.growing)
+		p.finish()
+		// A failed preparation publishes nothing: release the asset's
+		// in-flight slot (only when the map still points at THIS prep —
+		// a newer one may have replaced it) so a LATER view starts a
+		// fresh preparation — a transient queue-timeout failure must
+		// not degrade the asset to the on-demand fetch for the
+		// process's life.
+		s.videoPrepMu.Lock()
+		if s.videoPreps[id] == p {
+			delete(s.videoPreps, id)
+		}
+		s.videoPrepMu.Unlock()
+	}
+	if final == "" {
+		// No cache-safe name for the id: the on-demand fetch serves the
+		// original (the pre-cache behavior for such an id).
+		fail(fmt.Errorf("no cache-safe name for the asset id"))
+		return
+	}
+	// The deadline bounds the whole preparation (download + probe +
+	// transcode) and, for a viewer-backed preparation, the slot wait.
+	ctx, cancel := context.WithTimeout(context.Background(), videoPrepDeadline)
+	defer cancel()
+	if err := s.acquireVideoSlot(ctx, p); err != nil {
+		fail(err)
+		return
+	}
+	defer func() { <-s.videoWork }()
+	if err := s.produceVideoCache(ctx, id, p.growing, final); err != nil {
+		if errors.Is(err, errVideoAsIs) {
+			// The native subset streams through (no cache by contract):
+			// the memo is already recorded, the on-demand fetch serves
+			// the original. A by-design degradation, not a failure.
+			os.Remove(p.growing)
+			p.finish()
+			return
+		}
+		fail(err)
+		return
+	}
+	p.finish()
+}
+
+// errVideoAsIs marks the preparation's as-is outcome: the original is
+// the browser-decodable native subset (H.264/MP4) and streams through
+// untouched (no cache copy — the route's passthrough contract).
+var errVideoAsIs = errors.New("as-is original")
+
+// acquireVideoSlot takes a videoWork slot for the preparation: the
+// best-effort queue wait for a preparation without a waiting viewer
+// (the preload's head fetch — it degrades to the on-demand fetch on
+// timeout), and a blocking wait — bounded by the preparation's own
+// deadline, released when the viewer's request goes away — for one
+// with a waiting viewer (the active slide's activation: the slide
+// holds on the indeterminate bar while the slot is waited for, the
+// existing slow-video behavior; the failure would send the active
+// slide down the synchronous on-demand transcode, the pre-fix stall).
+func (s *Server) acquireVideoSlot(ctx context.Context, p *videoPrep) error {
+	select {
+	case s.videoWork <- struct{}{}:
+		return nil
+	case <-time.After(videoPrepQueueWait):
+	case <-ctx.Done():
+		return fmt.Errorf("no worker slot within %s", videoPrepDeadline)
+	}
+	vc := p.viewCtx()
+	if vc == nil {
+		return fmt.Errorf("no worker slot within %s", videoPrepQueueWait)
+	}
+	select {
+	case s.videoWork <- struct{}{}:
+		return nil
+	case <-vc.Done():
+		return fmt.Errorf("the viewer left before a worker slot freed")
+	case <-ctx.Done():
+		return fmt.Errorf("no worker slot within %s", videoPrepDeadline)
+	}
+}
+
+// produceVideoCache downloads the asset's original and produces the
+// cache file at out (the preparation's growing file), renaming it to
+// final on completion (the atomic publish): remuxed for an H.264
+// original in another container (stream copy — no re-encoding), and
+// transcoded for every other original (H.264/MP4 at the original's
+// resolution — the one-time transcode, cached per asset). The
+// browser-decodable native subset (an H.264 original in an MP4
+// container) publishes NO cache — the route's passthrough contract
+// (the original streams, no permanent copy; the pre-change behavior):
+// the probe's result is recorded in the as-is memo (a later view goes
+// straight to the on-demand stream) and errVideoAsIs is returned.
+// An error returns before the rename (the caller removes the growing
+// file): the preparation publishes nothing.
+func (s *Server) produceVideoCache(ctx context.Context, id, out, final string) error {
+	contentType, tmp, err := s.immich.DownloadOriginal(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer removeFile(tmp)
+	originalCT := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+
+	// Probe the original's first video stream: the codec decides the
+	// presentation. A probe failure (the ffprobe CLI is absent, or the
+	// original is corrupt) publishes nothing — the on-demand fetch
+	// serves the original bytes (the route's degradation contract).
+	codec, err := probeVideoCodec(tmp)
+	if err != nil || codec == "" {
+		if err == nil {
+			err = fmt.Errorf("the original has no video stream")
+		}
+		return fmt.Errorf("probe the video original: %w", err)
+	}
+	if codec == "h264" && originalCT == "video/mp4" {
+		// The browser-decodable native subset: no cache by contract
+		// (the route streams the original — a permanent copy of every
+		// deck video would be multi-GB of new disk with nothing the
+		// round asks for; the transcode paths keep the per-asset
+		// cache). Record the memo so a later view of the asset skips
+		// the preparation's download and streams on demand directly.
+		s.asIsMu.Lock()
+		s.asIsMemo[id] = true
+		s.asIsMu.Unlock()
+		return errVideoAsIs
+	} else {
+		var args []string
+		if codec == "h264" {
+			// H.264 in a container the browser does not play (MOV, MKV, …):
+			// remux to MP4 without re-encoding (fast, lossless).
+			args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-f", "mp4", "-movflags", fragMP4Movflags}
+		} else {
+			// Every other video original (HEVC and the rest): transcode to
+			// H.264/MP4 at the original's resolution.
+			args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4", "-movflags", fragMP4Movflags}
+		}
+		if err := runFFmpeg(ctx, tmp.Name(), out, args); err != nil {
+			return err
+		}
+	}
+	return os.Rename(out, final)
+}
+
 // immichVideo streams one video slide's original from the Immich server
 // through the dashboard's own video route (the browser never loads
 // cross-origin from the server; the optional API key rides here and
 // never reaches the browser). The route presents the original like the
 // image route presents images: the browser-decodable H.264/MP4 subset
-// streams through untouched (an H.264 original in another container is
-// remuxed to MP4 without re-encoding), and every other video original
-// (HEVC and the rest of the common encodings) is transcoded once to
-// H.264/MP4 (the ffmpeg CLI — the runtime image ships it for exactly
-// this), cached per asset in the data dir, so each video converts once,
-// not per slide. A probe or transcode failure degrades to the original
-// bytes (the route still answers — same contract as the image route's
-// transcode failure; the deck's gate already dropped the originals it
-// knows cannot play).
+// streams through untouched (byte-identical — no cache copy, the
+// route's passthrough contract; an H.264 original in another
+// container is remuxed to MP4 without re-encoding, and every other
+// video original is transcoded once to H.264/MP4 — both cached per
+// asset so a repeated view serves at once). The conversion is a
+// background preparation (per asset, single-flight): it starts when
+// the route is first hit — the slide's activation or its preload — and
+// the response streams the growing output file, so a video's first
+// view starts from the first fragments (the fragmented MP4's moov
+// sits at the front) instead of waiting on the full-file synchronous
+// encode — the pre-transcode behavior that stalled the board's large
+// video slides past the browser's patience. The element's own fetch
+// (an unbounded range) drives a viewer-backed preparation: it never
+// fails on the queue wait (a waiting viewer holds the slide on the
+// indeterminate bar — the existing slow-video behavior — rather than
+// the route degrading to the synchronous transcode), while a bounded
+// Range (the preload's head fetch) stays best-effort. A probe or
+// transcode failure degrades to the original bytes (the route still
+// answers — same contract as the image route's transcode failure; the
+// deck's gate already dropped the originals it knows cannot play).
 func (s *Server) immichVideo(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
@@ -1096,16 +1519,249 @@ func (s *Server) immichVideo(c *gin.Context) {
 	}
 	id := c.Param("id")
 
-	// The per-asset cache: a non-empty entry is a valid H.264/MP4 (the
-	// rename publishes it atomically) and is served straight — the
-	// video converts once, not per slide.
-	if cached := s.transcodeVideoCacheFile(id); cached != "" {
-		if st, err := os.Stat(cached); err == nil && st.Size() > 0 {
-			s.serveLocalVideo(c, cached)
+	// The per-asset cache: a published entry is a valid MP4 (the rename
+	// publishes it atomically) and is served straight — the video was
+	// fetched and converted once, not per slide.
+	final := s.transcodeVideoCacheFile(id)
+	if final != "" {
+		if st, err := os.Stat(final); err == nil && st.Size() > 0 {
+			s.serveLocalVideo(c, final)
 			return
 		}
 	}
 
+	// The as-is memo: an asset already probed as the browser-decodable
+	// native subset never pays the preparation's download again — the
+	// on-demand stream serves the original (the passthrough contract).
+	s.asIsMu.Lock()
+	asIs := s.asIsMemo[id]
+	s.asIsMu.Unlock()
+	if asIs {
+		s.serveVideoOnDemand(c, id)
+		return
+	}
+
+	// The background preparation (single-flight per asset, above): the
+	// response streams the growing file while it is produced. The
+	// element's own fetch — an unbounded range (no Range header, or a
+	// suffix range) — is the waiting viewer; a bounded Range is the
+	// preload's head fetch (best-effort). A preparation that publishes
+	// nothing (upstream failure, a non-video original, the as-is
+	// passthrough, no worker slot in time, or no cache-safe name)
+	// degrades to the on-demand fetch — the route still answers, as
+	// before.
+	_, end, _ := parseVideoByteRange(c.Request)
+	var viewerCtx context.Context
+	if end < 0 {
+		viewerCtx = c.Request.Context()
+	}
+	p := s.ensureVideoPrep(id, viewerCtx)
+	if !s.awaitVideoPrepBytes(c, p, final) {
+		s.serveVideoOnDemand(c, id)
+		return
+	}
+	if fileHasBytes(final) {
+		// The preparation published the cache file while we waited (or
+		// a concurrent on-demand fetch did): the regular range-capable
+		// serve.
+		s.serveLocalVideo(c, final)
+		return
+	}
+	s.serveGrowingVideo(c, p, final)
+}
+
+// awaitVideoPrepBytes waits until the preparation's growing file (or
+// the published cache file) has bytes — the point at which the response
+// can stream something — or the preparation completes, and reports
+// whether bytes exist at that point (a failed preparation that wrote
+// some still reports true: the partial head of a growing fragmented
+// file is a better answer than an error, and the browser plays it from
+// the front).
+func (s *Server) awaitVideoPrepBytes(c *gin.Context, p *videoPrep, final string) bool {
+	has := func() bool {
+		return fileHasBytes(p.growing) || fileHasBytes(final)
+	}
+	for {
+		if has() {
+			return true
+		}
+		select {
+		case <-p.done:
+			return has()
+		case <-c.Request.Context().Done():
+			return has()
+		case <-time.After(videoTailTick):
+		}
+	}
+}
+
+// serveGrowingVideo streams the preparation's growing file to the
+// browser as the file grows (video/mp4 — the response ends when the
+// file is complete and fully sent, or the browser leaves): a bounded
+// Range request is honored up to its end offset (a preload's head
+// fetch — 206, the bytes the slide's activation re-fetches from the
+// completed cache), and everything else runs from the front to the
+// file's end (a suffix range's start is honored, its "no end" so is —
+// the response runs with the file; the video element plays the head
+// while the rest is still being written). The headers go out before
+// the first byte (a body write would flush a default 200), and each
+// chunk is flushed as it lands (the response is progressive — without
+// the per-chunk flush the "growing" stream would wait on the handler's
+// exit, the pre-fix stall). When the preparation renames the growing
+// file to the cache file, the tail reads on from the cache file, so a
+// response that started on the growing file always ends with the
+// complete file (when the preparation completes).
+func (s *Server) serveGrowingVideo(c *gin.Context, p *videoPrep, final string) {
+	start, end, _ := parseVideoByteRange(c.Request)
+	if start < 0 {
+		start = 0
+	}
+	w := c.Writer
+	w.Header().Set("Content-Type", "video/mp4")
+	if end > 0 {
+		// A bounded range (the preload's head fetch): 206 with the size
+		// as far as the file exists (an honest estimate while it is
+		// still growing — the head fetch reads its end offset, not the
+		// total).
+		total := grownSize(p.growing, final)
+		if total < end {
+			total = end
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end-1, total))
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		// The whole file from the front (no usable Range, or a suffix
+		// range — honored from its start and run to the file's end):
+		// 200, no content length.
+		w.WriteHeader(http.StatusOK)
+	}
+	flusher, _ := w.(http.Flusher)
+	var off = start
+	for {
+		if n, _ := writeGrown(w, p.growing, final, &off, end); n > 0 && flusher != nil {
+			flusher.Flush()
+		}
+		// end <= 0 is "no end" (absent header, or a suffix range "A-")
+		// — the response runs to the file's end; a bounded range
+		// (end > 0) closes at its end offset.
+		if (end > 0 && off >= end) || (prepDone(p) && off >= grownSize(p.growing, final)) {
+			break
+		}
+		select {
+		case <-p.done:
+		case <-c.Request.Context().Done():
+			return
+		case <-time.After(videoTailTick):
+		}
+	}
+}
+
+// writeGrown writes the growing file's new bytes at off to w (or the
+// published cache file's, after the preparation renamed it), advancing
+// off up to limit (a bounded range's end offset; limit <= 0 is no limit):
+// the file is re-stat'd on every call, so a rename mid-stream is picked
+// up (the tail continues from the cache file). It returns the bytes
+// written (0 when the file has not grown past off yet).
+func writeGrown(w http.ResponseWriter, growing, final string, off *int64, limit int64) (int64, error) {
+	for _, path := range []string{growing, final} {
+		st, err := os.Stat(path)
+		if err != nil || st.Size() <= *off {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return 0, err
+		}
+		defer f.Close()
+		if _, err := f.Seek(*off, io.SeekStart); err != nil {
+			return 0, err
+		}
+		toCopy := st.Size() - *off
+		if limit > 0 && toCopy > limit-*off {
+			toCopy = limit - *off
+		}
+		n, err := io.Copy(w, io.LimitReader(f, toCopy))
+		if err != nil {
+			return n, err
+		}
+		*off += n
+		return n, nil
+	}
+	return 0, nil
+}
+
+// fileHasBytes reports whether the file exists and is non-empty (an
+// empty string path reports false).
+func fileHasBytes(path string) bool {
+	if path == "" {
+		return false
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.Size() > 0
+}
+
+// grownSize is the size of the preparation's output as far as it exists
+// (the published cache file when the preparation renamed it, the
+// growing file while it is still being written).
+func grownSize(growing, final string) int64 {
+	if st, err := os.Stat(final); err == nil {
+		return st.Size()
+	}
+	if st, err := os.Stat(growing); err == nil {
+		return st.Size()
+	}
+	return 0
+}
+
+// prepDone reports whether the preparation has completed (successfully
+// or failed — its done channel is closed).
+func prepDone(p *videoPrep) bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// parseVideoByteRange parses the request's single "bytes=A-B" Range
+// header (the browser's media fetches and a preload's head fetch) into
+// a start offset and an exclusive end offset: (0, -1, false) is "no
+// usable Range" (absent or malformed header — the whole file from the
+// front, the response the element can always play). A suffix range
+// "A-" has no end (-1).
+func parseVideoByteRange(r *http.Request) (start, end int64, isRange bool) {
+	spec := r.Header.Get("Range")
+	if spec == "" {
+		return 0, -1, false
+	}
+	spec = strings.TrimPrefix(spec, "bytes=")
+	if i := strings.IndexByte(spec, '-'); i >= 0 {
+		lo, err := strconv.ParseInt(spec[:i], 10, 64)
+		if err != nil || lo < 0 {
+			return 0, -1, false
+		}
+		hi := spec[i+1:]
+		if hi == "" {
+			return lo, -1, true
+		}
+		if hiEnd, err := strconv.ParseInt(hi, 10, 64); err == nil && hiEnd >= lo {
+			return lo, hiEnd + 1, true
+		}
+	}
+	return 0, -1, false
+}
+
+// serveVideoOnDemand is the video route's on-demand behavior — the
+// background preparation's degradation (and its fallback when the
+// preparation publishes nothing): the original is downloaded in the
+// request, and the browser-decodable H.264/MP4 original streams
+// through untouched; an H.264 original in another container is remuxed
+// and the rest transcoded (the one-time transcode publishes to the
+// per-asset cache), and a probe or transcode failure degrades to the
+// original bytes (the route still answers — the same contract as the
+// image route's transcode failure).
+func (s *Server) serveVideoOnDemand(c *gin.Context, id string) {
 	contentType, tmp, err := s.immich.DownloadOriginal(c.Request.Context(), id)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
@@ -1117,7 +1773,8 @@ func (s *Server) immichVideo(c *gin.Context) {
 	// Probe the original's first video stream: the codec decides the
 	// presentation. A probe failure (the ffprobe CLI is absent, or the
 	// original is corrupt) degrades to the original bytes — the route
-	// still answers (the 502 is the upstream's failure, not the probe's).
+	// still answers (the 502 is the upstream's failure, not the
+	// probe's).
 	codec, err := probeVideoCodec(tmp)
 	if err != nil || codec == "" {
 		s.serveLocalFileAs(c, tmp, contentType)
@@ -1140,12 +1797,12 @@ func (s *Server) immichVideo(c *gin.Context) {
 	if codec == "h264" {
 		// H.264 in a container the browser does not play (MOV, MKV, …):
 		// remux to MP4 without re-encoding (fast, lossless).
-		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-f", "mp4"}
+		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-f", "mp4", "-movflags", fragMP4Movflags}
 	} else {
 		// Every other video original (HEVC and the rest): transcode to
 		// H.264/MP4 at the original's resolution (the one-time transcode
 		// is cached per asset below).
-		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4"}
+		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4", "-movflags", fragMP4Movflags}
 	}
 	if err := s.runFFmpegToCache(c, id, tmp.Name(), final, args); err != nil {
 		// A transcode failure degrades to the original bytes (the route
@@ -1174,6 +1831,21 @@ func probeVideoCodec(f *os.File) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// runFFmpeg runs the ffmpeg CLI on the original (in) with args, writing
+// the output to out — the background preparation's growing file (the
+// route's progressive serving tails it while ffmpeg fills it; the
+// caller renames it to the cache file on completion). The context
+// bounds it (a hung encode must not hold the worker and its slot
+// forever).
+func runFFmpeg(ctx context.Context, in, out string, args []string) error {
+	cmdArgs := append([]string{"-y", "-v", "error", "-i", in}, args...)
+	cmdArgs = append(cmdArgs, out)
+	if cmdOut, err := exec.CommandContext(ctx, "ffmpeg", cmdArgs...).CombinedOutput(); err != nil {
+		return fmt.Errorf("transcode the video original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
+	}
+	return nil
+}
+
 // runFFmpegToCache runs the ffmpeg CLI on the original (in, left for
 // the caller to remove) with args, publishing the MP4 to the per-asset
 // cache file: the output is written to a temp file and renamed into
@@ -1191,11 +1863,9 @@ func (s *Server) runFFmpegToCache(c *gin.Context, id, in, final string, args []s
 		os.Remove(tmp)
 		return err
 	}
-	cmdArgs := append([]string{"-y", "-v", "error", "-i", in}, args...)
-	cmdArgs = append(cmdArgs, tmp)
-	if cmdOut, err := exec.CommandContext(c.Request.Context(), "ffmpeg", cmdArgs...).CombinedOutput(); err != nil {
+	if err := runFFmpeg(c.Request.Context(), in, tmp, args); err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("transcode the video original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
+		return err
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		os.Remove(tmp)
