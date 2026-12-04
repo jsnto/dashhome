@@ -967,7 +967,7 @@ func TestOpenPlaybackBodySurvivesTheCallReturning(t *testing.T) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.Write([]byte(body[:1024]))
 		w.(http.Flusher).Flush()
-		<-start // the caller's OpenPlayback has returned (and would have cancelled)
+		<-start                            // the caller's OpenPlayback has returned (and would have cancelled)
 		time.Sleep(200 * time.Millisecond) // the remainder arrives after the return
 		w.Write([]byte(body[1024:]))
 	}))

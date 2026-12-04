@@ -107,14 +107,14 @@ type Server struct {
 // NewServer builds a Server. All dependencies may be nil (unconfigured).
 func NewServer(cfg *config.Config, google GoogleAPI, haClient ha.StatesClient, haSvc ha.ServiceCaller, haDash ha.DashboardsClient, hermesClient hermes.Chatter, pushes store.PushStore, immichClient ImmichClient) *Server {
 	return &Server{
-		cfg:       cfg,
-		google:    google,
-		ha:        haClient,
-		haSvc:     haSvc,
-		haDash:    haDash,
-		hermes:    hermesClient,
-		pushes:    pushes,
-		immich:    immichClient,
+		cfg:        cfg,
+		google:     google,
+		ha:         haClient,
+		haSvc:      haSvc,
+		haDash:     haDash,
+		hermes:     hermesClient,
+		pushes:     pushes,
+		immich:     immichClient,
 		videoPreps: map[string]*videoPrep{},
 		videoWork:  make(chan struct{}, videoWorkSlots),
 		asIsMemo:   map[string]bool{},

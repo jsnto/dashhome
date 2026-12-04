@@ -24,10 +24,13 @@ interface InFlight {
  * into an object-URL cache under a memory bound (a preloaded photo is
  * local, so its slide transitions instantly; when the bound is hit the
  * oldest entries are evicted and their slides fetch on demand, exactly
- * as before the preload), and videos as a head fetch of the backend's
- * growing file (the server-side transcode runs and is cached even
- * after the head fetch ends — the slide's activation buffers the video
- * element's own fetch from the head, so playback starts promptly).
+ * as before the preload), and videos as a head fetch of the slide's
+ * route (in the original media source it starts and caches the
+ * server-side transcode's growing file even after the head fetch ends;
+ * in the transcoded media source it is a slice of the server's
+ * pre-generated playback MP4 — either way the slide's activation
+ * buffers the video element's own fetch from the head, so playback
+ * starts promptly).
  *
  * A preload failure or timeout never blocks, delays, or corrupts the
  * current slide — it degrades to the on-demand fetch (the pre-preload
@@ -54,7 +57,9 @@ export function useSlideshowPreload(
   const orderRef = useRef<string[]>([])
   const photosBytesRef = useRef(0)
   // The preloaded video ids (dedupe — the head fetch runs once per
-  // slide; the server holds the growing file and the cache).
+  // slide; the server holds the growing file and the cache in the
+  // original media source, the pre-generated playback MP4 in the
+  // transcoded media source).
   const videosRef = useRef<Set<string>>(new Set())
   // The in-flight preload fetches (aborted on unmount — a leaving
   // page drops its preloads).
@@ -138,12 +143,14 @@ export function useSlideshowPreload(
   )
 
   // A video preload: the head fetch of the slide's route (a Range on
-  // the first bytes). The backend starts (or keeps running) the
-  // transcode and serves the growing file; the head lands in the
-  // per-asset cache there, and the slide's activation buffers the
-  // video element's own fetch from it — playback starts promptly. The
-  // head is drained and discarded (the server holds it; the element's
-  // fetch re-reads it at activation).
+  // the first bytes). In the original media source the backend starts
+  // (or keeps running) the transcode and serves the growing file — the
+  // head lands in the per-asset cache there; in the transcoded media
+  // source it answers a slice of the server's pre-generated playback
+  // MP4. Either way the slide's activation buffers the video element's
+  // own fetch from the head — playback starts promptly. The head is
+  // drained and discarded (the server holds it; the element's fetch
+  // re-reads it at activation).
   const preloadVideo = useCallback(async (id: string, url: string) => {
     if (videosRef.current.has(id) || inflightRef.current.has(id)) return
     const ac = new AbortController()

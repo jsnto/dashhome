@@ -20,16 +20,20 @@ import Note from './Note'
  * together on every slide, so each slide is shown for exactly the
  * interval; it reflects the interval the slideshow actually uses,
  * shuffle included; no separate setting). A slide's media holds the
- * slideshow until it can play — a photo that is still loading, a
- * first-time video still transcoding on the backend (the bar sweeps
- * indeterminate meanwhile; the cached videos stream at once) — so the
+ * slideshow until it can play — a photo that is still loading, or, in
+ * the original media source, a first-time video still transcoding on the
+ * backend (the bar sweeps indeterminate meanwhile; the cached videos
+ * stream at once — the transcoded media source, the default, streams
+ * the server's pre-generated playback MP4 near at once) — so the
  * interval always counts time the slide is on screen. While the current
  * slide shows, the next window of upcoming slides preloads in the
  * background (photos into a bounded in-memory cache — the next photo
  * is already local when its slide becomes active, the transition is
- * instant; videos as a head fetch that runs and caches the backend's
- * transcode — the slide's activation buffers from the head, so
- * playback starts promptly): a preload failure degrades to the
+ * instant; videos as a head fetch — in the original media source it
+ * runs and caches the backend's transcode, in the transcoded media
+ * source it is a slice of the server's pre-generated playback MP4 — and
+ * the slide's activation buffers from the head, so playback starts
+ * promptly): a preload failure degrades to the
  * on-demand fetch (the pre-preload behavior) and never blocks the
  * current slide. The caption carries the
  * current slide's metadata as the API provides it (its date), its kind
@@ -37,9 +41,11 @@ import Note from './Note'
  * the backend (GET /api/immich/slideshow, under the module's settings),
  * and each slide loads through the dashboard's own image or video route
  * (/api/immich/image/…, /api/immich/video/…) — the backend streams it
- * from the Immich server (presenting the API key if set; a video the
- * browser cannot play natively is transcoded once to H.264/MP4 and
- * cached there), so the key never reaches the browser.
+ * from the Immich server (presenting the API key if set; the media
+ * source decides the version — the original's path, a video the browser
+ * cannot play natively transcoded once to H.264/MP4 and cached there, or
+ * the server's pre-generated versions streamed straight through), so
+ * the key never reaches the browser.
  */
 export default function ImmichPage({
   configured,
@@ -56,9 +62,10 @@ export default function ImmichPage({
   const [reloads, setReloads] = useState(0)
   // The current slide's media has decoded (the photo loaded, or the video
   // reached can-play). The slideshow holds on a slide until its media is
-  // actually showing: a first-time video transcode can take a while
-  // server-side (the cached ones stream at once), and the slide is not
-  // shown for the interval until it can play.
+  // actually showing: in the original media source a first-time video
+  // transcode can take a while server-side (the cached ones stream at
+  // once), and the slide is not shown for the interval until it can
+  // play.
   const [mediaReady, setMediaReady] = useState(false)
 
   // The source's identity: a change (address or album) re-fetches the
@@ -127,8 +134,9 @@ export default function ImmichPage({
   // so the two stay in step. The timer waits for the slide's media to
   // be decoded (mediaReady) before it starts: the interval counts the
   // slide's time on screen, and a slide that cannot play yet is not
-  // on screen (a first-time video transcode holds the slide, then the
-  // bar and the timer run for the full interval).
+  // on screen (in the original media source a first-time video transcode
+  // holds the slide, then the bar and the timer run for the full
+  // interval).
   useEffect(() => {
     if (count < 2 || !mediaReady) return
     const iv = setInterval(

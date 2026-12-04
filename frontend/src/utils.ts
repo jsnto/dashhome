@@ -156,8 +156,10 @@ export const PRELOAD_WINDOW = 3
  *  preload). */
 export const PRELOAD_PHOTO_BUDGET_BYTES = 48 * 1024 * 1024
 
-/** The video preload's head fetch: the first bytes of the backend's
- *  growing file (the transcode runs and is cached server-side; the
+/** The video preload's head fetch: the first bytes of the slide's video
+ *  (in the original media source the backend's growing file — the
+ *  transcode runs and is cached server-side; in the transcoded media
+ *  source a slice of the server's pre-generated playback MP4; the
  *  slide's activation buffers the video element's own fetch from
  *  there). 2 MiB of head is well past the first frames. */
 export const PRELOAD_VIDEO_HEAD_BYTES = 2 * 1024 * 1024

@@ -29,15 +29,18 @@
 // Like the HA dashboard embed, the dashboard reaches the server from the
 // backend; the slides stream to the browser through the dashboard's own
 // image and video routes, so the optional API key — held in the settings
-// and sent only by this client — never reaches the browser. The image
-// route serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
-// original, which the route transcodes to JPEG before the browser sees
-// it (the viewer cannot decode HEIC — a home library's HEIC stills are
-// the live slideshow's broken slides) — so the deck keeps the assets the
-// route can present: the encodings the browser decodes in an <img> plus
+// and sent only by this client — never reaches the browser. In the
+// original media source the image route serves each asset's ORIGINAL
+// bytes as shot — except a HEIC/HEIF original, which the route transcodes
+// to JPEG before the browser sees it (the viewer cannot decode HEIC — a
+// home library's HEIC stills are the live slideshow's broken slides); in
+// the transcoded media source (the default) the route serves the
+// server's pre-generated preview JPEG instead, degrading to the original
+// path when one is missing. So the deck keeps the assets the original
+// path can present: the encodings the browser decodes in an <img> plus
 // the transcodable HEIC/HEIF originals. Everything else (a TIFF, a
-// camera RAW, a live photo's video part) reaches the viewer as a broken
-// image and drops.
+// camera RAW, a live photo's video part) would reach the viewer as a
+// broken image there and drops.
 package immich
 
 import (
@@ -68,8 +71,9 @@ type Album struct {
 }
 
 // Slide is one slide of the slideshow (a photo or a video; its ID
-// addresses the asset's original, which the backend's image or video
-// route streams through, per the slide's kind).
+// addresses the asset, which the backend's image or video route streams
+// through per the slide's kind — the version (the original or the
+// server's pre-generated one) the module's media source picks).
 type Slide struct {
 	ID string `json:"id"`
 	// Kind is the slide's media kind (SlideKindPhoto or SlideKindVideo):
@@ -145,10 +149,12 @@ var imageTypes = map[string]bool{"IMAGE": true, "LIVE_PHOTO": true}
 // video assets (the deck's video slides when the videos setting is on).
 const assetTypeVideo = "VIDEO"
 
-// The slide's media kinds: a photo (the image route presents its
-// original — HEIC transcoded to JPEG) or a video (the video route
-// presents its original — the H.264/MP4 subset natively, the rest
-// transcoded once to H.264/MP4).
+// The slide's media kinds: a photo (the image route presents the version
+// the module's media source picks — the original, a HEIC/HEIF one
+// transcoded to JPEG, or the server's pre-generated preview JPEG) or a
+// video (the video route presents the original — the H.264/MP4 subset
+// natively, the rest transcoded once to H.264/MP4 — or the server's
+// pre-generated playback MP4).
 const (
 	SlideKindPhoto = "photo"
 	SlideKindVideo = "video"
@@ -171,10 +177,12 @@ func isImageType(t string) bool {
 }
 
 // presentableMime are the original-file mime types the deck keeps (the
-// encodings the image route can present to the browser): the encodings
-// the browser decodes in an <img> as-is, plus HEIC/HEIF — the route
-// transcodes those originals to JPEG (the browser cannot decode them),
-// so they reach the viewer too. An asset the server reports without a
+// encodings the image route's original path can present to the browser):
+// the encodings the browser decodes in an <img> as-is, plus HEIC/HEIF —
+// the original media source transcodes those originals to JPEG (the
+// browser cannot decode them; the transcoded media source serves the
+// server's pre-generated preview for them), so they reach the viewer
+// too. An asset the server reports without a
 // type (absent or empty originalMimeType) keeps the current behavior
 // (served as-is); an original the route cannot present (a TIFF, a
 // camera RAW, a live photo's video part) would reach the viewer as a
@@ -690,19 +698,25 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 		kind := ""
 		switch {
 		case isImageType(a.Type):
-			// The image route presents the original bytes — HEIC/HEIF
-			// originals transcoded to JPEG, everything else as-is: an
-			// encoding the route cannot present (a TIFF, a camera RAW, a
-			// live photo's video part) would reach the viewer as a broken
-			// image — keep only what the route presents.
+			// The image route presents the version the module's media
+			// source picks: the original bytes in the original media source
+			// (HEIC/HEIF originals transcoded to JPEG, everything else
+			// as-is) or the server's pre-generated preview JPEG in the
+			// transcoded media source (degrading to the original path): keep
+			// only the encodings the original path can present — an encoding
+			// it cannot (a TIFF, a camera RAW, a live photo's video part)
+			// would reach the viewer as a broken image there.
 			if presentableOriginal(a.OriginalMimeType) {
 				kind = SlideKindPhoto
 			}
 		case includeVideos && isVideoType(a.Type):
-			// The video route presents the original natively (the
-			// H.264/MP4 subset) or transcoded once to H.264/MP4 (the rest
-			// of the common encodings): keep every original that is a
-			// video (or untyped — the route probes it on the way through)
+			// The video route presents the version the module's media
+			// source picks: the original in the original media source
+			// (natively, the H.264/MP4 subset, or transcoded once to
+			// H.264/MP4 — the rest of the common encodings) or the server's
+			// pre-generated playback MP4 in the transcoded media source
+			// (degrading to the original path): keep every original that is
+			// a video (or untyped — the route probes it on the way through)
 			// and drop the rest, so no dead cards (a VIDEO asset whose
 			// original is not a video cannot play).
 			if playableVideoOriginal(a.OriginalMimeType) {
@@ -731,11 +745,12 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 
 // playableVideoOriginal reports whether a VIDEO asset's original is a
 // candidate for the video route's presentation: a video mime (any
-// container the route plays natively, remuxes, or transcodes) or an
-// empty/unknown mime (the route probes the original on the way through,
-// as the image route serves untyped images). A non-video mime on a VIDEO
-// asset is a data anomaly the slideshow cannot present — the deck drops
-// it (no dead cards).
+// container the original media source plays natively, remuxes, or
+// transcodes; the transcoded media source streams the server's
+// pre-generated playback MP4) or an empty/unknown mime (the route probes
+// the original on the way through, as the image route serves untyped
+// images). A non-video mime on a VIDEO asset is a data anomaly the
+// slideshow cannot present — the deck drops it (no dead cards).
 func playableVideoOriginal(mime string) bool {
 	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
 		return true

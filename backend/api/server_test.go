@@ -3403,7 +3403,7 @@ func TestImmichVideoPreloadHeadFetchHonorsRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-if resp.StatusCode != http.StatusPartialContent {
+	if resp.StatusCode != http.StatusPartialContent {
 		t.Fatalf("code = %d, want 206 (the head of the growing file)", resp.StatusCode)
 	}
 	if cr := resp.Header.Get("Content-Range"); !strings.HasPrefix(cr, "bytes 0-9/") {
