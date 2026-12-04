@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
 import { slideshowOrder } from '../utils'
+import { useSlideshowAdvance } from '../useSlideshowAdvance'
 import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
 
@@ -9,23 +10,31 @@ import Note from './Note'
  * The Immich module's page: the full-screen slideshow — the configured
  * source's slides (all of the library's photos and videos, or one
  * album's, mixed by date when the module's videos setting is on — the
- * default), cycled at the configured interval, the order shuffled on
- * every load when shuffle is on. A video slide plays inline where a
- * photo slide shows today (muted, inline, at the slideshow's rhythm: the
- * slide advances at the interval like a photo). Left/right arrows on the
+ * default), photos cycled at the configured interval, the order shuffled
+ * on every load when shuffle is on. A video slide plays inline where a
+ * photo slide shows (muted, inline) and rides its natural duration: the
+ * slide advances when the video finishes playing (its ended event) — a
+ * short video does not wait out the interval, a long one is not cut off
+ * at it (a video that cannot play or stalls is skipped by the progression's
+ * safety net, so a broken stream never freezes the deck — see
+ * useSlideshowAdvance). Left/right arrows on the
  * image (tapped or clicked, or the left and right arrow keys) move a
  * slide; clicking the image advances. A thin
  * gold progress bar under the image fills across the current slide's
- * duration (the configured interval — the timer and the bar re-arm
- * together on every slide, so each slide is shown for exactly the
- * interval; it reflects the interval the slideshow actually uses,
- * shuffle included; no separate setting). A slide's media holds the
+ * duration — the configured interval for a photo, the video's natural
+ * duration for a video slide (known once the element's metadata loads —
+ * the bar and the progression re-arm together on every slide, so each
+ * slide is shown for exactly its duration; the bar sweeps indeterminate
+ * while the slide's media is still decoding, and while a video's
+ * duration is not yet known; no separate setting). A slide's media holds
+ * the
  * slideshow until it can play — a photo that is still loading, or, in
  * the original media source, a first-time video still transcoding on the
  * backend (the bar sweeps indeterminate meanwhile; the cached videos
  * stream at once — the transcoded media source, the default, streams
  * the server's pre-generated playback MP4 near at once) — so the
- * interval always counts time the slide is on screen. While the current
+ * interval (a photo's) and the natural end (a video's) count time the
+ * slide is on screen. While the current
  * slide shows, the next window of upcoming slides preloads in the
  * background (photos into a bounded in-memory cache — the next photo
  * is already local when its slide becomes active, the transition is
@@ -64,9 +73,16 @@ export default function ImmichPage({
   // reached can-play). The slideshow holds on a slide until its media is
   // actually showing: in the original media source a first-time video
   // transcode can take a while server-side (the cached ones stream at
-  // once), and the slide is not shown for the interval until it can
-  // play.
+  // once), and the slide is not shown until it can play (a photo for the
+  // interval, a video to its natural end).
   const [mediaReady, setMediaReady] = useState(false)
+  // The active video slide's known duration in seconds (from the element
+  // once its metadata loads — the progress bar's video fill runs for it).
+  // Null for a photo slide and until the video's metadata is in.
+  const [videoDuration, setVideoDuration] = useState<number | null>(null)
+  // The active video slide's element (the progression's safety net reads
+  // its duration and play position from it — null while a photo shows).
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   // The source's identity: a change (address or album) re-fetches the
   // deck (the interval and shuffle do not change which images load).
@@ -119,32 +135,35 @@ export default function ImmichPage({
   const current = count > 0 ? deck[index % count] : null
 
   // A new slide's media has not decoded yet (a fresh element per slide,
-  // keyed by the slide's id, reports its load below). The hold resets
-  // only when the current slide's identity changes: a re-fetch that
-  // keeps the showing slide's id preserves the element — which then
-  // emits no new load — so its (released) hold must stay released.
+  // keyed by the slide's id, reports its load below). The hold and the
+  // video's duration (the progress bar's fill) reset only when the
+  // current slide's identity changes: a re-fetch that keeps the showing
+  // slide's id preserves the element — which then emits no new load — so
+  // its (released) hold must stay released.
   useEffect(() => {
     setMediaReady(false)
+    setVideoDuration(null)
   }, [current?.id])
 
-  // Advance a slide at the configured interval (a single-slide deck has
-  // nothing to cycle to). The timer re-arms on every slide — an
-  // automatic advance or a manual one — so each slide is shown for
-  // exactly the interval; the progress bar keys off the same changes,
-  // so the two stay in step. The timer waits for the slide's media to
-  // be decoded (mediaReady) before it starts: the interval counts the
-  // slide's time on screen, and a slide that cannot play yet is not
-  // on screen (in the original media source a first-time video transcode
-  // holds the slide, then the bar and the timer run for the full
-  // interval).
-  useEffect(() => {
-    if (count < 2 || !mediaReady) return
-    const iv = setInterval(
-      () => setIndex((i) => (i + 1) % count),
-      Math.max(1, settings.interval_seconds) * 1000,
-    )
-    return () => clearInterval(iv)
-  }, [count, settings.interval_seconds, index, reloads, mediaReady])
+  // The slide's progression (the page's and the widget's shared clock,
+  // see useSlideshowAdvance): a photo is shown for the configured
+  // interval (held until its media decodes — exactly as before this
+  // change); a video rides its natural duration — the slide advances
+  // when the video finishes playing (its ended event; a short video does
+  // not wait out the interval, a long one is not cut off at it), with
+  // the bounded safety net that skips a video that cannot play or
+  // stalls, so a broken stream never freezes the deck. The progression
+  // re-arms on every slide — an automatic advance or a manual one — and
+  // the progress bar keys off the same changes, so the two stay in step.
+  useSlideshowAdvance({
+    count,
+    intervalMs: Math.max(1, settings.interval_seconds) * 1000,
+    slideId: current?.id ?? null,
+    kind: current?.kind ?? null,
+    mediaReady,
+    videoRef,
+    onAdvance: () => setIndex((i) => (i + 1) % count),
+  })
 
   // Keyboard navigation: the left and right arrow keys move a slide
   // (the arrows on the image are the same action, for tap and click).
@@ -177,6 +196,17 @@ export default function ImmichPage({
   }, [configured, count, step])
 
   const intervalSec = Math.max(1, settings.interval_seconds)
+  // The progress bar's fill for the current slide: the configured interval
+  // for a photo, the video's natural duration for a video slide (known
+  // once its metadata loads — the slide advances at its natural end, so
+  // the bar runs for the duration the slide is actually on screen). A
+  // video whose duration is not yet known (and every slide whose media is
+  // still decoding) sweeps indeterminate instead of filling.
+  const isVideoSlide = current?.kind === 'video'
+  const videoBarSec =
+    isVideoSlide && videoDuration !== null ? videoDuration : null
+  const barSeconds = videoBarSec ?? intervalSec
+  const barIndeterminate = !mediaReady || (isVideoSlide && videoBarSec === null)
   // The current slide's metadata as the API provides it (its
   // file-creation date), presented in the caption.
   const dateLabel = current?.created_at
@@ -239,12 +269,20 @@ export default function ImmichPage({
               {current!.kind === 'video' ? (
                 <video
                   key={current!.id}
+                  ref={videoRef}
                   className="slideshow-img"
                   src={preloadedSrc ?? current!.url}
                   muted
                   autoPlay
                   playsInline
-                  onCanPlay={() => setMediaReady(true)}
+                  onCanPlay={(e) => {
+                    setMediaReady(true)
+                    // The slide's known duration (its metadata is in by
+                    // can-play): the progress bar's video fill runs for
+                    // it (its natural end is where the slide advances).
+                    const d = e.currentTarget.duration
+                    if (Number.isFinite(d) && d > 0) setVideoDuration(d)
+                  }}
                   onError={() => setMediaReady(true)}
                   aria-label={
                     current!.created_at
@@ -290,25 +328,30 @@ export default function ImmichPage({
             )}
 
             {/* The thin accent progress bar: fills across the current
-                slide's duration (the configured interval) and resets with
-                each new slide — the key re-arms it with the timer above
+                slide's duration — the configured interval for a photo,
+                the video's natural duration for a video slide (known
+                once its metadata loads) — and resets with each new
+                slide: the key re-arms it with the progression above
                 (which itself waits for the slide's media to decode, so
-                the bar runs for the interval the slide is actually on
-                screen; while the media is still decoding the bar pulses
-                instead of filling). */}
+                the bar runs for the duration the slide is actually on
+                screen; while the media is still decoding — or a video's
+                duration is still unknown — the bar pulses instead of
+                filling). */}
             {count > 1 && (
               <div className="slideshow-progress" aria-hidden="true">
                 <div
-                  key={`${reloads}:${index}:${intervalSec}:${mediaReady ? 1 : 0}`}
+                  key={`${reloads}:${index}:${intervalSec}:${
+                    barIndeterminate ? 0 : barSeconds
+                  }`}
                   className={
-                    mediaReady
-                      ? 'slideshow-progress-fill'
-                      : 'slideshow-progress-fill loading'
+                    barIndeterminate
+                      ? 'slideshow-progress-fill loading'
+                      : 'slideshow-progress-fill'
                   }
                   style={
-                    mediaReady
-                      ? { animationDuration: `${intervalSec}s` }
-                      : undefined
+                    barIndeterminate
+                      ? undefined
+                      : { animationDuration: `${barSeconds}s` }
                   }
                 />
               </div>

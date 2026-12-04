@@ -658,16 +658,140 @@ describe('Immich: the slideshow page', () => {
       })
       expect(screen.getByText('3 / 3')).toBeTruthy()
 
-      // It can play now: the interval counts from here, and the next
-      // interval wraps the deck.
+      // It can play now: the slide rides the video's natural duration —
+      // the interval no longer cuts it off (the whole interval elapses,
+      // the video is still playing, the deck does not move) …
+      Object.defineProperty(video, 'duration', { value: 5, configurable: true })
       fireEvent(video, new Event('canplay'))
       await act(async () => {
         await vi.advanceTimersByTime(2500)
       })
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+
+      // …and the deck advances when the video finishes playing (its
+      // ended event), wrapping the deck.
+      fireEvent(video, new Event('ended'))
       expect(screen.getByText('1 / 3')).toBeTruthy()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('advances a short video on its natural end, before the interval (the clock no longer governs it)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // Fake timers only once the deck has loaded with real timers (a
+    // leak of the fakes would stall the rest of the suite).
+    vi.useFakeTimers()
+    try {
+      // Step to the video slide (the deck's third slide).
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+      const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+      expect(video).toBeTruthy()
+
+      // A 1s clip (shorter than the 2s interval): its metadata is in by
+      // can-play, and it ends before the interval would have advanced
+      // the deck.
+      Object.defineProperty(video, 'duration', { value: 1, configurable: true })
+      fireEvent(video, new Event('canplay'))
+      await act(async () => {
+        await vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+      // It ends at its natural end (before the interval): the deck
+      // advances on the ended event — a short video does not wait out
+      // the clock.
+      fireEvent(video, new Event('ended'))
+      expect(screen.getByText('1 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips a video slide whose media cannot decode (its error skips it at once)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    vi.useFakeTimers()
+    try {
+      // Step to the video slide (the deck's third slide). Its media
+      // cannot decode (the fetch served unplayable bytes, or the asset
+      // is gone): the error skips the slide at once (the safety net —
+      // a broken video is not held for its end, which never comes), and
+      // the deck cycles on.
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+      const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+      expect(video).toBeTruthy()
+      fireEvent(video, new Event('error'))
+      expect(screen.getByText('1 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fills the progress bar for the natural duration of a video slide (the photo keeps the interval)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // The photo's bar: the configured interval (the photo's semantics
+    // stand — loaded, the fill runs for the interval).
+    fireEvent.load(document.querySelector('img.slideshow-img') as HTMLElement)
+    const fill = () =>
+      document.querySelector('.slideshow-progress-fill') as HTMLElement
+    expect(fill().style.animationDuration).toBe('2s')
+    expect(fill().classList.contains('loading')).toBe(false)
+
+    // Step to the video slide: while it decodes, the bar sweeps
+    // indeterminate (its duration is not known yet) …
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(screen.getByText('3 / 3')).toBeTruthy())
+    expect(fill().classList.contains('loading')).toBe(true)
+
+    // …and once its metadata is in (can-play), the fill runs for the
+    // video's natural duration (the slide advances at its natural end,
+    // so the bar runs for the duration the slide is actually on
+    // screen) — not for the interval.
+    const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+    Object.defineProperty(video, 'duration', { value: 5, configurable: true })
+    fireEvent(video, new Event('canplay'))
+    expect(fill().classList.contains('loading')).toBe(false)
+    expect(fill().style.animationDuration).toBe('5s')
   })
 
   it('advances past a slide whose media cannot decode (the hold releases on error)', async () => {
@@ -741,6 +865,64 @@ describe('Immich: the dashboard-home widget', () => {
         await vi.advanceTimersByTime(2500)
       })
       expect(img().src).toContain('/api/immich/image/2')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('advances a video slide on its natural end (the card rides the video, not the interval)', async () => {
+    const { board } = stubServer({
+      events: upcomingEvents(),
+      integrations: { immich: true },
+      modules: {
+        calendar: { enabled: true, widgets: { events: true } },
+        home_assistant: { enabled: true, widgets: { tiles: true } },
+        hermes: { enabled: true, widgets: { chat: true } },
+        immich: { enabled: true, widgets: { slideshow: true } },
+      },
+    })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    const el = () => document.querySelector('.widget-slideshow-img') as HTMLMediaElement
+    await waitFor(() => expect(el()).toBeTruthy())
+    expect(el().src).toContain('/api/immich/image/1')
+
+    vi.useFakeTimers()
+    try {
+      // The card's photos ride the interval (the existing rhythm) …
+      fireEvent.load(el() as HTMLElement)
+      await act(async () => {
+        await vi.advanceTimersByTime(2000)
+      })
+      expect(el().src).toContain('/api/immich/image/2')
+      fireEvent.load(el() as HTMLElement)
+      await act(async () => {
+        await vi.advanceTimersByTime(2000)
+      })
+      // …and the deck cycles to the video slide (the deck's third).
+      expect(el().src).toContain('/api/immich/video/v1')
+
+      // The video rides its natural duration: a 1s clip ends before the
+      // 2s interval, and the card advances on its ended event (the
+      // interval clock never governs a video — and never cuts it off),
+      // wrapping the deck.
+      const video = el()
+      Object.defineProperty(video, 'duration', { value: 1, configurable: true })
+      fireEvent(video, new Event('canplay'))
+      await act(async () => {
+        await vi.advanceTimersByTime(1000)
+      })
+      expect(el().src).toContain('/api/immich/video/v1')
+      fireEvent(video, new Event('ended'))
+      expect(el().src).toContain('/api/immich/image/1')
+      expect((el() as HTMLElement).tagName).toBe('IMG')
     } finally {
       vi.useRealTimers()
     }
