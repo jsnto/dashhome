@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, api, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
 import { slideshowOrder } from '../utils'
+import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
 import Widget from './Widget'
 
@@ -10,7 +11,9 @@ import Widget from './Widget'
  * settings as the module's page (the configured source, interval,
  * shuffle, and videos) in a quick-view card — a video slide plays inline
  * where a photo shows (muted, inline; the card holds on a slide until
- * its media can play, a first-time video transcode among them). The
+ * its media can play, a first-time video transcode among them; the
+ * module's page's forward preload runs here too — the next window of
+ * slides fetches in the background while the current one shows). The
  * whole card is the shortcut to the module's page.
  */
 export default function ImmichWidget({
@@ -64,6 +67,12 @@ export default function ImmichWidget({
 
   const current = deck.length > 0 ? deck[index % deck.length] : null
 
+  // The forward preload (the module's page's): the upcoming window's
+  // slides fetch in the background while the current one shows; the
+  // hook decides the active slide's src (the preloaded blob when it is
+  // local, the route URL otherwise — on demand, as before the preload).
+  const preloadedSrc = useSlideshowPreload(deck, index, deck.length)
+
   // A new slide's media has not decoded yet (a fresh element per
   // slide, keyed by the slide's id, reports its load below). The hold
   // resets only when the current slide's identity changes: a re-fetch
@@ -110,7 +119,7 @@ export default function ImmichWidget({
             <video
               key={current.id}
               className="widget-slideshow-img"
-              src={current.url}
+              src={preloadedSrc ?? current.url}
               muted
               autoPlay
               playsInline
@@ -122,7 +131,7 @@ export default function ImmichWidget({
             <img
               key={current.id}
               className="widget-slideshow-img"
-              src={current.url}
+              src={preloadedSrc ?? current.url}
               onLoad={() => setMediaReady(true)}
               onError={() => setMediaReady(true)}
               alt="Current Immich photo"

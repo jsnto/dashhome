@@ -133,3 +133,103 @@ export function slideshowOrder<T>(
   }
   return deck
 }
+
+// --- The slideshow's forward preload -----------------------------------
+
+/** The preload's forward window: the number of upcoming slides the
+ *  slideshow fetches in the background while the current one shows
+ *  (small by design — the photo budget below is the binding bound, and
+ *  the active slide's own fetch always wins). */
+export const PRELOAD_WINDOW = 3
+
+/** The preloaded-photo cache's memory bound (the bytes held in JS
+ *  memory as object URLs — a preloaded photo is local, so its slide
+ *  transitions instantly): 48 MiB holds a window of the board's
+ *  full-size photos with room to slide. When the bound is hit the
+ *  oldest preloaded photos are evicted (honest degradation — the
+ *  evicted slide fetches on demand at activation, as before the
+ *  preload). */
+export const PRELOAD_PHOTO_BUDGET_BYTES = 48 * 1024 * 1024
+
+/** The video preload's head fetch: the first bytes of the backend's
+ *  growing file (the transcode runs and is cached server-side; the
+ *  slide's activation buffers the video element's own fetch from
+ *  there). 2 MiB of head is well past the first frames. */
+export const PRELOAD_VIDEO_HEAD_BYTES = 2 * 1024 * 1024
+
+/** The preload's deadline (ms): a preload fetch that has not finished
+ *  by then is aborted — a preload must never block, delay, or corrupt
+ *  the current slide; a stalled one degrades to the on-demand fetch at
+ *  activation. */
+export const PRELOAD_TIMEOUT_MS = 30_000
+
+/** One slide of the preload window (its deck index, id, kind, and the
+ *  dashboard route to fetch). */
+export interface PreloadTarget {
+  index: number
+  id: string
+  kind: 'photo' | 'video'
+  url: string
+}
+
+/**
+ * The slideshow's forward preload window: the next `window` slides
+ * after `current` (cyclic, in deck order), never the current slide
+ * itself. A deck with no other slides yields nothing. Returns new
+ * entries; the deck is not mutated.
+ */
+export function preloadTargets<T extends { id: string; kind?: string; url: string }>(
+  deck: readonly T[],
+  current: number,
+  window = PRELOAD_WINDOW,
+): PreloadTarget[] {
+  const count = deck.length
+  if (count < 2 || window < 1) return []
+  const seen = new Set<string>([deck[current % count]?.id])
+  const out: PreloadTarget[] = []
+  for (let step = 1; step <= window; step++) {
+    const index = (current + step) % count
+    const s = deck[index]
+    if (!s || seen.has(s.id)) continue
+    seen.add(s.id)
+    out.push({
+      index,
+      id: s.id,
+      kind: s.kind === 'video' ? 'video' : 'photo',
+      url: s.url,
+    })
+  }
+  return out
+}
+
+/**
+ * The preload cache's eviction, oldest first (insertion order — the
+ * least recently added yields; the slide currently showing is never
+ * evicted — the element is showing it, evicting it only saves memory
+ * for what is coming). Returns the ids to drop so the cache's `total`
+ * bytes fall to the bound (honest degradation: a dropped photo's slide
+ * fetches on demand at activation). A pure helper (the hook applies
+ * the drops) so the policy is testable without the DOM.
+ */
+export function evictToBudget(
+  order: readonly string[],
+  bytes: ReadonlyMap<string, number>,
+  bound: number,
+  protect: string | null,
+): string[] {
+  let total = 0
+  bytes.forEach((n) => {
+    total += n
+  })
+  if (total <= bound) return []
+  const drop: string[] = []
+  for (const id of order) {
+    if (total <= bound) break
+    if (id === protect) continue
+    const n = bytes.get(id)
+    if (n === undefined) continue
+    total -= n
+    drop.push(id)
+  }
+  return drop
+}

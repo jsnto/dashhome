@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, api, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
 import { slideshowOrder } from '../utils'
+import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
 
 /**
@@ -22,7 +23,15 @@ import Note from './Note'
  * slideshow until it can play — a photo that is still loading, a
  * first-time video still transcoding on the backend (the bar sweeps
  * indeterminate meanwhile; the cached videos stream at once) — so the
- * interval always counts time the slide is on screen. The caption carries the
+ * interval always counts time the slide is on screen. While the current
+ * slide shows, the next window of upcoming slides preloads in the
+ * background (photos into a bounded in-memory cache — the next photo
+ * is already local when its slide becomes active, the transition is
+ * instant; videos as a head fetch that runs and caches the backend's
+ * transcode — the slide's activation buffers from the head, so
+ * playback starts promptly): a preload failure degrades to the
+ * on-demand fetch (the pre-preload behavior) and never blocks the
+ * current slide. The caption carries the
  * current slide's metadata as the API provides it (its date), its kind
  * for a video slide, and the position in the deck. The deck loads from
  * the backend (GET /api/immich/slideshow, under the module's settings),
@@ -84,6 +93,13 @@ export default function ImmichPage({
     [slides, settings.shuffle],
   )
   const count = deck.length
+
+  // The forward preload: the upcoming window's slides fetch in the
+  // background while the current one shows (see useSlideshowPreload);
+  // the hook decides the active slide's src — the preloaded blob when
+  // it is local (the instant transition), the route URL otherwise (on
+  // demand, as before the preload).
+  const preloadedSrc = useSlideshowPreload(deck, index, count)
 
   const step = useCallback(
     (d: number) => {
@@ -216,7 +232,7 @@ export default function ImmichPage({
                 <video
                   key={current!.id}
                   className="slideshow-img"
-                  src={current!.url}
+                  src={preloadedSrc ?? current!.url}
                   muted
                   autoPlay
                   playsInline
@@ -232,7 +248,7 @@ export default function ImmichPage({
                 <img
                   key={current!.id}
                   className="slideshow-img"
-                  src={current!.url}
+                  src={preloadedSrc ?? current!.url}
                   onLoad={() => setMediaReady(true)}
                   onError={() => setMediaReady(true)}
                   alt={
