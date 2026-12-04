@@ -292,14 +292,14 @@ describe('evictToBudget', () => {
 })
 
 describe('the preload constants', () => {
-  it('are a small window, a bounded photo cache, a video head, and a deadline', () => {
-    // The window is small (the board's 8s dwell covers it with margin);
-    // the photo bound is a memory cap; the video head is a fetch cap;
-    // the deadline keeps a stalled preload from blocking.
-    expect(PRELOAD_WINDOW).toBeGreaterThanOrEqual(1)
-    expect(PRELOAD_WINDOW).toBeLessThanOrEqual(5)
-    expect(PRELOAD_PHOTO_BUDGET_BYTES).toBeGreaterThan(0)
-    expect(PRELOAD_VIDEO_HEAD_BYTES).toBeGreaterThan(0)
-    expect(PRELOAD_TIMEOUT_MS).toBeGreaterThan(0)
+  it('are the pinned preload contract: a 3-slide window, a 48 MiB photo bound, a 2 MiB video head, and a 30 s deadline', () => {
+    // The intent pins the forward preload window and its caps: the
+    // next 3 slides, photos into a 48 MiB object-URL cache (the memory
+    // bound), videos as a 2 MiB head fetch, and a 30 s deadline that
+    // degrades a stalled preload to the on-demand fetch.
+    expect(PRELOAD_WINDOW).toBe(3)
+    expect(PRELOAD_PHOTO_BUDGET_BYTES).toBe(48 * 1024 * 1024)
+    expect(PRELOAD_VIDEO_HEAD_BYTES).toBe(2 * 1024 * 1024)
+    expect(PRELOAD_TIMEOUT_MS).toBe(30_000)
   })
 })

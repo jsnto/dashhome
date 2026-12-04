@@ -3151,6 +3151,12 @@ func TestImmichVideoPreloadPrepViewerUpgrade(t *testing.T) {
 			t.Fatalf("%s did not complete after the slot freed", name)
 		}
 	}
+	// The head may come from the growing tail or from the completed
+	// cache (serveLocalVideo): http.ServeContent answers a bounded
+	// Range that covers the whole (small) file with 206 and the head
+	// bytes (verified on the repo's toolchain — golang:1.26-alpine:
+	// bytes=0-1023 on the 6-byte cache answers 206; the browser's
+	// element accepts 200 or 206, the pinned path answers 206).
 	select {
 	case w := <-preload:
 		if w.Code != http.StatusPartialContent || w.Body.String() != "TRANS\n" {
@@ -3204,6 +3210,10 @@ func TestImmichVideoPreloadPrepDegradesOnQueueWait(t *testing.T) {
 	// not blocked).
 	hdr := map[string]string{"Content-Type": "application/json", "Range": "bytes=0-1023"}
 	w := do(r, "GET", "/api/immich/video/v3", nil, hdr)
+	// The degraded on-demand fetch publishes the 6-byte cache, and
+	// serveLocalVideo (http.ServeContent) answers a bounded Range that
+	// covers the whole (small) file with 206 and the head bytes
+	// (verified on the repo's toolchain — golang:1.26-alpine).
 	if w.Code != http.StatusPartialContent || w.Body.String() != "TRANS\n" {
 		t.Errorf("preload head: code = %d, body = %q, want 206 TRANS (the on-demand fetch after the queue wait)",
 			w.Code, w.Body.String())
