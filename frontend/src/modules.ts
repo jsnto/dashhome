@@ -89,7 +89,7 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
     id: 'immich',
     label: 'Immich',
     description:
-      'Your Immich photo library: a slideshow of its images (all of them, or one album), cycled at the configured interval with optional shuffle.',
+      'Your Immich photo and video library: a slideshow of its photos and videos (all of them, or one album), cycled at the configured interval with optional shuffle.',
     widget: {
       key: 'slideshow',
       label: 'Slideshow',

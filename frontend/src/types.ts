@@ -51,7 +51,7 @@ export interface LegacyViews {
 /** The kinds of Home Assistant tiles. */
 export type HAKind = 'button' | 'visual'
 
-/** The Immich module's slideshow source: all of the library's images, or
+/** The Immich module's slideshow source: all of the library's photos and videos, or
  *  one of the server's albums. */
 export type ImmichSource = 'all' | 'album'
 
@@ -80,6 +80,10 @@ export interface ImmichSettings {
   interval_seconds?: number
   /** Randomize the slide order on every load (default on). */
   shuffle?: boolean
+  /** Mix the source's videos into the slideshow deck (default on: an
+   *  absent flag is the documented default — a stored false is a
+   *  deliberate off). */
+  videos?: boolean
 }
 
 /** A complete (repaired) Immich settings: every field present and valid
@@ -90,6 +94,9 @@ export interface EffectiveImmichSettings {
   album_id: string
   interval_seconds: number
   shuffle: boolean
+  /** The source's videos ride the deck (the effective setting — the
+   *  default is on). */
+  videos: boolean
 }
 
 /** A Home Assistant tile: bound to exactly one HA entity. */

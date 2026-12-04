@@ -8,8 +8,12 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,15 +47,18 @@ type GoogleAPI interface {
 }
 
 // ImmichClient is the surface of the Immich client the API needs: the
-// album list (the module settings' album picker), the slideshow's image
-// list (the module's page and dashboard-home widget), and one image's
-// bytes (the backend image route's upstream call). The production
-// implementation is *immich.Client (the server settings resolve on use,
-// so a settings change takes effect without a restart).
+// album list (the module settings' album picker), the slideshow's slide
+// list (the module's page and dashboard-home widget), one image's bytes
+// (the backend image route's upstream call), and one asset's original
+// file streamed to a temp file (the backend video route's upstream call
+// — streamed, so a large video original never sits in memory).
+// The production implementation is *immich.Client (the server settings
+// resolve on use, so a settings change takes effect without a restart).
 type ImmichClient interface {
 	Albums(ctx context.Context) ([]immich.Album, error)
-	Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error)
+	Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error)
 	Image(ctx context.Context, id string) (string, []byte, error)
+	DownloadOriginal(ctx context.Context, id string) (string, *os.File, error)
 }
 
 // Server holds the dependencies of every handler.
@@ -107,6 +114,7 @@ func (s *Server) Engine() *gin.Engine {
 	api.GET("/immich/albums", s.immichAlbums)
 	api.GET("/immich/slideshow", s.immichSlideshow)
 	api.GET("/immich/image/:id", s.immichImage)
+	api.GET("/immich/video/:id", s.immichVideo)
 	if s.google != nil {
 		api.GET("/auth/google/login", s.googleLogin)
 		api.GET("/auth/google/callback", s.googleCallback)
@@ -477,16 +485,16 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 // the board file: the server address (an empty address resolves to the
 // home-lab default), the API key (omitted or null keeps the stored key;
 // "" clears it — the stored key itself is masked on the board surface and
-// never echoed back), the source, the album, the interval, and the
-// shuffle. A save is a complete statement of the section (like the
-// ha-embed save), the key excepted; the answer carries the saved board
-// (masked). Same exposure as the other config endpoints: the dashboard
-// itself has no login.
+// never echoed back), the source, the album, the interval, the shuffle,
+// and the videos mix. A save is a complete statement of the section
+// (like the ha-embed save), the key excepted; the answer carries the
+// saved board (masked). Same exposure as the other config endpoints: the
+// dashboard itself has no login.
 func (s *Server) putConfigImmich(c *gin.Context) {
 	var req config.ImmichSettings
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false}`)
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false, "videos": true|false}`)
 		return
 	}
 	if err := s.cfg.SetImmich(req); err != nil {
@@ -857,17 +865,22 @@ func reloadRequested(c *gin.Context) bool {
 
 type apiImmichSlide struct {
 	ID string `json:"id"`
-	// URL is the dashboard's own image route (the browser loads the
-	// image through the backend, where the API key rides if set — the
-	// key never reaches the browser).
+	// Kind is the slide's media kind ("photo" or "video"): the URL is
+	// the matching dashboard route (the image route or the video route).
+	Kind string `json:"kind"`
+	// URL is the dashboard's own image or video route (the browser
+	// loads the slide through the backend, where the API key rides if
+	// set — the key never reaches the browser).
 	URL       string     `json:"url"`
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
-// immichSlideshow returns the configured slideshow's image list (the deck
-// the module's page and dashboard-home widget cycle, under the same
-// settings): the configured source's most recent images, capped by the
-// deck limit. Each slide's URL is the backend's image route (the images
+// immichSlideshow returns the configured slideshow's slide list (the
+// deck the module's page and dashboard-home widget cycle, under the same
+// settings): the configured source's most recent photos and, when the
+// module's videos setting is on (the default), its videos, mixed in
+// file-creation order and capped by the deck limit. Each slide's URL is
+// the backend's image or video route for the slide's kind (the slides
 // stream through the dashboard, not cross-origin from the server). Same
 // guards as the other module endpoints: 503 when the module is not
 // configured, 502 when the Immich server is unreachable or fails the
@@ -879,41 +892,368 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 		return
 	}
 	set := s.cfg.ImmichSettings()
-	slides, err := s.immich.Slides(c.Request.Context(), set.AlbumID, immich.SlideshowLimit)
+	// The deck mixes the source's photos and videos when the module's
+	// videos setting is on (the default: on — a stored false is a
+	// deliberate off).
+	videos := set.VideosEnabled()
+	slides, err := s.immich.Slides(c.Request.Context(), set.AlbumID, immich.SlideshowLimit, videos)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
 		return
 	}
 	out := make([]apiImmichSlide, 0, len(slides))
 	for _, sl := range slides {
+		route := "image"
+		if sl.Kind == immich.SlideKindVideo {
+			route = "video"
+		}
 		out = append(out, apiImmichSlide{
 			ID:        sl.ID,
-			URL:       "/api/immich/image/" + url.PathEscape(sl.ID),
+			Kind:      sl.Kind,
+			URL:       "/api/immich/" + route + "/" + url.PathEscape(sl.ID),
 			CreatedAt: sl.CreatedAt,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"slides": out})
 }
 
-// immichImage streams one slide's image from the Immich server: the
-// browser loads the slideshow's images through this path (never
-// cross-origin from the server), and the backend is where the optional
-// API key rides — held in the settings, sent only here, never exposed to
-// the browser. Same guards as the slideshow endpoint: 503 when the module
-// is not configured, 502 when the Immich server is unreachable or fails
-// the request.
+// immichImage streams one photo slide's image from the Immich server:
+// the browser loads the slideshow's photo slides through this path
+// (never cross-origin from the server), and the backend is where the
+// optional API key rides — held in the settings, sent only here, never
+// exposed to the browser. A HEIC/HEIF original is transcoded to JPEG
+// before it reaches the browser (the viewer cannot decode HEIC — the
+// live library's broken slides), and the transcoded JPEG is cached per
+// asset in the data dir so the photo converts once, not per slide; every
+// other original streams through byte-identical. Same guards as the
+// slideshow endpoint: 503 when the module is not configured, 502 when
+// the Immich server is unreachable or fails the request.
 func (s *Server) immichImage(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
 			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
 		return
 	}
-	contentType, data, err := s.immich.Image(c.Request.Context(), c.Param("id"))
+	id := c.Param("id")
+	contentType, data, err := s.immich.Image(c.Request.Context(), id)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
 		return
 	}
+	contentType, data = s.presentImage(c, id, contentType, data)
+	c.Header("Content-Length", strconv.Itoa(len(data)))
 	c.Data(http.StatusOK, contentType, data)
+}
+
+// presentImage is the image route's presentation step: a HEIC/HEIF
+// original is transcoded to JPEG (the viewer cannot decode it) and
+// served from the per-asset cache; every other original passes through
+// byte-identical (the route's pre-transcode behavior). A transcode
+// failure (the magick CLI is absent, or the original is corrupt) degrades
+// to the original bytes: the route still answers, and the slide shows
+// what the viewer can (the original's broken-image state, as before the
+// transcode — the 502 is the upstream's failure, not the transcode's).
+func (s *Server) presentImage(c *gin.Context, id, contentType string, data []byte) (string, []byte) {
+	if !isHeicOriginal(contentType, data) {
+		return contentType, data
+	}
+	if cached := s.transcodeCacheFile(id); cached != "" {
+		// A non-empty cache entry is a valid JPEG (the rename publishes
+		// it atomically); an empty one is a miss (re-transcode).
+		if b, err := os.ReadFile(cached); err == nil && len(b) > 0 {
+			return "image/jpeg", b
+		}
+	}
+	jpeg, err := s.transcodeHeic(c, id, data)
+	if err != nil {
+		return contentType, data
+	}
+	return "image/jpeg", jpeg
+}
+
+// heicBrands are the ISO-BMFF major brands of the HEIC/HEIF originals
+// the route transcodes: the heic and heif stills, mif1 (generic HEIF),
+// and heix (the HEIC still-picture brand).
+var heicBrands = map[string]bool{
+	"heic": true,
+	"heif": true,
+	"mif1": true,
+	"heix": true,
+}
+
+// isHeicOriginal reports whether the upstream image is a HEIC/HEIF
+// original (the viewer cannot decode it; the route transcodes it to
+// JPEG): the server's content type says so, or the bytes carry the
+// ISO-BMFF ftyp box with a HEIC/HEIF brand — a server that answers the
+// original with a generic content type still delivers the photo, and the
+// magic decides.
+func isHeicOriginal(contentType string, data []byte) bool {
+	if ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])); ct == "image/heic" || ct == "image/heif" {
+		return true
+	}
+	// ISO-BMFF file layout: a 4-byte box size, the "ftyp" box type, then
+	// the 4-byte major brand.
+	return len(data) >= 12 && string(data[4:8]) == "ftyp" && heicBrands[string(data[8:12])]
+}
+
+// transcodeCacheFile is the per-asset cache file of the transcoded JPEG
+// (under the data dir — the deployment's data volume): empty when the
+// asset id has no file-name-safe name (the cache is skipped, the
+// original streams through).
+func (s *Server) transcodeCacheFile(id string) string {
+	name := cacheName(id)
+	if name == "" {
+		return ""
+	}
+	return filepath.Join(s.cfg.DataDir, "immich-transcode", name+".jpg")
+}
+
+// cacheName derives the per-asset cache file name from the asset id:
+// only file-name-safe characters survive (a hand-crafted id cannot
+// address a file outside the cache dir).
+func cacheName(id string) string {
+	var b strings.Builder
+	for _, r := range id {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// transcodeHeic converts the HEIC original to a JPEG (the magick CLI with
+// its libheif delegate — the runtime image ships imagemagick for exactly
+// this) and publishes it to the per-asset cache file: the JPEG is written
+// to a temp file and renamed into place, so a concurrent re-request never
+// reads a half-written entry. The transient HEIC input lives outside the
+// cache dir (the cache holds only published JPEGs) and is removed after
+// the call.
+func (s *Server) transcodeHeic(c *gin.Context, id string, data []byte) ([]byte, error) {
+	final := s.transcodeCacheFile(id)
+	if final == "" {
+		return nil, fmt.Errorf("asset id %q has no cache-safe name", id)
+	}
+	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+		return nil, fmt.Errorf("create the transcode cache dir: %w", err)
+	}
+	in, err := os.CreateTemp("", "dashhome-heic-*.heic")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(in.Name())
+	if _, err := in.Write(data); err != nil {
+		in.Close()
+		return nil, err
+	}
+	if err := in.Close(); err != nil {
+		return nil, err
+	}
+	out, err := os.CreateTemp(filepath.Dir(final), ".transcode-*.tmp")
+	if err != nil {
+		return nil, err
+	}
+	tmp := out.Name()
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return nil, err
+	}
+	if cmdOut, err := exec.CommandContext(c.Request.Context(), "magick", in.Name(), "JPEG:"+tmp).CombinedOutput(); err != nil {
+		os.Remove(tmp)
+		return nil, fmt.Errorf("transcode the heic original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		os.Remove(tmp)
+		return nil, err
+	}
+	b, err := os.ReadFile(final)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// --- Immich video slides --------------------------------------------------
+
+// immichVideo streams one video slide's original from the Immich server
+// through the dashboard's own video route (the browser never loads
+// cross-origin from the server; the optional API key rides here and
+// never reaches the browser). The route presents the original like the
+// image route presents images: the browser-decodable H.264/MP4 subset
+// streams through untouched (an H.264 original in another container is
+// remuxed to MP4 without re-encoding), and every other video original
+// (HEVC and the rest of the common encodings) is transcoded once to
+// H.264/MP4 (the ffmpeg CLI — the runtime image ships it for exactly
+// this), cached per asset in the data dir, so each video converts once,
+// not per slide. A probe or transcode failure degrades to the original
+// bytes (the route still answers — same contract as the image route's
+// transcode failure; the deck's gate already dropped the originals it
+// knows cannot play).
+func (s *Server) immichVideo(c *gin.Context) {
+	if s.immich == nil || !s.cfg.ImmichConfigured() {
+		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
+			"set the Immich server address in Settings \u2192 Modules \u2192 Immich")
+		return
+	}
+	id := c.Param("id")
+
+	// The per-asset cache: a non-empty entry is a valid H.264/MP4 (the
+	// rename publishes it atomically) and is served straight — the
+	// video converts once, not per slide.
+	if cached := s.transcodeVideoCacheFile(id); cached != "" {
+		if st, err := os.Stat(cached); err == nil && st.Size() > 0 {
+			s.serveLocalVideo(c, cached)
+			return
+		}
+	}
+
+	contentType, tmp, err := s.immich.DownloadOriginal(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
+		return
+	}
+	defer removeFile(tmp)
+	originalCT := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+
+	// Probe the original's first video stream: the codec decides the
+	// presentation. A probe failure (the ffprobe CLI is absent, or the
+	// original is corrupt) degrades to the original bytes — the route
+	// still answers (the 502 is the upstream's failure, not the probe's).
+	codec, err := probeVideoCodec(tmp)
+	if err != nil || codec == "" {
+		s.serveLocalFileAs(c, tmp, contentType)
+		return
+	}
+	// The browser-decodable subset: H.264 in an MP4 container streams
+	// through untouched (byte-identical, no cache — the route's
+	// pre-transcode behavior, as with non-HEIC images).
+	if codec == "h264" && originalCT == "video/mp4" {
+		s.serveLocalFileAs(c, tmp, "video/mp4")
+		return
+	}
+	final := s.transcodeVideoCacheFile(id)
+	if final == "" {
+		// No cache-safe name for the id: the original streams through.
+		s.serveLocalFileAs(c, tmp, contentType)
+		return
+	}
+	var args []string
+	if codec == "h264" {
+		// H.264 in a container the browser does not play (MOV, MKV, …):
+		// remux to MP4 without re-encoding (fast, lossless).
+		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-f", "mp4"}
+	} else {
+		// Every other video original (HEVC and the rest): transcode to
+		// H.264/MP4 at the original's resolution (the one-time transcode
+		// is cached per asset below).
+		args = []string{"-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-c:a", "aac", "-f", "mp4"}
+	}
+	if err := s.runFFmpegToCache(c, id, tmp.Name(), final, args); err != nil {
+		// A transcode failure degrades to the original bytes (the route
+		// still answers; a video the browser cannot play shows as such,
+		// as before the transcode).
+		s.serveLocalFileAs(c, tmp, contentType)
+		return
+	}
+	s.serveLocalVideo(c, final)
+}
+
+// probeVideoCodec reports the original's first video stream's codec name
+// (the ffprobe CLI — the runtime image ships it): an empty string is "no
+// video stream" (the original is not a playable video — the route
+// degrades to the original).
+func probeVideoCodec(f *os.File) (string, error) {
+	out, err := exec.Command("ffprobe",
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-show_entries", "stream=codec_name",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		f.Name()).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("probe the video original: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// runFFmpegToCache runs the ffmpeg CLI on the original (in, left for
+// the caller to remove) with args, publishing the MP4 to the per-asset
+// cache file: the output is written to a temp file and renamed into
+// place, so a concurrent re-request never reads a half-written entry.
+func (s *Server) runFFmpegToCache(c *gin.Context, id, in, final string, args []string) error {
+	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
+		return fmt.Errorf("create the transcode cache dir: %w", err)
+	}
+	out, err := os.CreateTemp(filepath.Dir(final), ".transcode-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := out.Name()
+	if err := out.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	cmdArgs := append([]string{"-y", "-v", "error", "-i", in}, args...)
+	cmdArgs = append(cmdArgs, tmp)
+	if cmdOut, err := exec.CommandContext(c.Request.Context(), "ffmpeg", cmdArgs...).CombinedOutput(); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("transcode the video original: %v: %s", err, strings.TrimSpace(string(cmdOut)))
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// transcodeVideoCacheFile is the per-asset cache file of the transcoded
+// (or remuxed) MP4 (under the data dir — the deployment's data volume):
+// empty when the asset id has no file-name-safe name (the cache is
+// skipped, the original streams through).
+func (s *Server) transcodeVideoCacheFile(id string) string {
+	name := cacheName(id)
+	if name == "" {
+		return ""
+	}
+	return filepath.Join(s.cfg.DataDir, "immich-transcode", name+".mp4")
+}
+
+// serveLocalVideo streams a local MP4 file to the browser (video/mp4):
+// http.ServeContent answers Range requests, so the video element can
+// seek in the cached or transcoded file.
+func (s *Server) serveLocalVideo(c *gin.Context, path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "video_unavailable", err.Error())
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "video_unavailable", err.Error())
+		return
+	}
+	c.Header("Content-Type", "video/mp4")
+	http.ServeContent(c.Writer, c.Request, filepath.Base(path), st.ModTime(), f)
+}
+
+// serveLocalFileAs streams a local file to the browser under
+// contentType (the video route's passthrough and degradation paths: the
+// original, untouched or when the probe or transcode fails). Range
+// answers come free with http.ServeContent.
+func (s *Server) serveLocalFileAs(c *gin.Context, f *os.File, contentType string) {
+	st, err := f.Stat()
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "video_unavailable", err.Error())
+		return
+	}
+	c.Header("Content-Type", contentType)
+	http.ServeContent(c.Writer, c.Request, "original", st.ModTime(), f)
+}
+
+// removeFile removes a temp file (a nil file is a no-op).
+func removeFile(f *os.File) {
+	if f != nil {
+		os.Remove(f.Name())
+	}
 }
 
 // immichAlbums lists the server's albums (the module settings' album

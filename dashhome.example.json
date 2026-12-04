@@ -61,7 +61,8 @@
     "api_key": "",
     "source": "all",
     "interval_seconds": 8,
-    "shuffle": true
+    "shuffle": true,
+    "videos": true
   },
   "views": {
     "calendar_mode": "month",

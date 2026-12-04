@@ -10,9 +10,11 @@ import { DEFAULT_IMMICH_URL, effectiveImmichSettings } from '../../utils'
  * optional API key (held server-side only and masked: the board surface
  * reports only whether one is stored, the input accepts a new key or a
  * clear, and a save sends the new value — the stored key never reaches
- * the browser), the slideshow's source (all of the library's images, or
- * one of the server's albums), the interval between slides, and the
- * shuffle. Saved as a complete section through PUT /api/config/immich.
+ * the browser), the slideshow's source (all of the library's photos and
+ * videos, or one of the server's albums), the interval between slides,
+ * the shuffle, and the videos mix (photos and videos together — the
+ * default; off shows photos only). Saved as a complete section through
+ * PUT /api/config/immich.
  */
 export default function ImmichModuleConfig({
   cfg,
@@ -46,6 +48,9 @@ export default function ImmichModuleConfig({
     String(stored?.interval_seconds ?? 8),
   )
   const [shuffle, setShuffle] = useState(stored?.shuffle !== false)
+  // The videos mix (the default is on: an absent flag is the documented
+  // default — a stored false is a deliberate off).
+  const [videos, setVideos] = useState(stored?.videos !== false)
   // The album picker's options (the server is the source of truth).
   const [albums, setAlbums] = useState<ImmichAlbum[]>([])
   const [albumsLoaded, setAlbumsLoaded] = useState(false)
@@ -110,6 +115,7 @@ export default function ImmichModuleConfig({
       album_id: source === 'album' ? albumId.trim() : '',
       interval_seconds: n,
       shuffle,
+      videos,
     }
     api
       .setImmich(settings)
@@ -200,7 +206,7 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">Source</div>
             <div className="settings-row-desc">
-              Which images the slideshow shows.
+              Which photos and videos the slideshow shows.
             </div>
           </div>
           <div className="tabs" role="group" aria-label="Slideshow source">
@@ -211,7 +217,7 @@ export default function ImmichModuleConfig({
               disabled={busy || saving}
               onClick={() => setSource('all')}
             >
-              All images
+              All photos and videos
             </button>
             <button
               type="button"
@@ -317,7 +323,29 @@ export default function ImmichModuleConfig({
           </label>
         </div>
 
-        <button className="btn" type="submit" disabled={busy || saving}>
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Videos</div>
+            <div className="settings-row-desc">
+              Mix the source's videos into the slideshow (a video slide plays
+              inline at the slideshow's interval; a video the browser cannot
+              play natively is transcoded once and cached by the backend). Off
+              shows photos only.
+            </div>
+          </div>
+          <label className="view-toggle">
+            <input
+              type="checkbox"
+              checked={videos}
+              onChange={(e) => setVideos(e.target.checked)}
+              aria-label="Mix videos into the slideshow"
+              disabled={busy || saving}
+            />
+            {videos ? 'On' : 'Off'}
+          </label>
+        </div>
+
+        <button className="btn primary" type="submit" disabled={busy || saving}>
           {busy || saving ? 'Saving…' : 'Save Immich settings'}
         </button>
       </form>

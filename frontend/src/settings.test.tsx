@@ -183,6 +183,22 @@ function moduleRow(index: number): HTMLElement {
   return rows[index] as HTMLElement
 }
 
+/** The settings sidebar (the sections + the indented module entries). */
+function settingsNav(): HTMLElement {
+  const nav = document.querySelector('.settings-nav')
+  expect(nav).toBeTruthy()
+  return nav as HTMLElement
+}
+
+/** Open a module's sub-page from the sidebar (the indented entry under
+ *  the Modules heading) and return the sub-page element. */
+function openModulePage(label: string): HTMLElement {
+  fireEvent.click(within(settingsNav()).getByRole('button', { name: label }))
+  const page = document.querySelector('.module-page')
+  expect(page).toBeTruthy()
+  return page as HTMLElement
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -298,17 +314,90 @@ describe('settings: the Modules page', () => {
     expect(section.hermes).toEqual({ enabled: true, widgets: { chat: true } })
   })
 
-  it('the Calendar configuration (open by default) switches the page view and saves calendar_mode', async () => {
+  it('the overall view lists every installed module and opens its sub-page', () => {
+    renderPage()
+    // The overall view: every installed module (name, enabled state, and
+    // its widget state), with a shortcut to the module's own page.
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeTruthy()
+    expect(document.querySelectorAll('.module')).toHaveLength(4)
+    expect(screen.getByRole('button', { name: 'Open Calendar settings' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open Immich settings' })).toBeTruthy()
+
+    // The module's sub-page: its settings (the Immich module's server
+    // address, source, interval, shuffle) with the module's own heading.
+    fireEvent.click(screen.getByRole('button', { name: 'Open Immich settings' }))
+    const page = document.querySelector('.module-page') as HTMLElement
+    expect(page).toBeTruthy()
+    expect(within(page).getByRole('heading', { name: 'Immich' })).toBeTruthy()
+    expect(within(page).getByLabelText('Immich server address')).toBeTruthy()
+    expect(within(page).getByRole('button', { name: 'All photos and videos' })).toBeTruthy()
+    expect(within(page).getByRole('button', { name: 'Album' })).toBeTruthy()
+    expect(within(page).getByLabelText('Interval (seconds)')).toBeTruthy()
+    expect(within(page).getByLabelText('Shuffle the slides')).toBeTruthy()
+    // The videos mix (the default is on — the deck mixes the source's
+    // photos and videos).
+    expect(
+      (within(page).getByLabelText('Mix videos into the slideshow') as HTMLInputElement).checked,
+    ).toBe(true)
+    // The overall view is gone (the sub-page replaced it) …
+    expect(document.querySelectorAll('.module')).toHaveLength(0)
+    // …and the back affordance returns to it.
+    fireEvent.click(within(page).getByRole('button', { name: 'Back to the modules list' }))
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeTruthy()
+  })
+
+  it('indents the individual modules under the Modules heading in the sidebar', () => {
+    renderPage()
+    const nav = settingsNav()
+    // The Modules entry is a section entry; the individual modules are
+    // indented sub-entries under it (the hierarchy is visible).
+    expect(within(nav).getByRole('button', { name: 'Modules' }).className).not.toContain('sub')
+    for (const label of ['Calendar', 'Home Assistant', 'Hermes', 'Immich']) {
+      const entry = within(nav).getByRole('button', { name: label })
+      expect(entry.className).toContain('sub')
+      // Each entry sits in the nav group under the Modules entry.
+      expect(entry.closest('.settings-nav-group')).toBe(
+        within(nav).getByRole('button', { name: 'Modules' }).closest('.settings-nav-group'),
+      )
+    }
+  })
+
+  it('the module sub-page toggles act through the same modules save', async () => {
+    const { calls } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Home Assistant')
+    fireEvent.click(
+      within(page).getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' }),
+    )
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === '/api/config/modules')?.body).toMatchObject({
+        home_assistant: { enabled: true, widgets: { tiles: true } },
+      }),
+    )
+  })
+
+  it('gives the module settings’ save button the theme’s accent treatment', () => {
+    stubModuleApis(fixtureConfig.board)
+    renderPage()
+
+    const page = openModulePage('Immich')
+    const save = within(page).getByRole('button', { name: 'Save Immich settings' })
+    expect(save.className).toContain('primary')
+  })
+
+  it('the Calendar page view switches and saves calendar_mode from the module page', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
     renderPage()
 
-    // The Calendar row's configuration is expanded by default: the page
-    // view tabs and the configured-calendars list are visible.
-    expect(within(moduleRow(0)).getByRole('button', { name: 'Schedule' })).toBeTruthy()
-    expect(within(moduleRow(0)).getByRole('button', { name: 'Month grid' })).toBeTruthy()
-    expect(within(moduleRow(0)).getByText('Family')).toBeTruthy()
+    // The Calendar module's page: the page view tabs and the
+    // configured-calendars list are visible.
+    const page = openModulePage('Calendar')
+    expect(within(page).getByRole('button', { name: 'Schedule' })).toBeTruthy()
+    expect(within(page).getByRole('button', { name: 'Month grid' })).toBeTruthy()
+    expect(within(page).getByText('Family')).toBeTruthy()
 
-    fireEvent.click(within(moduleRow(0)).getByRole('button', { name: 'Schedule' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Schedule' }))
     await waitFor(() => expect(board.views).toMatchObject({ calendar_mode: 'schedule' }))
     expect(calls.find((c) => c.url === '/api/config/views')?.body).toEqual({
       calendar_mode: 'schedule',
@@ -319,14 +408,14 @@ describe('settings: the Modules page', () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
     renderPageLive(fixtureConfig)
 
-    const row = moduleRow(0)
-    fireEvent.change(within(row).getByLabelText('Calendar id'), {
+    const page = openModulePage('Calendar')
+    fireEvent.change(within(page).getByLabelText('Calendar id'), {
       target: { value: 'me@example.com' },
     })
-    fireEvent.change(within(row).getByLabelText('Calendar label'), {
+    fireEvent.change(within(page).getByLabelText('Calendar label'), {
       target: { value: 'Mine' },
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Add calendar' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Add calendar' }))
 
     await waitFor(() =>
       expect(board.calendars).toEqual([
@@ -341,28 +430,28 @@ describe('settings: the Modules page', () => {
       ],
     })
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Remove calendar Mine' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Remove calendar Mine' }))
     await waitFor(() =>
       expect(board.calendars).toEqual([{ id: 'c1@example.com', label: 'Family' }]),
     )
   })
 
-  it('the Home Assistant configuration adds an entity tile and saves the embed settings', async () => {
+  it('the Home Assistant module page adds an entity tile and saves the embed settings', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
     renderPage()
 
-    // Expand the Home Assistant row's configuration.
-    const row = moduleRow(1)
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
-    expect(within(row).getByRole('heading', { name: 'Entity tiles' })).toBeTruthy()
-    expect(within(row).getByRole('heading', { name: 'Dashboard embed' })).toBeTruthy()
+    // The Home Assistant module's page (its own sub-page under the
+    // Modules heading).
+    const page = openModulePage('Home Assistant')
+    expect(within(page).getByRole('heading', { name: 'Entity tiles' })).toBeTruthy()
+    expect(within(page).getByRole('heading', { name: 'Dashboard embed' })).toBeTruthy()
 
     // Add a button tile for the entity (the picker is fed by the backend).
-    await within(row).findByText('Kitchen')
-    fireEvent.change(within(row).getByLabelText('Home Assistant entity'), {
+    await within(page).findByText('Kitchen')
+    fireEvent.change(within(page).getByLabelText('Home Assistant entity'), {
       target: { value: 'light.kitchen' },
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Add tile' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Add tile' }))
     await waitFor(() =>
       expect(board.views).toMatchObject({
         ha_tiles: [{ id: 'ha-1', entity: 'light.kitchen', kind: 'button' }],
@@ -373,10 +462,10 @@ describe('settings: the Modules page', () => {
     })
 
     // Save the embed settings: the path is sent as-is, the token flag off.
-    fireEvent.change(within(row).getByLabelText('Embedded HA dashboard url_path'), {
+    fireEvent.change(within(page).getByLabelText('Embedded HA dashboard url_path'), {
       target: { value: 'energy' },
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Save embed settings' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save embed settings' }))
     await waitFor(() =>
       expect(board.ha_embed).toEqual({ url_path: 'energy', token_url: false }),
     )
@@ -386,68 +475,68 @@ describe('settings: the Modules page', () => {
     })
   })
 
-  it('the Hermes configuration clears the shared conversation', () => {
+  it('the Hermes module page clears the shared conversation', () => {
     stubModuleApis(fixtureConfig.board)
     const onClearChat = vi.fn()
     renderPage({ onClearChat })
 
-    const row = moduleRow(2)
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Clear conversation' }))
+    const page = openModulePage('Hermes')
+    fireEvent.click(within(page).getByRole('button', { name: 'Clear conversation' }))
     expect(onClearChat).toHaveBeenCalledTimes(1)
-    expect(within(row).getByText('Conversation cleared.')).toBeTruthy()
+    expect(within(page).getByText('Conversation cleared.')).toBeTruthy()
   })
 
-  it('the Immich configuration saves the address, source, interval, and shuffle', async () => {
+  it('the Immich module page saves the address, source, interval, and shuffle', async () => {
     const { board, calls, responses, albumsCalls } = stubModuleApis(fixtureConfig.board)
     renderPageLive(fixtureConfig)
 
-    // Expand the Immich row's configuration (the fourth row).
-    const row = moduleRow(3)
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    // The Immich module's page (its own sub-page under the Modules
+    // heading).
+    const page = openModulePage('Immich')
     // The status dot (in the address row) reports the module configured
     // out of the box (the home-lab default applies when nothing is
     // stored).
-    const addrRow = within(row)
+    const addrRow = within(page)
       .getByLabelText('Immich server address')
       .closest('.settings-row') as HTMLElement
     expect(within(addrRow).getByText('Configured')).toBeTruthy()
     // The address seeds from the effective settings: no address is stored
     // for this fixture, so the home-lab default is pre-filled.
     expect(
-      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+      (within(page).getByLabelText('Immich server address') as HTMLInputElement).value,
     ).toBe(DEFAULT_IMMICH_URL)
 
     // Select the album source: the picker lists the SAVED server's
     // albums (nothing is stored yet, so the default server's).
-    fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
-    await within(row).findByText('Vacation (12)')
-    expect(within(row).getByText('Kids (3)')).toBeTruthy()
-    expect(within(row).getByText('2 albums on the server.')).toBeTruthy()
+    fireEvent.click(within(page).getByRole('button', { name: 'Album' }))
+    await within(page).findByText('Vacation (12)')
+    expect(within(page).getByText('Kids (3)')).toBeTruthy()
+    expect(within(page).getByText('2 albums on the server.')).toBeTruthy()
 
     // A typed-but-unsaved address cannot refresh the picker (the backend
     // lists the saved server, never the typed one): Refresh is disabled
     // until the address is saved.
-    fireEvent.change(within(row).getByLabelText('Immich server address'), {
+    fireEvent.change(within(page).getByLabelText('Immich server address'), {
       target: { value: 'http://immich.local:2283' },
     })
     expect(
-      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
+      (within(page).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
     ).toBe(true)
-    expect(within(row).getByText(/Save the address first/)).toBeTruthy()
+    expect(within(page).getByText(/Save the address first/)).toBeTruthy()
 
     // Set the API key (the masked field: the value is sent only when
     // changed), the interval, the shuffle, and save the new address (all
-    // images for now — the album is picked once the address is saved).
-    fireEvent.change(within(row).getByLabelText('Immich API key'), {
+    // photos and videos for now — the album is picked once the address
+    // is saved).
+    fireEvent.change(within(page).getByLabelText('Immich API key'), {
       target: { value: 'key-1' },
     })
-    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+    fireEvent.change(within(page).getByLabelText('Interval (seconds)'), {
       target: { value: '12' },
     })
-    fireEvent.click(within(row).getByLabelText('Shuffle the slides'))
-    fireEvent.click(within(row).getByRole('button', { name: 'All images' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    fireEvent.click(within(page).getByLabelText('Shuffle the slides'))
+    fireEvent.click(within(page).getByRole('button', { name: 'All photos and videos' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
 
     await waitFor(() =>
       expect(board.immich).toEqual({
@@ -456,6 +545,7 @@ describe('settings: the Modules page', () => {
         album_id: '',
         interval_seconds: 12,
         shuffle: false,
+        videos: true,
         api_key_set: true,
       }),
     )
@@ -468,6 +558,7 @@ describe('settings: the Modules page', () => {
       album_id: '',
       interval_seconds: 12,
       shuffle: false,
+      videos: true,
     })
     const firstSave = responses.find((r) => r.url === '/api/config/immich')
     expect(firstSave?.immich).not.toHaveProperty('api_key')
@@ -476,21 +567,21 @@ describe('settings: the Modules page', () => {
     // The address is saved now: the SAVED address changed, so the picker
     // re-fetches automatically (no manual Refresh) and lists that
     // server's albums (replacing the default server's).
-    fireEvent.click(within(row).getByRole('button', { name: 'Album' }))
-    await within(row).findByText('Beach (5)')
-    expect(within(row).queryByText('Vacation (12)')).toBeNull()
-    expect(within(row).getByText('1 album on the server.')).toBeTruthy()
+    fireEvent.click(within(page).getByRole('button', { name: 'Album' }))
+    await within(page).findByText('Beach (5)')
+    expect(within(page).queryByText('Vacation (12)')).toBeNull()
+    expect(within(page).getByText('1 album on the server.')).toBeTruthy()
     // The re-fetch was a real re-request (the mount load plus the
     // saved-address change — no manual Refresh was clicked).
     expect(albumsCalls()).toBe(2)
     expect(
-      (within(row).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
+      (within(page).getByRole('button', { name: 'Refresh albums' }) as HTMLButtonElement).disabled,
     ).toBe(false)
 
     // Pick the album and save the complete section: the untouched key is
     // kept (the body sends null), the answer still reports it set.
-    fireEvent.change(within(row).getByLabelText('Album'), { target: { value: 'b1' } })
-    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    fireEvent.change(within(page).getByLabelText('Album'), { target: { value: 'b1' } })
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
     await waitFor(() =>
       expect(board.immich).toMatchObject({ source: 'album', album_id: 'b1' }),
     )
@@ -499,19 +590,34 @@ describe('settings: the Modules page', () => {
     expect(responses[responses.length - 1]?.immich?.api_key_set).toBe(true)
     expect(responses[responses.length - 1]?.immich).not.toHaveProperty('api_key')
 
-    // The 'All images' source drops the album from the saved section.
-    fireEvent.click(within(row).getByRole('button', { name: 'All images' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
+    // The 'All photos and videos' source drops the album from the saved section.
+    fireEvent.click(within(page).getByRole('button', { name: 'All photos and videos' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
     await waitFor(() =>
       expect(board.immich).toMatchObject({ source: 'all', album_id: '' }),
     )
 
     // An out-of-bounds interval is blocked client-side with a message.
-    fireEvent.change(within(row).getByLabelText('Interval (seconds)'), {
+    fireEvent.change(within(page).getByLabelText('Interval (seconds)'), {
       target: { value: '9000' },
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'Save Immich settings' }))
-    expect(within(row).getByText(/bad_interval/)).toBeTruthy()
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
+    expect(within(page).getByText(/bad_interval/)).toBeTruthy()
+
+    // The videos mix off is a deliberate off: the save stores the
+    // false (a complete statement of the section), and the control
+    // reflects it.
+    fireEvent.change(within(page).getByLabelText('Interval (seconds)'), {
+      target: { value: '12' },
+    })
+    fireEvent.click(within(page).getByLabelText('Mix videos into the slideshow'))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect((board.immich as { videos?: boolean }).videos).toBe(false),
+    )
+    expect(
+      (within(page).getByLabelText('Mix videos into the slideshow') as HTMLInputElement).checked,
+    ).toBe(false)
   })
 
   it('the Immich configuration shows the album list from the server', async () => {
@@ -528,24 +634,23 @@ describe('settings: the Modules page', () => {
     stubModuleApis(immichBoard)
     renderPage({ cfg: { ...fixtureConfig, board: immichBoard } })
 
-    const row = moduleRow(3)
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
+    const page = openModulePage('Immich')
     // The stored settings are seeded into the form…
     expect(
-      (within(row).getByLabelText('Immich server address') as HTMLInputElement).value,
+      (within(page).getByLabelText('Immich server address') as HTMLInputElement).value,
     ).toBe('http://immich.local:2283')
     expect(
-      (within(row).getByLabelText('Interval (seconds)') as HTMLInputElement).value,
+      (within(page).getByLabelText('Interval (seconds)') as HTMLInputElement).value,
     ).toBe('8')
-    expect(within(row).getByRole('button', { name: 'Album' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(page).getByRole('button', { name: 'Album' }).getAttribute('aria-pressed')).toBe('true')
     expect(
-      (within(row).getByRole('checkbox', { name: 'Shuffle the slides' }) as HTMLInputElement).checked,
+      (within(page).getByRole('checkbox', { name: 'Shuffle the slides' }) as HTMLInputElement).checked,
     ).toBe(true)
     // …and the picker loads the stored server's albums on mount (the
     // saved address resolves them; the typed one matches it, so Refresh
     // stays enabled).
-    await within(row).findByText('Beach (5)')
-    expect(within(row).getByText('1 album on the server.')).toBeTruthy()
+    await within(page).findByText('Beach (5)')
+    expect(within(page).getByText('1 album on the server.')).toBeTruthy()
   })
 
   it('shows the not-configured note in the HA configuration when HA is off', async () => {
@@ -561,10 +666,9 @@ describe('settings: the Modules page', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderPage()
 
-    const row = moduleRow(1)
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit configuration' }))
-    await within(row).findByText(/Home Assistant is not configured/)
-    expect(within(row).queryByRole('button', { name: 'Add tile' })).toBeNull()
+    const page = openModulePage('Home Assistant')
+    await within(page).findByText(/Home Assistant is not configured/)
+    expect(within(page).queryByRole('button', { name: 'Add tile' })).toBeNull()
   })
 })
 

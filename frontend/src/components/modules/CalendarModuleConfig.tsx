@@ -169,7 +169,7 @@ export default function CalendarModuleConfig({
           disabled={busy || saving}
         />
         <button
-          className="btn"
+          className="btn primary"
           type="submit"
           disabled={busy || saving || calId.trim() === ''}
         >

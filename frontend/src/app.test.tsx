@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { HAEntity } from './api'
@@ -156,8 +156,9 @@ function stubServer(opts: {
       }
       return json({
         slides: [
-          { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
-          { id: '2', url: '/api/immich/image/2' },
+          { id: '1', kind: 'photo', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
+          { id: '2', kind: 'photo', url: '/api/immich/image/2' },
+          { id: 'v1', kind: 'video', url: '/api/immich/video/v1', created_at: '2024-06-03T10:00:00Z' },
         ],
       })
     }
@@ -512,7 +513,8 @@ describe('Immich: the slideshow page', () => {
 
   it('cycles the configured source’s images under the module’s settings', async () => {
     const { board, calls } = stubServer({ integrations: { immich: true } })
-    // The module's settings: all images, a short interval, no shuffle (a
+    // The module's settings: all photos and videos, a short interval, no
+    // shuffle (a
     // stable deck order for the test).
     board.immich = {
       url: 'http://immich.local:2283',
@@ -524,18 +526,224 @@ describe('Immich: the slideshow page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
-    await screen.findByText('1 / 2')
+    await screen.findByText('1 / 3')
     const img = () => document.querySelector('.slideshow-img') as HTMLImageElement
     expect(img().src).toContain('/api/immich/image/1')
     expect(calls).toContain('GET /api/immich/slideshow')
 
-    // Manual cycling (the arrows move the slide; the counter follows).
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+    // The arrows on the image move the slide (the counter follows).
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/2')
-    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
-    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    await waitFor(() => expect(screen.getByText('1 / 3')).toBeTruthy())
     expect(img().src).toContain('/api/immich/image/1')
+
+    // The arrow keys navigate too (left and right on the image).
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    await waitFor(() => expect(screen.getByText('1 / 3')).toBeTruthy())
+
+    // The progress bar tracks the interval the slideshow uses (the
+    // configured 2 seconds) and the caption carries the slide's date
+    // (the API's metadata, e.g. 2024-06-01). The photo has loaded (the
+    // slide's media is ready), so the bar runs for the interval the
+    // slide is on screen.
+    fireEvent.load(document.querySelector('img.slideshow-img') as HTMLElement)
+    const fill = document.querySelector(
+      '.slideshow-progress-fill',
+    ) as HTMLElement
+    expect(fill).toBeTruthy()
+    expect(fill.style.animationDuration).toBe('2s')
+    expect(screen.getByText('June 1, 2024')).toBeTruthy()
+  })
+
+  it('keeps the slide when the arrow key starts in an editable element', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // A key press that starts in an editable element (the Hermes chat's
+    // text input, opened over the page, auto-focuses when voice is
+    // blocked) moves the text cursor — the slide does not step.
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    fireEvent.keyDown(input, { key: 'ArrowRight' })
+    expect(screen.queryByText('2 / 3')).toBeNull()
+    fireEvent.keyDown(input, { key: 'ArrowLeft' })
+    expect(screen.getByText('1 / 3')).toBeTruthy()
+    input.remove()
+
+    // A key press from the page itself still navigates.
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' })
+    await screen.findByText('2 / 3')
+  })
+
+  it('plays a video slide inline, with the kind badge and its route', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+    // A photo slide first (an img in the stage).
+    expect(document.querySelector('img.slideshow-img')).toBeTruthy()
+    expect(screen.queryByText('Video')).toBeNull()
+
+    // Step to the video slide (the deck's third slide): a video plays
+    // inline where the photo showed (muted, inline autoplay), the
+    // caption carries the kind badge, and the slide rides the video
+    // route.
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(screen.getByText('3 / 3')).toBeTruthy())
+    const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+    expect(video).toBeTruthy()
+    expect(video.muted).toBe(true)
+    expect(video.hasAttribute('playsinline')).toBe(true)
+    expect(video.src).toContain('/api/immich/video/v1')
+    expect(screen.getByText('Video')).toBeTruthy()
+    // The slide's date metadata carries over to the video slide.
+    expect(screen.getByText('June 3, 2024')).toBeTruthy()
+  })
+
+  it('holds a slide until its media can play (a transcoding video is not skipped)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // Fake timers only once the deck has loaded with real timers (a
+    // leak of the fakes would stall the rest of the suite).
+    vi.useFakeTimers()
+    try {
+      // Step to the video slide (the deck's third slide).
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+      const video = document.querySelector('video.slideshow-img') as HTMLVideoElement
+      expect(video).toBeTruthy()
+
+      // The video has not reached can-play yet (its first transcode is
+      // still running on the backend): the slideshow holds — the whole
+      // interval elapses, the slide does not move (no skipped,
+      // unplayed video slide).
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('3 / 3')).toBeTruthy()
+
+      // It can play now: the interval counts from here, and the next
+      // interval wraps the deck.
+      fireEvent(video, new Event('canplay'))
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('1 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('advances past a slide whose media cannot decode (the hold releases on error)', async () => {
+    const { board } = stubServer({ integrations: { immich: true } })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('1 / 3')
+
+    // Fake timers only once the deck has loaded with real timers (a
+    // leak of the fakes would stall the rest of the suite).
+    vi.useFakeTimers()
+    try {
+      // The current photo cannot decode (its fetch served unplayable
+      // bytes, or the asset is gone): the error releases the hold — the
+      // interval runs and the slideshow advances past the broken slide
+      // (it is shown, broken, for the interval, and the deck cycles on).
+      const img = document.querySelector('img.slideshow-img') as HTMLImageElement
+      expect(img).toBeTruthy()
+      fireEvent.error(img)
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(screen.getByText('2 / 3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Immich: the dashboard-home widget', () => {
+  it('advances past a slide whose media cannot decode (the hold releases on error)', async () => {
+    const { board } = stubServer({
+      events: upcomingEvents(),
+      integrations: { immich: true },
+      modules: {
+        calendar: { enabled: true, widgets: { events: true } },
+        home_assistant: { enabled: true, widgets: { tiles: true } },
+        hermes: { enabled: true, widgets: { chat: true } },
+        immich: { enabled: true, widgets: { slideshow: true } },
+      },
+    })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // The widget's first slide has not decoded (the card holds on a
+    // slide until its media can play) …
+    const img = () => document.querySelector('.widget-slideshow-img') as HTMLImageElement
+    await waitFor(() => expect(img()).toBeTruthy())
+    expect(img().src).toContain('/api/immich/image/1')
+
+    vi.useFakeTimers()
+    try {
+      // … and the media fails: the error releases the hold, the
+      // interval runs, and the card advances to the next slide.
+      fireEvent.error(img())
+      await act(async () => {
+        await vi.advanceTimersByTime(2500)
+      })
+      expect(img().src).toContain('/api/immich/image/2')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -644,23 +852,32 @@ describe('Settings: the Modules page', () => {
     render(<App />)
     await screen.findByText('Upcoming events')
 
-    // The Calendar module's config is open by default: switch its page
-    // view to the schedule summary (board.views.calendar_mode).
+    // The Calendar module's page (the sub-page under the Modules
+    // heading): switch its page view to the schedule summary
+    // (board.views.calendar_mode).
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const settingsNav = document.querySelector('.settings-nav') as HTMLElement
+    expect(settingsNav).toBeTruthy()
+    fireEvent.click(
+      within(settingsNav).getByRole('button', { name: 'Calendar' }),
+    )
+    await screen.findByRole('heading', { name: 'Calendar' })
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }))
     await waitFor(() =>
       expect((board.views as { calendar_mode?: string }).calendar_mode).toBe('schedule'),
     )
     expect(calls).toContain('PUT /api/config/views')
 
-    // The Home Assistant module's config (the second module row): add an
-    // entity tile (board.views.ha_tiles).
-    const haRow = document.querySelectorAll('.module')[1] as HTMLElement
-    fireEvent.click(within(haRow).getByRole('button', { name: 'Edit configuration' }))
-    fireEvent.change(within(haRow).getByLabelText('Home Assistant entity'), {
+    // The Home Assistant module's page: add an entity tile
+    // (board.views.ha_tiles).
+    fireEvent.click(
+      within(settingsNav).getByRole('button', { name: 'Home Assistant' }),
+    )
+    await screen.findByRole('heading', { name: 'Home Assistant' })
+    fireEvent.change(screen.getByLabelText('Home Assistant entity'), {
       target: { value: 'light.living_room' },
     })
-    fireEvent.click(within(haRow).getByRole('button', { name: 'Add tile' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add tile' }))
     await waitFor(() =>
       expect(
         ((board.views as { ha_tiles?: unknown[] }).ha_tiles ?? []).length,

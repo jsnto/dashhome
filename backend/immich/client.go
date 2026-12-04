@@ -1,6 +1,7 @@
 // Package immich is a minimal read-only Immich client: the album list,
-// the slideshow's image lists, and one image's bytes (the backend image
-// route's upstream call), over the server's REST API. The upstream
+// the slideshow's slide lists, and one asset's original bytes (the
+// backend image and video routes' upstream calls), over the server's
+// REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
 // immich v3.4.2, the current release — the /albums and
 // /assets/{id}/original shapes verified across v1.119.1 through v3.4.2),
@@ -16,9 +17,17 @@
 // with <new shape fields>”), and buildSlides re-orders and caps the
 // response client-side, so the flat ordering fields buy nothing.
 // Like the HA dashboard embed, the dashboard reaches the server from the
-// backend; the images stream to the browser through the dashboard's own
-// image route, so the optional API key — held in the settings and sent
-// only by this client — never reaches the browser.
+// backend; the slides stream to the browser through the dashboard's own
+// image and video routes, so the optional API key — held in the settings
+// and sent only by this client — never reaches the browser. The image
+// route serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
+// original, which the route transcodes to JPEG before the browser sees
+// it (the viewer cannot decode HEIC — a home library's HEIC stills are
+// the live slideshow's broken slides) — so the deck keeps the assets the
+// route can present: the encodings the browser decodes in an <img> plus
+// the transcodable HEIC/HEIF originals. Everything else (a TIFF, a
+// camera RAW, a live photo's video part) reaches the viewer as a broken
+// image and drops.
 package immich
 
 import (
@@ -29,6 +38,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"sort"
 	"strings"
@@ -47,11 +57,16 @@ type Album struct {
 	AssetCount int    `json:"asset_count"`
 }
 
-// Slide is one image of the slideshow (its ID addresses the image
-// endpoint the backend's image route streams through).
+// Slide is one slide of the slideshow (a photo or a video; its ID
+// addresses the asset's original, which the backend's image or video
+// route streams through, per the slide's kind).
 type Slide struct {
 	ID string `json:"id"`
-	// CreatedAt is the image's file-creation date (both sources carry
+	// Kind is the slide's media kind (SlideKindPhoto or SlideKindVideo):
+	// it selects the dashboard route the API layer assembles into the
+	// slide's URL (the image route or the video route).
+	Kind string `json:"kind"`
+	// CreatedAt is the asset's file-creation date (both sources carry
 	// it; absent when the server sends none).
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
@@ -73,6 +88,15 @@ type Client struct {
 	// without a restart. NewClient wraps a fixed value.
 	Settings func() ClientSettings
 	HTTP     *http.Client
+	// maxOriginalBytes bounds DownloadOriginal's streamed original (an
+	// original at or over the bound is refused); the constructors set
+	// the default (maxVideoBytes).
+	maxOriginalBytes int64
+	// downloadDeadline bounds one DownloadOriginal (a stalled upstream
+	// must fail the download, not block the route and the slide's hold
+	// indefinitely); the constructors set the default
+	// (maxOriginalDownload).
+	downloadDeadline time.Duration
 }
 
 // NewClient builds an Immich client with a fixed server base URL and API
@@ -80,8 +104,10 @@ type Client struct {
 func NewClient(baseURL, apiKey string) *Client {
 	v := ClientSettings{BaseURL: baseURL, APIKey: apiKey}
 	return &Client{
-		Settings: func() ClientSettings { return v },
-		HTTP:     &http.Client{Timeout: 15 * time.Second},
+		Settings:         func() ClientSettings { return v },
+		HTTP:             &http.Client{Timeout: 15 * time.Second},
+		maxOriginalBytes: maxVideoBytes,
+		downloadDeadline: maxOriginalDownload,
 	}
 }
 
@@ -89,15 +115,41 @@ func NewClient(baseURL, apiKey string) *Client {
 // on every request (the settings-UI value, no restart needed).
 func NewClientSettings(settings func() ClientSettings) *Client {
 	return &Client{
-		Settings: settings,
-		HTTP:     &http.Client{Timeout: 15 * time.Second},
+		Settings:         settings,
+		HTTP:             &http.Client{Timeout: 15 * time.Second},
+		maxOriginalBytes: maxVideoBytes,
+		downloadDeadline: maxOriginalDownload,
 	}
 }
 
-// imageTypes are the asset types the slideshow serves: a live photo's
-// image part loads like a regular image; video-only and other assets have
-// no image at the image endpoint.
+// imageTypes are the asset types the slideshow serves at the image
+// endpoint: the regular IMAGE assets and LIVE_PHOTO (whose original file
+// is the live photo's video part — a LIVE_PHOTO whose original is a
+// still image is served like a regular image; the deck's mime gate
+// decides what the image route can actually present to the browser, so
+// the video-part live photos drop there, not here). Video-only and other
+// assets have no image at the image endpoint.
 var imageTypes = map[string]bool{"IMAGE": true, "LIVE_PHOTO": true}
+
+// assetTypeVideo is the search response's asset type of the server's
+// video assets (the deck's video slides when the videos setting is on).
+const assetTypeVideo = "VIDEO"
+
+// The slide's media kinds: a photo (the image route presents its
+// original — HEIC transcoded to JPEG) or a video (the video route
+// presents its original — the H.264/MP4 subset natively, the rest
+// transcoded once to H.264/MP4).
+const (
+	SlideKindPhoto = "photo"
+	SlideKindVideo = "video"
+)
+
+// isVideoType reports whether the asset type is the server's video
+// assets (the deck's video gate and the video route's probe/transcode
+// decide what the browser can actually play).
+func isVideoType(t string) bool {
+	return t == assetTypeVideo
+}
 
 // isImageType reports whether the asset type (or absent type) carries a
 // slideshow-able image.
@@ -106,6 +158,43 @@ func isImageType(t string) bool {
 		return true
 	}
 	return imageTypes[t]
+}
+
+// presentableMime are the original-file mime types the deck keeps (the
+// encodings the image route can present to the browser): the encodings
+// the browser decodes in an <img> as-is, plus HEIC/HEIF — the route
+// transcodes those originals to JPEG (the browser cannot decode them),
+// so they reach the viewer too. An asset the server reports without a
+// type (absent or empty originalMimeType) keeps the current behavior
+// (served as-is); an original the route cannot present (a TIFF, a
+// camera RAW, a live photo's video part) would reach the viewer as a
+// broken image and is not in the set.
+//
+// For the video slides no such encoding list is needed: the video route
+// presents any video original (the H.264/MP4 subset natively, the rest
+// through a one-time transcode to H.264/MP4), so the deck's video gate
+// is the mime family (playableVideoOriginal), not an encoding list.
+var presentableMime = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/avif": true,
+	"image/bmp":  true,
+	"image/heic": true,
+	"image/heif": true,
+}
+
+// presentableOriginal reports whether the asset's original-file mime
+// type (the spec's originalMimeType field) is one the image route can
+// present to the browser (decodable as-is, or transcodable — see
+// presentableMime); an absent type reports true (the proven path: what
+// the deck has always served).
+func presentableOriginal(mime string) bool {
+	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
+		return true
+	}
+	return presentableMime[mime]
 }
 
 // base resolves the effective server base URL to the API root: the
@@ -196,11 +285,25 @@ func setAPIKey(req *http.Request, key string) {
 // photo, comfortably above any home-lab full-size image).
 const maxImageBytes = 64 << 20
 
+// maxVideoBytes is the default bound on the video original the video
+// route downloads (a home-lab video, comfortably above any slide clip:
+// the route streams the original to a temp file — never into memory —
+// and removes it after the slide is served or transcoded). An original
+// at or over the bound is refused (a truncated original must not be
+// served or cached as the complete file).
+const maxVideoBytes = 2 << 30
+
+// maxOriginalDownload is the default deadline for one original download
+// (minutes-scale: a 2 GiB home-LAN transfer is far shorter — the
+// deadline catches a stalled upstream, which otherwise blocks the body
+// read, the route, and the slide's hold indefinitely).
+const maxOriginalDownload = 10 * time.Minute
+
 // Image fetches one image's bytes from the server (GET
 // /api/assets/{id}/original, the spec's binary response — the
 // backend image route's upstream call): the browser loads the
-// slideshow's images through the dashboard's own route, and this call
-// is where the optional API key rides — the key never reaches the
+// slideshow's photo slides through the dashboard's own route, and this
+// call is where the optional API key rides — the key never reaches the
 // browser.
 func (c *Client) Image(ctx context.Context, id string) (contentType string, body []byte, err error) {
 	base, err := c.base()
@@ -238,6 +341,84 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 	return ct, data, nil
 }
 
+// DownloadOriginal fetches one asset's original file from the server
+// (GET /api/assets/{id}/original, the same upstream call as Image) into
+// a temp file — streamed, so a large video original never sits in
+// memory — and returns it with the upstream's content type: the video
+// route's upstream call (the optional API key rides along as in Image;
+// the key never reaches the browser). The download streams without the
+// client's global deadline: the request's context (a browser abort) and
+// the client's own download deadline bound it (minutes-scale — a 2 GiB
+// home-LAN transfer is far shorter, while a stalled upstream must fail
+// the download, not block the route and the slide's hold indefinitely),
+// and an original at or over the client's size bound is an error (a
+// truncated original must not be served or cached as the complete
+// file). The caller removes the file.
+func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType string, file *os.File, err error) {
+	ctx, cancel := context.WithTimeout(ctx, c.downloadDeadline)
+	defer cancel()
+	base, err := c.base()
+	if err != nil {
+		return "", nil, err
+	}
+	u := *base
+	u.Path += "/assets/" + url.PathEscape(id) + "/original"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("Accept", "*/*")
+	setAPIKey(req, c.Settings().APIKey)
+
+	// No client deadline here: the download's own deadline (wrapped into
+	// the request's context above) bounds it — a large original at
+	// home-LAN speeds can exceed the 15s JSON/image deadline.
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("immich original request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", nil, fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", nil, fmt.Errorf("immich original returned status %d", resp.StatusCode)
+	}
+
+	f, err := os.CreateTemp("", "dashhome-immich-*.orig")
+	if err != nil {
+		return "", nil, fmt.Errorf("create the original temp file: %w", err)
+	}
+	n, err := io.Copy(f, io.LimitReader(resp.Body, c.maxOriginalBytes))
+	if cerr := f.Close(); err == nil {
+		// The close flushes the written bytes; the file is reopened
+		// below (a seek on the closed handle would fail).
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("download immich original: %w", err)
+	}
+	if n == 0 {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("immich original is empty")
+	}
+	if n >= c.maxOriginalBytes {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("immich original exceeds the %d byte bound", c.maxOriginalBytes)
+	}
+	f, err = os.Open(f.Name())
+	if err != nil {
+		os.Remove(f.Name())
+		return "", nil, fmt.Errorf("open the downloaded original: %w", err)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	return ct, f, nil
+}
+
 type rawAlbum struct {
 	ID string `json:"id"`
 	// Name comes from the spec's albumName field (AlbumResponseDto has
@@ -268,10 +449,13 @@ func (c *Client) Albums(ctx context.Context) ([]Album, error) {
 	return out, nil
 }
 
-// Slides returns up to limit slideshow images: the assets of albumID,
-// or (empty albumID) the library's most recent images. The list is
-// ordered by file-creation date, newest first.
-func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide, error) {
+// Slides returns up to limit slideshow slides: the assets of albumID,
+// or (empty albumID) the library's most recent assets. The list is
+// ordered by file-creation date, newest first. When includeVideos, the
+// source's video assets ride the deck alongside its photos (mixed in
+// file-creation order — the same source, the same key and API path);
+// otherwise the deck is photos only.
+func (c *Client) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]Slide, error) {
 	if limit <= 0 {
 		limit = SlideshowLimit
 	}
@@ -279,28 +463,32 @@ func (c *Client) Slides(ctx context.Context, albumID string, limit int) ([]Slide
 	if err != nil {
 		return nil, err
 	}
-	return c.searchSlides(ctx, u, strings.TrimSpace(albumID), limit)
+	return c.searchSlides(ctx, u, strings.TrimSpace(albumID), limit, includeVideos)
 }
 
 // rawAsset is one asset entry of the spec's AssetResponseDto (the
 // fields the slides need), as carried by the search response's items.
 type rawAsset struct {
-	ID            string     `json:"id"`
-	Type          string     `json:"type"`
-	FileCreatedAt *time.Time `json:"fileCreatedAt"`
+	ID   string `json:"id"`
+	Type string `json:"type"`
+	// OriginalMimeType is the asset's original file's mime type (the
+	// spec's originalMimeType field): the deck's gate against the
+	// originals the image route cannot present (see presentableMime).
+	OriginalMimeType string     `json:"originalMimeType"`
+	FileCreatedAt    *time.Time `json:"fileCreatedAt"`
 }
 
-// searchSlides lists the slideshow's images from the spec's search
+// searchSlides lists the slideshow's slides from the spec's search
 // endpoint (POST /api/search/metadata): the assets of albumID (the
 // MetadataSearchDto's modern album filter — the filter.albumIds object)
-// or, with no album, the library's most recent images (the modern orderBy
+// or, with no album, the library's most recent assets (the modern orderBy
 // object). Only the modern fields ride along: the pinned spec's
 // MetadataSearchDto marks the flat order/page/albumIds fields deprecated
 // and its validation refuses any of them combined with a modern field
 // (the running server 400s the old dual-send), while buildSlides re-
 // orders and caps the response client-side. The response's assets arrive
 // paged under assets.items, and the client orders and caps.
-func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int) ([]Slide, error) {
+func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int, includeVideos bool) ([]Slide, error) {
 	u := *base
 	u.Path += "/search/metadata"
 	size := limit
@@ -323,30 +511,53 @@ func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string
 	if err := c.requestJSON(ctx, http.MethodPost, &u, body, &raw); err != nil {
 		return nil, err
 	}
-	return c.buildSlides(limit, raw.Assets.Items)
+	return c.buildSlides(limit, raw.Assets.Items, includeVideos)
 }
 
 // buildSlides turns a source's asset entries into up to limit slides,
-// newest first: the image-type assets by file-creation date (assets
-// without a date keep their server order, after the dated ones). The
-// slide's ID addresses the image endpoint the backend's image route
-// streams through; the browser-facing URL is assembled by the API
-// layer.
-func (c *Client) buildSlides(limit int, assets []rawAsset) ([]Slide, error) {
+// newest first: the photo slides (the image-type assets) and, when
+// includeVideos, the video slides (the VIDEO assets), mixed by
+// file-creation date (assets without a date keep their server order,
+// after the dated ones). The slide's ID and kind address the image or
+// video endpoint the backend's routes stream through; the browser-facing
+// URL is assembled by the API layer.
+func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) ([]Slide, error) {
 	sort.SliceStable(assets, func(i, j int) bool {
 		a, b := assets[i].FileCreatedAt, assets[j].FileCreatedAt
 		return a != nil && (b == nil || a.After(*b))
 	})
 	out := make([]Slide, 0, limit)
 	for _, a := range assets {
-		if !isImageType(a.Type) {
+		kind := ""
+		switch {
+		case isImageType(a.Type):
+			// The image route presents the original bytes — HEIC/HEIF
+			// originals transcoded to JPEG, everything else as-is: an
+			// encoding the route cannot present (a TIFF, a camera RAW, a
+			// live photo's video part) would reach the viewer as a broken
+			// image — keep only what the route presents.
+			if presentableOriginal(a.OriginalMimeType) {
+				kind = SlideKindPhoto
+			}
+		case includeVideos && isVideoType(a.Type):
+			// The video route presents the original natively (the
+			// H.264/MP4 subset) or transcoded once to H.264/MP4 (the rest
+			// of the common encodings): keep every original that is a
+			// video (or untyped — the route probes it on the way through)
+			// and drop the rest, so no dead cards (a VIDEO asset whose
+			// original is not a video cannot play).
+			if playableVideoOriginal(a.OriginalMimeType) {
+				kind = SlideKindVideo
+			}
+		}
+		if kind == "" {
 			continue
 		}
 		id := strings.TrimSpace(a.ID)
 		if id == "" {
 			continue
 		}
-		s := Slide{ID: id}
+		s := Slide{ID: id, Kind: kind}
 		if a.FileCreatedAt != nil {
 			t := *a.FileCreatedAt
 			s.CreatedAt = &t
@@ -357,4 +568,18 @@ func (c *Client) buildSlides(limit int, assets []rawAsset) ([]Slide, error) {
 		}
 	}
 	return out, nil
+}
+
+// playableVideoOriginal reports whether a VIDEO asset's original is a
+// candidate for the video route's presentation: a video mime (any
+// container the route plays natively, remuxes, or transcodes) or an
+// empty/unknown mime (the route probes the original on the way through,
+// as the image route serves untyped images). A non-video mime on a VIDEO
+// asset is a data anomaly the slideshow cannot present — the deck drops
+// it (no dead cards).
+func playableVideoOriginal(mime string) bool {
+	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
+		return true
+	}
+	return strings.HasPrefix(mime, "video/")
 }

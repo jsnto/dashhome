@@ -146,6 +146,7 @@ describe('effectiveImmichSettings', () => {
       album_id: '',
       interval_seconds: 8,
       shuffle: true,
+      videos: true,
     })
     expect(effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all' } })).toEqual({
       url: 'http://x:2283',
@@ -153,6 +154,7 @@ describe('effectiveImmichSettings', () => {
       album_id: '',
       interval_seconds: 8,
       shuffle: true,
+      videos: true,
     })
   })
 
@@ -170,9 +172,9 @@ describe('effectiveImmichSettings', () => {
   it('keeps a stored section as-is (a value the settings UI saved)', () => {
     expect(
       effectiveImmichSettings({
-        immich: { url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false },
+        immich: { url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false, videos: false },
       }),
-    ).toEqual({ url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false })
+    ).toEqual({ url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false, videos: false })
   })
 
   it('repairs an out-of-bounds stored interval to the default', () => {
@@ -181,7 +183,7 @@ describe('effectiveImmichSettings', () => {
     ).toMatchObject({ interval_seconds: 8, shuffle: true })
   })
 
-  it('repairs an album source without its id to all images', () => {
+  it('repairs an album source without its id to all photos and videos', () => {
     expect(
       effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'album' } }),
     ).toMatchObject({ source: 'all', album_id: '' })

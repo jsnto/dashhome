@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, api } from '../api'
 import { emitRefreshSeconds } from '../refreshBus'
 import type { ApiBoard, ApiConfig } from '../types'
-import type { ModulesState } from '../modules'
+import {
+  MODULES,
+  MODULE_IDS,
+  type ModuleId,
+  type ModulesState,
+} from '../modules'
 import type { Theme } from '../theme'
 import SettingsAppearanceSection from './SettingsAppearanceSection'
 import SettingsModulesSection from './SettingsModulesSection'
@@ -34,14 +39,18 @@ const SECTIONS: { id: SectionId; label: string }[] = [
 ]
 
 /**
- * The settings page: its own view in the bottom menu bar, like the
- * module pages (the bar's Settings entry navigates to it; there is no
- * settings modal). A left sidebar menu navigates the sections
- * (Appearance, Modules, Services, Updates). The Modules page lists the
- * installed modules — one menu button, a page, and a widget option each —
- * with an installed/removed (enabled) toggle, the widget option toggle,
- * and each module's configuration. Each section is its own component
- * (Settings*Section.tsx).
+ * The settings page: its own view in the bottom menu bar, like the module
+ * pages (the bar's Settings entry navigates to it; there is no settings
+ * modal). A genuine page-level treatment: the page fills the content
+ * area, its card is the page's single card (full width, like the other
+ * pages), and the card's head is the page's title. The card body is a
+ * left sidebar menu (Appearance, Modules, Services, Updates) that
+ * navigates the sections; under the Modules heading the individual
+ * modules are listed as indented sub-pages — the Modules entry is the
+ * overall view (every installed module: name, enabled state, widget
+ * state), and each indented entry opens that module's own page (its
+ * settings, with the existing save behavior and validation). Each
+ * section is its own component (Settings*Section.tsx).
  */
 export default function SettingsPage({
   cfg,
@@ -53,6 +62,9 @@ export default function SettingsPage({
   onClearChat,
 }: Props) {
   const [section, setSection] = useState<SectionId>('modules')
+  // The module sub-page under the Modules heading (null = the overall
+  // view of the modules).
+  const [modulePage, setModulePage] = useState<ModuleId | null>(null)
 
   // The live-update interval, edited here and persisted server-side. The
   // field adopts the config value only while it still holds the value the
@@ -111,6 +123,16 @@ export default function SettingsPage({
     }
   }
 
+  const openSection = (id: SectionId) => {
+    setSection(id)
+    setModulePage(null)
+  }
+
+  const openModule = (id: ModuleId) => {
+    setSection('modules')
+    setModulePage(id)
+  }
+
   return (
     <div className="page page-settings">
       <section className="card settings">
@@ -121,14 +143,39 @@ export default function SettingsPage({
         <div className="settings-page-body">
           <nav className="settings-nav" aria-label="Settings sections">
             {SECTIONS.map((s) => (
-              <button
-                key={s.id}
-                className={section === s.id ? 'on' : ''}
-                aria-current={section === s.id ? 'page' : undefined}
-                onClick={() => setSection(s.id)}
-              >
-                {s.label}
-              </button>
+              <div key={s.id} className="settings-nav-group">
+                <button
+                  className={
+                    section === s.id &&
+                    (s.id !== 'modules' || modulePage === null)
+                      ? 'on'
+                      : ''
+                  }
+                  aria-current={
+                    section === s.id &&
+                    (s.id !== 'modules' || modulePage === null)
+                      ? 'page'
+                      : undefined
+                  }
+                  onClick={() => openSection(s.id)}
+                >
+                  {s.label}
+                </button>
+                {/* The individual module sub-pages, indented under the
+                    Modules heading (the hierarchy: Modules is the overall
+                    view, each entry is one module's own page). */}
+                {s.id === 'modules' &&
+                  MODULE_IDS.map((id) => (
+                    <button
+                      key={id}
+                      className={`sub ${modulePage === id ? 'on' : ''}`}
+                      aria-current={modulePage === id ? 'page' : undefined}
+                      onClick={() => openModule(id)}
+                    >
+                      {MODULES[id].label}
+                    </button>
+                  ))}
+              </div>
             ))}
           </nav>
 
@@ -146,6 +193,8 @@ export default function SettingsPage({
                 modules={modules}
                 onBoard={onBoard}
                 onClearChat={onClearChat}
+                open={modulePage}
+                onOpen={setModulePage}
               />
             )}
 

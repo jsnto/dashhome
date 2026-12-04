@@ -3,6 +3,7 @@ package immich
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -213,7 +214,7 @@ func TestSlidesAlbum(t *testing.T) {
 			{"id": "img-3", "type": "IMAGE", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "a1", 4)
+	slides, err := m.client.Slides(context.Background(), "a1", 4, false)
 	if err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
@@ -268,7 +269,7 @@ func TestSlidesLibrary(t *testing.T) {
 			{"id": "alb-1", "type": "IMAGE", "fileCreatedAt": "2024-06-05T10:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0)
+	slides, err := m.client.Slides(context.Background(), "", 0, false)
 	if err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
@@ -344,7 +345,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 	)
 
 	// Whole library (the source=all slideshow): orderBy + size only.
-	if _, err := m.client.Slides(context.Background(), "", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	libBody, _ := json.Marshal(m.searchRawBody)
@@ -359,7 +360,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 
 	// One album (the source=album slideshow): the modern filter object,
 	// no flat albumIds alongside it.
-	if _, err := m.client.Slides(context.Background(), "a1", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "a1", 10, false); err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
 	albumBody, _ := json.Marshal(m.searchRawBody)
@@ -400,10 +401,10 @@ func TestBasePathMount(t *testing.T) {
 	if _, err := c.Albums(context.Background()); err != nil {
 		t.Fatalf("Albums (mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "a1", 5); err != nil {
+	if _, err := c.Slides(context.Background(), "a1", 5, false); err != nil {
 		t.Fatalf("Slides (album, mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "", 5); err != nil {
+	if _, err := c.Slides(context.Background(), "", 5, false); err != nil {
 		t.Fatalf("Slides (library, mounted base): %v", err)
 	}
 	if _, _, err := c.Image(context.Background(), "i1"); err != nil {
@@ -433,8 +434,132 @@ func TestBasePathMount(t *testing.T) {
 	}
 }
 
+// TestSlidesDropsUndecodableOriginals is the regression for the live
+// library's broken slides: the album's deck carried the originals the
+// viewer's browser cannot decode. The image route now transcodes a
+// HEIC/HEIF original to JPEG before the browser sees it, so those stills
+// are kept (the live album deck is the full pre-filter count again);
+// what the route cannot present still drops: a genuinely undecodable
+// mime (a TIFF, a camera RAW), and a live photo's video part (its
+// original is a video). An asset the server reports without a type keeps
+// the proven path (served as-is, as before the gate).
+func TestSlidesDropsUndecodableOriginals(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "jpeg-1", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
+			{"id": "heic-1", "type": "IMAGE", "originalMimeType": "image/heic", "fileCreatedAt": "2024-06-03T09:00:00.000Z"},
+			{"id": "heif-1", "type": "IMAGE", "originalMimeType": "image/heif", "fileCreatedAt": "2024-06-03T08:00:00.000Z"},
+			{"id": "Heic-1", "type": "IMAGE", "originalMimeType": "IMAGE/HEIC", "fileCreatedAt": "2024-06-03T07:00:00.000Z"},
+			{"id": "tiff-1", "type": "IMAGE", "originalMimeType": "image/tiff", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "raw-1", "type": "IMAGE", "originalMimeType": "image/x-panasonic-raw", "fileCreatedAt": "2024-06-02T08:00:00.000Z"},
+			{"id": "live-vid", "type": "LIVE_PHOTO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "live-img", "type": "LIVE_PHOTO", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-01T08:00:00.000Z"},
+			{"id": "png-1", "type": "IMAGE", "originalMimeType": "image/png", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+			{"id": "webp-1", "type": "IMAGE", "originalMimeType": "image/webp"},
+			{"id": "nodate-1", "type": "IMAGE"}, // no type reported: the proven path stays
+			{"id": "vid-1", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-30T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, err := m.client.Slides(context.Background(), "", 0, false)
+	if err != nil {
+		t.Fatalf("Slides (library): %v", err)
+	}
+	var got []string
+	for _, s := range slides {
+		got = append(got, s.ID)
+	}
+	// The HEIC/HEIF stills are kept (the image route transcodes them to
+	// JPEG); the undecodable originals drop. Dated slides newest first,
+	// the undated ones (the gate's proven path) after. The VIDEO asset
+	// drops with videos off (the deck is photos only); every kept slide
+	// is a photo.
+	want := []string{"jpeg-1", "heic-1", "heif-1", "Heic-1", "live-img", "png-1", "webp-1", "nodate-1"}
+	if len(got) != len(want) {
+		t.Fatalf("slides = %v, want %v (the unpresentable originals dropped)", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
+		}
+	}
+	for _, s := range slides {
+		if s.Kind != SlideKindPhoto {
+			t.Errorf("slide %s kind = %q, want %q (videos off: the deck is photos only)", s.ID, s.Kind, SlideKindPhoto)
+		}
+	}
+}
+
+// TestSlidesMixesVideosWhenEnabled pins the videos deck: with the videos
+// setting on, the source's VIDEO assets ride the deck alongside the
+// photos (mixed by file-creation date — the same source, newest first),
+// every video slide's kind is video, and the video gate drops the VIDEO
+// assets whose original is not a video (no dead cards) while keeping the
+// untyped ones (the route probes them on the way through). The image
+// gate is untouched (the live photo's video part still drops there).
+func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "jpg-1", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-05T09:00:00.000Z"},
+			{"id": "vid-4k", "type": "VIDEO", "originalMimeType": "video/quicktime", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
+			{"id": "heic-1", "type": "IMAGE", "originalMimeType": "image/heic", "fileCreatedAt": "2024-06-03T09:00:00.000Z"},
+			{"id": "vid-mp4", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "vid-mkv", "type": "VIDEO", "originalMimeType": "video/x-matroska", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "vid-untyped", "type": "VIDEO", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+			{"id": "vid-anomaly", "type": "VIDEO", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-05-30T09:00:00.000Z"},
+			{"id": "live-vid", "type": "LIVE_PHOTO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-29T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, err := m.client.Slides(context.Background(), "", 0, true)
+	if err != nil {
+		t.Fatalf("Slides (videos on): %v", err)
+	}
+	var got []string
+	for _, s := range slides {
+		got = append(got, s.ID+":"+s.Kind)
+	}
+	// Photos and videos mixed newest first; the non-video VIDEO original
+	// and the live photo's video part drop (the image gate), the untyped
+	// video stays (the route probes it on the way through).
+	want := []string{
+		"jpg-1:photo", "vid-4k:video", "heic-1:photo", "vid-mp4:video",
+		"vid-mkv:video", "vid-untyped:video",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("slides = %v, want %v (photos and videos mixed, no dead cards)", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
+		}
+	}
+
+	// With the limit, the deck caps at limit slides (photos and videos
+	// together, newest first).
+	m2 := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "v2", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "p2", "type": "IMAGE", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "v1", "type": "VIDEO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+		},
+		nil,
+	)
+	capped, err := m2.client.Slides(context.Background(), "", 2, true)
+	if err != nil {
+		t.Fatalf("Slides (limit 2, videos on): %v", err)
+	}
+	var cgot []string
+	for _, s := range capped {
+		cgot = append(cgot, s.ID)
+	}
+	if len(cgot) != 2 || cgot[0] != "v2" || cgot[1] != "p2" {
+		t.Errorf("capped deck = %v, want [v2 p2] (the cap counts photos and videos)", cgot)
+	}
+}
+
 func TestSlidesBaseValidation(t *testing.T) {
-	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10); err == nil {
+	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10, false); err == nil {
 		t.Error("Slides: want an error for a bad base URL, got nil")
 	}
 }
@@ -454,7 +579,7 @@ func TestAPIKeyHeader(t *testing.T) {
 	if m.albumsAPIKey != "secret-key" {
 		t.Errorf("albums request X-Api-Key = %q, want the settings key", m.albumsAPIKey)
 	}
-	if _, err := m.client.Slides(context.Background(), "", 10); err != nil {
+	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	if m.searchAPIKey != "secret-key" {
@@ -496,5 +621,179 @@ func TestImage(t *testing.T) {
 	}
 	if string(data) != "png-bytes:img-42" {
 		t.Errorf("bytes = %q, want the fixture body", data)
+	}
+}
+
+// TestDownloadOriginalStreamsTheOriginalToAReadableFile covers the real
+// download path the video (and image) routes run against a live server:
+// the bytes stream to a temp file, and the file handed back is open and
+// readable from the start (a closed handle was the regression: the
+// original was written, flushed by the close, and then the seek ran on
+// the closed file). The content type the server reports is passed
+// through (it is the probe's first signal).
+func TestDownloadOriginalStreamsTheOriginalToAReadableFile(t *testing.T) {
+	body := "fake-hevc-bytes:" + strings.Repeat("video", 4096)
+	var gotKey string
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		if r.URL.Path != "/api/assets/vid-1/original" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "video/quicktime")
+		io.WriteString(w, body)
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+
+	ct, f, err := c.DownloadOriginal(context.Background(), "vid-1")
+	if err != nil {
+		t.Fatalf("DownloadOriginal: %v", err)
+	}
+	defer f.Close()
+	if ct != "video/quicktime" {
+		t.Errorf("content type = %q, want the server's", ct)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("read the returned file (it must be open and readable): %v", err)
+	}
+	if string(data) != body {
+		t.Errorf("bytes = %d, want the full original", len(data))
+	}
+	if gotKey != "k" {
+		t.Errorf("the request's api key header = %q, want the client's key", gotKey)
+	}
+}
+
+// TestDownloadOriginalFailsHonestForMissingAssets pins the error surface
+// a dead asset id takes (a non-2xx original is an error, not an empty
+// file — the route answers the error, it does not serve nothing).
+func TestDownloadOriginalFailsHonestForMissingAssets(t *testing.T) {
+	original := httptest.NewServer(http.NotFoundHandler())
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+
+	if _, _, err := c.DownloadOriginal(context.Background(), "nope"); err == nil {
+		t.Error("a missing original must be an error")
+	}
+}
+
+// TestDownloadOriginalRefusesAnOriginalOverTheBound pins the
+// honest-degradation contract for a too-large original: the download
+// stops at the client's size bound and is refused (the route answers
+// the error — a truncated original must not be served, or transcoded
+// and cached, as if it were the complete file), while an original under
+// the bound still streams in full.
+func TestDownloadOriginalRefusesAnOriginalOverTheBound(t *testing.T) {
+	big := strings.Repeat("v", 128)
+	small := strings.Repeat("w", 63)
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		switch r.URL.Path {
+		case "/api/assets/big/original":
+			io.WriteString(w, big)
+		case "/api/assets/small/original":
+			io.WriteString(w, small)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+	c.maxOriginalBytes = 64
+
+	if _, f, err := c.DownloadOriginal(context.Background(), "big"); err == nil {
+		t.Fatalf("an original over the bound must be refused (a truncated original is not the complete file), got file %s", f.Name())
+	}
+	ct, f, err := c.DownloadOriginal(context.Background(), "small")
+	if err != nil {
+		t.Fatalf("an original under the bound must stream: %v", err)
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("read the returned file: %v", err)
+	}
+	if ct != "video/quicktime" || string(data) != small {
+		t.Errorf("ct = %q, bytes = %d, want the full original (%d)", ct, len(data), len(small))
+	}
+}
+
+// TestDownloadOriginalIsNotBoundedByTheClientTimeout pins that the
+// original download streams without the client's global deadline: the
+// request's context bounds cancellation (a large original at home-LAN
+// speeds exceeds the JSON/image 15s deadline — the download must not
+// fail every play). A client whose global deadline is shorter than the
+// transfer (the constructors' 15s, scaled down) must not cut the
+// download off mid-body, and the context still cancels it.
+func TestDownloadOriginalIsNotBoundedByTheClientTimeout(t *testing.T) {
+	body := strings.Repeat("v", 512)
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		fl := w.(http.Flusher)
+		for i := 0; i < 4; i++ {
+			io.WriteString(w, body[128*i:128*(i+1)])
+			fl.Flush()
+			time.Sleep(80 * time.Millisecond)
+		}
+	}))
+	defer original.Close()
+	c := NewClient(original.URL, "k")
+	c.HTTP = &http.Client{Timeout: 100 * time.Millisecond}
+
+	// The transfer (~320ms) outlives the client's 100ms global deadline:
+	// it must still stream in full.
+	ct, f, err := c.DownloadOriginal(context.Background(), "vid-1")
+	if err != nil {
+		t.Fatalf("a download longer than the client's global deadline must still stream (the request's context, not the client timeout, bounds it): %v", err)
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		t.Fatalf("read the returned file: %v", err)
+	}
+	if ct != "video/quicktime" || string(data) != body {
+		t.Errorf("ct = %q, bytes = %d, want the full original (%d)", ct, len(data), len(body))
+	}
+
+	// The request's context still bounds the download (cancellation
+	// reaches the body read, not just the dial).
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := c.DownloadOriginal(ctx, "vid-1"); err == nil {
+		t.Error("a deadline-exceeded context must abort the download")
+	}
+}
+
+// TestDownloadOriginalFailsFastOnAStalledUpstream pins that one download
+// is bounded by the client's own deadline: a stalled upstream (the body
+// never arrives) must fail the download — not block the body read, the
+// route, and the slide's hold indefinitely (the browser's slow video
+// load never aborts the request, so nothing else would).
+func TestDownloadOriginalFailsFastOnAStalledUpstream(t *testing.T) {
+	stall := make(chan struct{})
+	original := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/quicktime")
+		w.(http.Flusher).Flush()
+		<-stall
+	}))
+	defer original.Close()
+	defer close(stall)
+	c := NewClient(original.URL, "k")
+	c.downloadDeadline = 150 * time.Millisecond
+
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := c.DownloadOriginal(context.Background(), "stall")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a stalled upstream must fail the download (the client's deadline bounds the body read)")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the download did not fail within its deadline (a stalled upstream must not block it indefinitely)")
 	}
 }

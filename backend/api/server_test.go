@@ -2526,3 +2526,467 @@ func TestGoogleCalendarViaProviderUISettingsOnly(t *testing.T) {
 		t.Fatalf("calendars = %v", resp.Calendars)
 	}
 }
+
+// --- Immich image route (the HEIC/HEIF transcode) --------------------------
+
+// heicFixtureBytes is a minimal ISO-BMFF file carrying the ftyp box: a
+// 4-byte box size (0x18), the "ftyp" box type, the major brand, a
+// compatible brand, then payload bytes.
+func heicFixtureBytes(brand string) []byte {
+	b := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p'}
+	b = append(b, []byte(brand)...)
+	b = append(b, []byte("heic")...)
+	return append(b, []byte("payload-heic-bytes")...)
+}
+
+// installFakeMagick puts a fake `magick` at the front of PATH: it honors
+// the format-prefixed output spec (JPEG:<file> — ImageMagick takes the
+// output format from that prefix; a bare path would fall back to the
+// input's format, so the fake refuses it, which is the contract the
+// route must meet), marks the output (so a test can tell the transcoded
+// bytes from the original), and appends a line to countFile per
+// successful invocation (the cache test asserts the transcode runs once,
+// not per request).
+func installFakeMagick(t *testing.T, countFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" +
+		"case $2 in\n" +
+		"  JPEG:*) ;;\n" +
+		"  *) echo \"fake magick: output format not forced (want JPEG:<file>)\" >&2; exit 1 ;;\n" +
+		"esac\n" +
+		"out=${2#JPEG:}\n" +
+		"echo TRANS >> \"$out\"\n" +
+		"cat \"$1\" >> \"$out\"\n" +
+		"echo called >> " + countFile + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "magick"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// magickCallCount reads the fake magick's invocation record (the line
+// count; the file is absent when the transcode never ran).
+func magickCallCount(t *testing.T, countFile string) int {
+	t.Helper()
+	b, err := os.ReadFile(countFile)
+	if err != nil {
+		return 0
+	}
+	return len(strings.Split(strings.TrimSpace(string(b)), "\n"))
+}
+
+// TestImmichImageHEICTranscodesAndCaches is the route-level regression
+// for the live library's broken slides: a HEIC original is transcoded to
+// JPEG (the browser cannot decode HEIC) and the transcoded JPEG is cached
+// per asset in the data dir — the second request is served from the
+// cache (the transcode runs once, not per slide).
+func TestImmichImageHEICTranscodesAndCaches(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	original := heicFixtureBytes("heic")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "image/heic", imgBytes: original})
+
+	w := do(r, "GET", "/api/immich/image/asset-1", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg", ct)
+	}
+	// The transcoded bytes (the fake magick marks its output) — not the
+	// original HEIC — and the correct Content-Length.
+	if want := "TRANS\n" + string(original); w.Body.String() != want {
+		t.Errorf("body = %q, want the transcoded bytes %q", w.Body.String(), want)
+	}
+	if l := w.Header().Get("Content-Length"); l != fmt.Sprint(len("TRANS\n")+len(original)) {
+		t.Errorf("content length = %q, want %d", l, len("TRANS\n")+len(original))
+	}
+	// The cache file landed in the data dir (the deployment's data
+	// volume), per asset.
+	cached := filepath.Join(cfg.DataDir, "immich-transcode", "asset-1.jpg")
+	if _, err := os.Stat(cached); err != nil {
+		t.Fatalf("cache file: %v", err)
+	}
+	// The second request is served from the cache: the body is the
+	// transcoded bytes and the transcode ran exactly once.
+	w = do(r, "GET", "/api/immich/image/asset-1", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(original) {
+		t.Errorf("second request = %d %q, want the cached transcoded bytes",
+			w.Code, w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want exactly one", n)
+	}
+	// The transient HEIC input left nothing behind: the cache dir holds
+	// only the published JPEG.
+	entries, err := os.ReadDir(filepath.Dir(cached))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "asset-1.jpg" {
+		t.Errorf("cache dir = %v, want only the published JPEG", entries)
+	}
+}
+
+// TestImmichImageNonHEICStreamsUnchanged: every non-HEIC original streams
+// through byte-identical (the route's pre-transcode behavior) — no
+// transcode, no cache file.
+func TestImmichImageNonHEICStreamsUnchanged(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	original := []byte("original-jpeg-bytes")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "image/jpeg", imgBytes: original})
+
+	w := do(r, "GET", "/api/immich/image/asset-9", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg", ct)
+	}
+	if w.Body.String() != string(original) {
+		t.Errorf("body = %q, want the original bytes", w.Body.String())
+	}
+	// No transcode ran and no cache dir was created.
+	if n := magickCallCount(t, count); n != 0 {
+		t.Errorf("transcode invocations = %d for a non-HEIC original, want 0", n)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode")); !os.IsNotExist(err) {
+		t.Errorf("cache dir for a non-HEIC original: %v", err)
+	}
+}
+
+// TestImmichImageHEICDetectionAndFallback: the HEIC detection is the
+// content type OR the ISO-BMFF ftyp magic (a server that answers a
+// generic content type still delivers the photo, and the magic decides),
+// a non-HEIC ftyp brand is not transcoded, and a transcode failure (the
+// magick CLI is absent, or the original is corrupt) degrades to the
+// original bytes — the route still answers (the 502 is the upstream's
+// failure, not the transcode's).
+func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+
+	// The ftyp magic decides when the content type is generic.
+	mif1 := heicFixtureBytes("mif1")
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "application/octet-stream", imgBytes: mif1})
+	w := do(r, "GET", "/api/immich/image/asset-magic", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(mif1) {
+		t.Errorf("ftyp-magic HEIC: code = %d, ct = %q, body = %q, want the transcoded JPEG",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1", n)
+	}
+
+	// A non-HEIC ftyp brand is not transcoded (an ISO-BMFF file that is
+	// not a HEIC original streams through).
+	iso := heicFixtureBytes("isom")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "application/octet-stream", imgBytes: iso})
+	w = do(r, "GET", "/api/immich/image/asset-iso", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" ||
+		w.Body.String() != string(iso) {
+		t.Errorf("non-HEIC brand: code = %d, ct = %q, body = %q, want the original bytes",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d after the non-HEIC brand, want 1 (unchanged)", n)
+	}
+
+	// The content type alone marks the transcode (a short body carries
+	// no ftyp box).
+	short := []byte("heic-bytes")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "Image/HEIC", imgBytes: short})
+	w = do(r, "GET", "/api/immich/image/asset-ct", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Body.String() != "TRANS\n"+string(short) {
+		t.Errorf("content-type HEIC: code = %d, ct = %q, body = %q, want the transcoded JPEG",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := magickCallCount(t, count); n != 2 {
+		t.Errorf("transcode invocations = %d, want 2", n)
+	}
+
+	// A transcode failure (the magick CLI is absent) degrades to the
+	// original bytes: the route still answers with them.
+	t.Setenv("PATH", t.TempDir())
+	heic := heicFixtureBytes("heix")
+	r = newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{imgType: "image/heic", imgBytes: heic})
+	w = do(r, "GET", "/api/immich/image/asset-broken", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/heic" ||
+		w.Body.String() != string(heic) {
+		t.Errorf("transcode failure: code = %d, ct = %q, body = %q, want the original bytes",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	// Nothing was cached for the failed transcode.
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "asset-broken.jpg")); !os.IsNotExist(err) {
+		t.Errorf("cache file for a failed transcode: %v", err)
+	}
+}
+
+// installFakeFFmpeg installs fake ffprobe/ffmpeg CLIs on PATH (the fake
+// dir prepended to the existing PATH, so the scripts' own external
+// commands — cat, echo — resolve): ffprobe answers the codec recorded in
+// codecFile (an absent file is a probe failure), and ffmpeg marks its
+// output (the TRANS marker, as the fake magick), records its full
+// argument vector in argsFile (the tests assert the format-forcing and
+// codec arguments — the oracle the real CLI honors), and counts its
+// calls in countFile. It returns the fake dir so a caller can compose
+// PATH against it.
+func installFakeFFmpeg(t *testing.T, codecFile, countFile, argsFile string) string {
+	t.Helper()
+	dir := t.TempDir()
+	ffprobe := "#!/bin/sh\n" +
+		"if [ -f " + codecFile + " ]; then cat " + codecFile + "; else exit 1; fi\n"
+	ffmpeg := "#!/bin/sh\n" +
+		"for a; do out=$a; done\n" +
+		"{ echo args:; for a; do echo \"  $a\"; done; } >> " + argsFile + "\n" +
+		"echo TRANS > \"$out\"\n" +
+		"echo called >> " + countFile + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(ffprobe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(ffmpeg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+func ffmpegCallCount(t *testing.T, countFile string) int {
+	t.Helper()
+	b, err := os.ReadFile(countFile)
+	if err != nil {
+		return 0
+	}
+	return len(strings.Split(strings.TrimSpace(string(b)), "\n"))
+}
+
+// ffmpegArgsOf reads the fake ffmpeg's recorded argument vector.
+func ffmpegArgsOf(t *testing.T, argsFile string) string {
+	t.Helper()
+	b, err := os.ReadFile(argsFile)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// TestImmichVideoHEVCTranscodesAndCaches pins the video route's transcode
+// path: an HEVC original (a non-MP4 container) is transcoded once to
+// H.264/MP4 at the original's resolution (the ffmpeg call is
+// format-forcing: -f mp4, the H.264 encoder, the remux/transcode stream
+// map — no resolution scaling), cached per asset in the data dir (the
+// second request serves the cache without re-running ffmpeg), and the
+// cache file holds the served bytes.
+func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("hevc\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	args := filepath.Join(t.TempDir(), "args")
+	installFakeFFmpeg(t, codec, count, args)
+	orig := []byte("hevc-original-bytes")
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: orig})
+	w := do(r, "GET", "/api/immich/video/v1", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != "TRANS\n" {
+		t.Fatalf("transcode: code = %d, ct = %q, body = %q, want 200 video/mp4 (the transcoded MP4)",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := ffmpegCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1", n)
+	}
+	// The ffmpeg call is format-forcing and on the transcode path
+	// (H.264 encode, the stream map — at the original's resolution, no
+	// scaling filter).
+	a := ffmpegArgsOf(t, args)
+	for _, want := range []string{"-f", "mp4", "-c:v", "libx264"} {
+		if !strings.Contains(a, want) {
+			t.Errorf("ffmpeg args %s missing %q (the format/codec contract)", a, want)
+		}
+	}
+	if strings.Contains(a, "-vf") {
+		t.Errorf("ffmpeg args %s scale the transcode (the original's resolution is kept)", a)
+	}
+	// The per-asset cache file holds the served bytes.
+	cache := filepath.Join(cfg.DataDir, "immich-transcode", "v1.mp4")
+	b, err := os.ReadFile(cache)
+	if err != nil || string(b) != "TRANS\n" {
+		t.Errorf("cache file = %q (err %v), want the served MP4", b, err)
+	}
+
+	// The second request serves the cache: no second transcode.
+	w = do(r, "GET", "/api/immich/video/v1", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != "TRANS\n" {
+		t.Errorf("cache hit: code = %d, ct = %q, body = %q",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := ffmpegCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations after the cache hit = %d, want 1 (no re-transcode)", n)
+	}
+}
+
+// TestImmichVideoH264MP4StreamsUnchanged pins the route's native subset:
+// an H.264 original in an MP4 container streams through byte-identical
+// (no ffmpeg, no cache — the route's pre-transcode behavior, as with
+// non-HEIC images).
+func TestImmichVideoH264MP4StreamsUnchanged(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
+	orig := []byte("h264-mp4-original")
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/mp4", origBytes: orig})
+	w := do(r, "GET", "/api/immich/video/v2", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != string(orig) {
+		t.Errorf("passthrough: code = %d, ct = %q, body = %q, want the original bytes untouched",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	if n := ffmpegCallCount(t, count); n != 0 {
+		t.Errorf("ffmpeg invocations = %d, want 0 (the native subset is untouched)", n)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "v2.mp4")); !os.IsNotExist(err) {
+		t.Errorf("cache file for a passthrough: %v, want none (streamed, not cached)", err)
+	}
+}
+
+// TestImmichVideoH264RemuxedToMP4 pins the remux path: an H.264 original
+// in a container the browser does not play (MOV) is remuxed to MP4
+// without re-encoding (stream copy — no H.264 encoder in the call) and
+// cached per asset.
+func TestImmichVideoH264RemuxedToMP4(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	count := filepath.Join(t.TempDir(), "calls")
+	args := filepath.Join(t.TempDir(), "args")
+	installFakeFFmpeg(t, codec, count, args)
+	orig := []byte("h264-mov-original")
+
+	r := newServer(t, cfg, nil, nil, nil, nil, nil,
+		&fakeImmich{origType: "video/quicktime", origBytes: orig})
+	w := do(r, "GET", "/api/immich/video/v3", nil, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/mp4" ||
+		w.Body.String() != "TRANS\n" {
+		t.Fatalf("remux: code = %d, ct = %q, body = %q, want 200 video/mp4 (the remuxed MP4)",
+			w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+	// The remux is a stream copy (the format-forcing -f mp4 with the
+	// stream copy — no re-encoding).
+	a := ffmpegArgsOf(t, args)
+	for _, want := range []string{"-f", "mp4", "-c:v", "copy", "-c:a", "copy"} {
+		if !strings.Contains(a, want) {
+			t.Errorf("ffmpeg args %s missing %q (the lossless remux contract)", a, want)
+		}
+	}
+	if strings.Contains(a, "libx264") {
+		t.Errorf("ffmpeg args %s re-encode an H.264 original (the remux is a stream copy)", a)
+	}
+}
+
+// TestImmichVideoProbeAndTranscodeFailuresDegrade pin the route's
+// degradation paths (same contract as the image route's transcode
+// failure): a probe failure (the ffprobe CLI is absent) and a transcode
+// failure (the ffmpeg CLI fails) both serve the original bytes under the
+// upstream's content type, and nothing is cached.
+func TestImmichVideoProbeAndTranscodeFailuresDegrade(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	orig := []byte("video-original-bytes")
+	origPath := os.Getenv("PATH")
+
+	// A probe failure (the ffprobe CLI is absent): the original streams
+	// through.
+	{
+		count := filepath.Join(t.TempDir(), "calls")
+		codec := filepath.Join(t.TempDir(), "codec") // absent: ffprobe exits 1
+		installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
+		t.Setenv("PATH", t.TempDir()) // ffprobe (and ffmpeg) absent
+		r := newServer(t, cfg, nil, nil, nil, nil, nil,
+			&fakeImmich{origType: "video/quicktime", origBytes: orig})
+		w := do(r, "GET", "/api/immich/video/v4", nil, nil)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/quicktime" ||
+			w.Body.String() != string(orig) {
+			t.Errorf("probe failure: code = %d, ct = %q, body = %q, want the original bytes",
+				w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		}
+		if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "v4.mp4")); !os.IsNotExist(err) {
+			t.Errorf("cache file after a probe failure: %v, want none", err)
+		}
+	}
+
+	// A transcode failure (ffmpeg fails): the original streams through.
+	// PATH is composed against the pristine one (subcase 1's empty-PATH
+	// replace is still in effect, restored only at test end): the probe
+	// succeeds and the failing ffmpeg shadows the fake one, so the
+	// transcode genuinely fails.
+	{
+		codec := filepath.Join(t.TempDir(), "codec")
+		os.WriteFile(codec, []byte("hevc\n"), 0o644)
+		count := filepath.Join(t.TempDir(), "calls")
+		fakeDir := installFakeFFmpeg(t, codec, count, filepath.Join(t.TempDir(), "args"))
+		// A failing ffmpeg (the real CLI fails on a corrupt original).
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+fakeDir+string(os.PathListSeparator)+origPath)
+		r := newServer(t, cfg, nil, nil, nil, nil, nil,
+			&fakeImmich{origType: "video/quicktime", origBytes: orig})
+		w := do(r, "GET", "/api/immich/video/v5", nil, nil)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "video/quicktime" ||
+			w.Body.String() != string(orig) {
+			t.Errorf("transcode failure: code = %d, ct = %q, body = %q, want the original bytes",
+				w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		}
+		if _, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode", "v5.mp4")); !os.IsNotExist(err) {
+			t.Errorf("cache file after a failed transcode: %v, want none", err)
+		}
+	}
+}
+
+// TestImmichVideoErrors pins the video route's error surface (503
+// unconfigured, 502 upstream), matching the image route.
+func TestImmichVideoErrors(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	fe := &fakeImmich{err: errUpstream}
+	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8,
+	}), nil, nil, nil, nil, nil, fe)
+	w := do(r, "GET", "/api/immich/video/v1", nil, nil)
+	if w.Code != http.StatusBadGateway || errorCode(t, w.Body.String()) != "immich_unavailable" {
+		t.Errorf("upstream error: code = %d, body = %s", w.Code, w.Body.String())
+	}
+	r3 := newServer(t, cfgFor(t), nil, nil, nil, nil, nil, nil)
+	w = do(r3, "GET", "/api/immich/video/v1", nil, nil)
+	if w.Code != http.StatusServiceUnavailable || errorCode(t, w.Body.String()) != "immich_not_configured" {
+		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
+	}
+}

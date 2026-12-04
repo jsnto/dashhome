@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,19 +15,28 @@ import (
 )
 
 // fakeImmich implements ImmichClient: the album list, the slideshow's
-// image list, and one image's bytes, failing as configured (the API
-// layer maps a client error to 502, exactly like the other module
-// endpoints).
+// slide list (photos and videos, as configured), one image's bytes, and
+// one asset's original file streamed to a temp file (the video route's
+// upstream call), failing as configured (the API layer maps a client
+// error to 502, exactly like the other module endpoints).
 type fakeImmich struct {
-	albums    []immich.Album
-	slides    []immich.Slide
-	imgBytes  []byte
-	imgType   string
-	err       error
-	albumID   string
-	limit     int
-	imageID   string
-	imageSeen bool
+	albums        []immich.Album
+	slides        []immich.Slide
+	imgBytes      []byte
+	imgType       string
+	err           error
+	albumID       string
+	limit         int
+	includeVideos bool
+	imageID       string
+	imageSeen     bool
+	// The video route's upstream call (DownloadOriginal): the
+	// original's bytes and content type, written to a temp file as the
+	// real client does.
+	origBytes []byte
+	origType  string
+	origID    string
+	origSeen  bool
 	calls     []string
 }
 
@@ -37,9 +48,9 @@ func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
 	return f.albums, nil
 }
 
-func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int) ([]immich.Slide, error) {
+func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error) {
 	f.calls = append(f.calls, "slides")
-	f.albumID, f.limit = albumID, limit
+	f.albumID, f.limit, f.includeVideos = albumID, limit, includeVideos
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -53,6 +64,45 @@ func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, erro
 		return "", nil, f.err
 	}
 	return f.imgType, f.imgBytes, nil
+}
+
+// DownloadOriginal writes the fake original's bytes to a temp file (the
+// real client streams the upstream's bytes to a temp file; the fake does
+// the same so the route sees a real file, rewound to the start).
+func (f *fakeImmich) DownloadOriginal(ctx context.Context, id string) (string, *os.File, error) {
+	f.calls = append(f.calls, "original")
+	f.origID, f.origSeen = id, true
+	if f.err != nil {
+		return "", nil, f.err
+	}
+	out, err := os.CreateTemp("", "fake-immich-*.orig")
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := out.Write(f.origBytes); err != nil {
+		out.Close()
+		os.Remove(out.Name())
+		return "", nil, err
+	}
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		out.Close()
+		os.Remove(out.Name())
+		return "", nil, err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(out.Name())
+		return "", nil, err
+	}
+	ct := f.origType
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	f2, err := os.Open(out.Name())
+	if err != nil {
+		os.Remove(out.Name())
+		return "", nil, err
+	}
+	return ct, f2, nil
 }
 
 // immichCfgFor returns cfgFor with the Immich module configured in the
@@ -80,7 +130,7 @@ func TestPutConfigImmich(t *testing.T) {
 
 	w := do(r, "PUT", "/api/config/immich", map[string]any{
 		"url": "http://immich.local:2283", "api_key": "immich-secret-key", "source": "album", "album_id": "a1",
-		"interval_seconds": 12, "shuffle": false,
+		"interval_seconds": 12, "shuffle": false, "videos": false,
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -103,6 +153,11 @@ func TestPutConfigImmich(t *testing.T) {
 		resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
 		t.Errorf("board.immich = %+v", resp.Board.Immich)
 	}
+	// The stored videos flag rides the board (a deliberate off is a
+	// stored false, not an absent flag).
+	if resp.Board.Immich.Videos == nil || *resp.Board.Immich.Videos {
+		t.Errorf("board.immich.videos = %v, want the stored false (a deliberate off)", resp.Board.Immich.Videos)
+	}
 	if resp.Board.RefreshSeconds != 30 {
 		t.Errorf("refresh_seconds = %d, want 30 (untouched)", resp.Board.RefreshSeconds)
 	}
@@ -124,6 +179,9 @@ func TestPutConfigImmich(t *testing.T) {
 	if cfgResp.Board.Immich == nil || cfgResp.Board.Immich.URL != "http://immich.local:2283" ||
 		cfgResp.Board.Immich.APIKey != nil || !cfgResp.Board.Immich.APIKeySet {
 		t.Errorf("board.immich lost after an unrelated save: %+v", cfgResp.Board.Immich)
+	}
+	if cfgResp.Board.Immich.Videos == nil || *cfgResp.Board.Immich.Videos {
+		t.Errorf("board.immich.videos lost after an unrelated save: %v, want the stored false", cfgResp.Board.Immich.Videos)
 	}
 	if strings.Contains(w.Body.String(), "immich-secret-key") {
 		t.Errorf("GET /api/config leaked the API key: %s", w.Body.String())
@@ -281,6 +339,77 @@ func TestImmichSlideshow(t *testing.T) {
 	w = do(r4, "GET", "/api/immich/slideshow", nil, nil)
 	if w.Code != 502 || errorCode(t, w.Body.String()) != "immich_unavailable" {
 		t.Errorf("upstream error: code = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
+// TestImmichSlideshowVideos pins the videos deck: with the module's
+// videos setting on (the default: an absent flag), the client is asked
+// for the mixed deck (includeVideos) and each slide's URL is the
+// dashboard's route for its kind (photos through the image route, videos
+// through the video route); a stored false asks for photos only.
+func TestImmichSlideshowVideos(t *testing.T) {
+	slides := []immich.Slide{
+		{ID: "p1", Kind: immich.SlideKindPhoto, CreatedAt: &[]time.Time{mustTime("2024-06-01T10:00:00Z")}[0]},
+		{ID: "v1", Kind: immich.SlideKindVideo},
+	}
+
+	// Videos on (the default: no stored flag): the mixed deck is
+	// requested and the slide kinds drive the route choice.
+	f := &fakeImmich{slides: slides}
+	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAlbum, AlbumID: "a1",
+		IntervalSeconds: 8,
+	}), nil, nil, nil, nil, nil, f)
+	w := do(r, "GET", "/api/immich/slideshow", nil, nil)
+	if w.Code != 200 {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if !f.includeVideos {
+		t.Errorf("client includeVideos = false, want true (the videos default is on)")
+	}
+	var resp struct {
+		Slides []struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+			URL  string `json:"url"`
+		} `json:"slides"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Slides) != 2 || resp.Slides[0].ID != "p1" || resp.Slides[0].Kind != "photo" ||
+		resp.Slides[1].ID != "v1" || resp.Slides[1].Kind != "video" {
+		t.Errorf("slides = %+v, want the photo and the video (kinds as served)", resp.Slides)
+	}
+	if resp.Slides[0].URL != "/api/immich/image/p1" || resp.Slides[1].URL != "/api/immich/video/v1" {
+		t.Errorf("slide urls = %q, %q, want the routes by kind", resp.Slides[0].URL, resp.Slides[1].URL)
+	}
+
+	// A stored false is a deliberate off: the client asks for photos
+	// only.
+	off := false
+	f2 := &fakeImmich{slides: slides}
+	r2 := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAlbum, AlbumID: "a1",
+		IntervalSeconds: 8, Videos: &off,
+	}), nil, nil, nil, nil, nil, f2)
+	w = do(r2, "GET", "/api/immich/slideshow", nil, nil)
+	if w.Code != 200 || f2.includeVideos {
+		t.Errorf("videos off: code = %d, client includeVideos = %v, want a photos-only deck",
+			w.Code, f2.includeVideos)
+	}
+
+	// A stored true is explicit (the same deck).
+	on := true
+	f3 := &fakeImmich{slides: slides}
+	r3 := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAlbum, AlbumID: "a1",
+		IntervalSeconds: 8, Videos: &on,
+	}), nil, nil, nil, nil, nil, f3)
+	w = do(r3, "GET", "/api/immich/slideshow", nil, nil)
+	if w.Code != 200 || !f3.includeVideos {
+		t.Errorf("videos on: code = %d, client includeVideos = %v, want the mixed deck",
+			w.Code, f3.includeVideos)
 	}
 }
 

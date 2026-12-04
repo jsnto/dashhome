@@ -270,7 +270,7 @@ export default function HAModuleConfig({
             />
           </div>
           <button
-            className="btn"
+            className="btn primary"
             type="submit"
             disabled={busy || saving || entity.trim() === ''}
           >
@@ -331,7 +331,7 @@ export default function HAModuleConfig({
         </label>
       </div>
       <button
-        className="btn"
+        className="btn primary"
         type="button"
         disabled={busy || saving || !embedDirty || haOff}
         onClick={saveEmbed}

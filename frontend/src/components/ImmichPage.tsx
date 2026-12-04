@@ -6,13 +6,31 @@ import Note from './Note'
 
 /**
  * The Immich module's page: the full-screen slideshow — the configured
- * source's images (all of the library's, or one album's), cycled at the
- * configured interval, the order shuffled on every load when shuffle is
- * on. Clicking the image or the arrows moves a slide; the deck loads from
+ * source's slides (all of the library's photos and videos, or one
+ * album's, mixed by date when the module's videos setting is on — the
+ * default), cycled at the configured interval, the order shuffled on
+ * every load when shuffle is on. A video slide plays inline where a
+ * photo slide shows today (muted, inline, at the slideshow's rhythm: the
+ * slide advances at the interval like a photo). Left/right arrows on the
+ * image (tapped or clicked, or the left and right arrow keys) move a
+ * slide; clicking the image advances. A thin
+ * gold progress bar under the image fills across the current slide's
+ * duration (the configured interval — the timer and the bar re-arm
+ * together on every slide, so each slide is shown for exactly the
+ * interval; it reflects the interval the slideshow actually uses,
+ * shuffle included; no separate setting). A slide's media holds the
+ * slideshow until it can play — a photo that is still loading, a
+ * first-time video still transcoding on the backend (the bar sweeps
+ * indeterminate meanwhile; the cached videos stream at once) — so the
+ * interval always counts time the slide is on screen. The caption carries the
+ * current slide's metadata as the API provides it (its date), its kind
+ * for a video slide, and the position in the deck. The deck loads from
  * the backend (GET /api/immich/slideshow, under the module's settings),
- * and each image loads through the dashboard's own image route
- * (/api/immich/image/…) — the backend streams it from the Immich server
- * (presenting the API key if set), so the key never reaches the browser.
+ * and each slide loads through the dashboard's own image or video route
+ * (/api/immich/image/…, /api/immich/video/…) — the backend streams it
+ * from the Immich server (presenting the API key if set; a video the
+ * browser cannot play natively is transcoded once to H.264/MP4 and
+ * cached there), so the key never reaches the browser.
  */
 export default function ImmichPage({
   configured,
@@ -27,6 +45,12 @@ export default function ImmichPage({
   const [err, setErr] = useState<ApiError | null>(null)
   const [index, setIndex] = useState(0)
   const [reloads, setReloads] = useState(0)
+  // The current slide's media has decoded (the photo loaded, or the video
+  // reached can-play). The slideshow holds on a slide until its media is
+  // actually showing: a first-time video transcode can take a while
+  // server-side (the cached ones stream at once), and the slide is not
+  // shown for the interval until it can play.
+  const [mediaReady, setMediaReady] = useState(false)
 
   // The source's identity: a change (address or album) re-fetches the
   // deck (the interval and shuffle do not change which images load).
@@ -59,19 +83,85 @@ export default function ImmichPage({
     () => (slides ? slideshowOrder(slides, settings.shuffle) : []),
     [slides, settings.shuffle],
   )
+  const count = deck.length
+
+  const step = useCallback(
+    (d: number) => {
+      if (count < 2) return
+      setIndex((i) => (i + d + count) % count)
+    },
+    [count],
+  )
+
+  const current = count > 0 ? deck[index % count] : null
+
+  // A new slide's media has not decoded yet (a fresh element per slide,
+  // keyed by the slide's id, reports its load below). The hold resets
+  // only when the current slide's identity changes: a re-fetch that
+  // keeps the showing slide's id preserves the element — which then
+  // emits no new load — so its (released) hold must stay released.
+  useEffect(() => {
+    setMediaReady(false)
+  }, [current?.id])
 
   // Advance a slide at the configured interval (a single-slide deck has
-  // nothing to cycle to).
+  // nothing to cycle to). The timer re-arms on every slide — an
+  // automatic advance or a manual one — so each slide is shown for
+  // exactly the interval; the progress bar keys off the same changes,
+  // so the two stay in step. The timer waits for the slide's media to
+  // be decoded (mediaReady) before it starts: the interval counts the
+  // slide's time on screen, and a slide that cannot play yet is not
+  // on screen (a first-time video transcode holds the slide, then the
+  // bar and the timer run for the full interval).
   useEffect(() => {
-    if (deck.length < 2) return
+    if (count < 2 || !mediaReady) return
     const iv = setInterval(
-      () => setIndex((i) => (i + 1) % deck.length),
+      () => setIndex((i) => (i + 1) % count),
       Math.max(1, settings.interval_seconds) * 1000,
     )
     return () => clearInterval(iv)
-  }, [deck.length, settings.interval_seconds])
+  }, [count, settings.interval_seconds, index, reloads, mediaReady])
 
-  const current = deck.length > 0 ? deck[index % deck.length] : null
+  // Keyboard navigation: the left and right arrow keys move a slide
+  // (the arrows on the image are the same action, for tap and click).
+  // A key press that starts in an editable element (an input, a textarea,
+  // or a contenteditable — the Hermes chat's text input, opened over the
+  // page, auto-focuses when voice is blocked) keeps the browser's own
+  // behavior: the text cursor moves, the slide does not.
+  useEffect(() => {
+    if (!configured || count < 2) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target
+      if (
+        t instanceof HTMLElement &&
+        (t.isContentEditable ||
+          t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA')
+      ) {
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        step(1)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        step(-1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [configured, count, step])
+
+  const intervalSec = Math.max(1, settings.interval_seconds)
+  // The current slide's metadata as the API provides it (its
+  // file-creation date), presented in the caption.
+  const dateLabel = current?.created_at
+    ? new Date(current.created_at).toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+    : null
 
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
 
@@ -88,51 +178,131 @@ export default function ImmichPage({
       ) : slides === null ? (
         <p className="note">Loading your photos…</p>
       ) : slides.length === 0 ? (
-        <p className="note">No images in the {sourceName} yet.</p>
+        <p className="note">
+          No {settings.videos ? 'photos or videos' : 'images'} in the{' '}
+          {sourceName} yet.
+        </p>
       ) : (
         <figure className="slideshow" aria-label="Immich slideshow">
-          <button
-            type="button"
-            className="slideshow-img-btn"
-            onClick={() => setIndex((i) => (i + 1) % deck.length)}
-            aria-label="Advance to the next image"
-          >
-            <img
-              key={current!.id}
-              className="slideshow-img"
-              src={current!.url}
-              alt={
-                current!.created_at
-                  ? `Photo from ${current!.created_at}`
-                  : 'Photo'
-              }
-            />
-          </button>
+          <div className="slideshow-stage">
+            {count > 1 && (
+              <button
+                type="button"
+                className="slideshow-arrow prev"
+                onClick={() => step(-1)}
+                aria-label="Previous image"
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />
+                </svg>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="slideshow-img-btn"
+              onClick={() => step(1)}
+              aria-label="Advance to the next slide"
+            >
+              {current!.kind === 'video' ? (
+                <video
+                  key={current!.id}
+                  className="slideshow-img"
+                  src={current!.url}
+                  muted
+                  autoPlay
+                  playsInline
+                  onCanPlay={() => setMediaReady(true)}
+                  onError={() => setMediaReady(true)}
+                  aria-label={
+                    current!.created_at
+                      ? `Video from ${current!.created_at}`
+                      : 'Video'
+                  }
+                />
+              ) : (
+                <img
+                  key={current!.id}
+                  className="slideshow-img"
+                  src={current!.url}
+                  onLoad={() => setMediaReady(true)}
+                  onError={() => setMediaReady(true)}
+                  alt={
+                    current!.created_at
+                      ? `Photo from ${current!.created_at}`
+                      : 'Photo'
+                  }
+                />
+              )}
+            </button>
+
+            {count > 1 && (
+              <button
+                type="button"
+                className="slideshow-arrow next"
+                onClick={() => step(1)}
+                aria-label="Next image"
+              >
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  aria-hidden="true"
+                >
+                  <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />
+                </svg>
+              </button>
+            )}
+
+            {/* The thin accent progress bar: fills across the current
+                slide's duration (the configured interval) and resets with
+                each new slide — the key re-arms it with the timer above
+                (which itself waits for the slide's media to decode, so
+                the bar runs for the interval the slide is actually on
+                screen; while the media is still decoding the bar pulses
+                instead of filling). */}
+            {count > 1 && (
+              <div className="slideshow-progress" aria-hidden="true">
+                <div
+                  key={`${reloads}:${index}:${intervalSec}:${mediaReady ? 1 : 0}`}
+                  className={
+                    mediaReady
+                      ? 'slideshow-progress-fill'
+                      : 'slideshow-progress-fill loading'
+                  }
+                  style={
+                    mediaReady
+                      ? { animationDuration: `${intervalSec}s` }
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+          </div>
+
           <figcaption className="slideshow-caption">
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() =>
-                setIndex((i) => (i - 1 + deck.length) % deck.length)
-              }
-            >
-              Previous
-            </button>
+            {dateLabel ? (
+              <span className="slideshow-date">{dateLabel}</span>
+            ) : (
+              <span className="slideshow-date" />
+            )}
+            {current?.kind === 'video' && (
+              <span className="slideshow-kind">Video</span>
+            )}
             <span className="slideshow-count">
-              {(index % deck.length) + 1} / {deck.length}
+              {(index % count) + 1} / {count}
             </span>
-            {current!.created_at ? (
-              <span className="slideshow-date">
-                {new Date(current!.created_at).toLocaleDateString()}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="btn ghost small"
-              onClick={() => setIndex((i) => (i + 1) % deck.length)}
-            >
-              Next
-            </button>
             <button
               type="button"
               className="btn ghost small"
