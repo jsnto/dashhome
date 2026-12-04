@@ -154,7 +154,52 @@ func (s *Server) Engine() *gin.Engine {
 		api.GET("/auth/google/login", s.googleLogin)
 		api.GET("/auth/google/callback", s.googleCallback)
 	}
+	// The startup crash-recovery sweep, before the first route serves.
+	s.cleanOrphanedTranscodeTemps()
 	return r
+}
+
+// cleanOrphanedTranscodeTemps is the startup crash-recovery sweep of
+// the transcode cache dir: it removes the temp files a dead process
+// left behind — the background preparation's .videoprep-*.part
+// growing file (removed only by the prep's own completion paths, so a
+// process death mid-prep orphans it) and the on-demand .transcode-*.tmp
+// temps (image and video). Anything matching is orphaned by
+// definition — the just-started process owns no in-flight temps — and
+// the published cache entries (.mp4/.jpg) never match the temp
+// patterns. It runs once at startup (the end of Engine, before any
+// route serves); an unreadable dir or a failed remove is logged and
+// ignored — the cleanup must never fail startup.
+func (s *Server) cleanOrphanedTranscodeTemps() {
+	dir := filepath.Join(s.cfg.DataDir, "immich-transcode")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("immich: orphaned temp cleanup: read %s: %v (ignored)", dir, err)
+		}
+		return
+	}
+	var n int
+	var freed int64
+	for _, e := range entries {
+		name := e.Name()
+		temp := (strings.HasPrefix(name, ".transcode-") && strings.HasSuffix(name, ".tmp")) ||
+			(strings.HasPrefix(name, ".videoprep-") && strings.HasSuffix(name, ".part"))
+		if !temp || e.IsDir() {
+			continue
+		}
+		if st, err := e.Info(); err == nil {
+			freed += st.Size()
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			log.Printf("immich: orphaned temp cleanup: remove %s: %v (ignored)", name, err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		log.Printf("immich: removed %d orphaned transcode temp file(s) at startup, freeing %d bytes", n, freed)
+	}
 }
 
 // --- helpers -----------------------------------------------------------

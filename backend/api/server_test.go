@@ -3451,6 +3451,51 @@ func TestImmichVideoRangeServedFromCache(t *testing.T) {
 	}
 }
 
+// TestImmichTranscodeTempsCleanedAtStartup pins the startup
+// crash-recovery sweep: the transcode cache dir's temp files a dead
+// process left behind (a .videoprep-*.part growing file — the prep's
+// own paths remove it only when the prep runs to a finish — and a
+// .transcode-*.tmp on-demand temp) are removed when the engine is
+// built (the once-at-startup cleanup, before any route serves), while
+// a PUBLISHED cache entry (it ends in .mp4, never a temp pattern)
+// survives byte-identical.
+func TestImmichTranscodeTempsCleanedAtStartup(t *testing.T) {
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	dir := filepath.Join(cfg.DataDir, "immich-transcode")
+	os.MkdirAll(dir, 0o755)
+	orphanPart := filepath.Join(dir, ".videoprep-abc123.part")
+	orphanTmp := filepath.Join(dir, ".transcode-def456.tmp")
+	published := filepath.Join(dir, "vr.mp4")
+	os.WriteFile(orphanPart, []byte("partial-transcode-bytes"), 0o644)
+	os.WriteFile(orphanTmp, []byte("partial-on-demand-bytes"), 0o644)
+	os.WriteFile(published, []byte("published-cache-bytes"), 0o644)
+
+	// Building the engine runs the startup sweep (Engine is built once
+	// at process start, before the first route serves).
+	newServer(t, cfg, nil, nil, nil, nil, nil, &fakeImmich{})
+
+	for _, orphan := range []string{orphanPart, orphanTmp} {
+		if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+			t.Errorf("orphan %s still present after startup (err %v), want removed (a dead process's temp is orphaned by definition)",
+				filepath.Base(orphan), err)
+		}
+	}
+	b, err := os.ReadFile(published)
+	if err != nil || string(b) != "published-cache-bytes" {
+		t.Errorf("published cache = %q (err %v), want byte-identical (the sweep matches the two temp patterns only, never the .mp4/.jpg entries)",
+			b, err)
+	}
+
+	// A second startup with no orphan temps leaves the published entry
+	// untouched.
+	newServer(t, cfg, nil, nil, nil, nil, nil, &fakeImmich{})
+	b, err = os.ReadFile(published)
+	if err != nil || string(b) != "published-cache-bytes" {
+		t.Errorf("published cache after a clean startup = %q (err %v), want byte-identical", b, err)
+	}
+}
+
 // TestImmichVideoProbeAndTranscodeFailuresDegrade pin the route's
 // degradation paths (same contract as the image route's transcode
 // failure): a probe failure (the ffprobe CLI is absent) and a transcode
