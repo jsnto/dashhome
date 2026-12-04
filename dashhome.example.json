@@ -81,7 +81,7 @@
   },
   "hermes": {
     "base_url": "",
-    "chat_path": "/chat",
+    "chat_path": "/chat/completions",
     "auth_header": "Authorization",
     "auth_value": "",
     "push_token": ""

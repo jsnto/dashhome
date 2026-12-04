@@ -311,7 +311,7 @@ func (s *Server) boardJSON() config.Board {
 }
 
 // integrationsJSON is the per-integration status of GET /api/config (and
-// the service-settings save answer): booleans and the Google login state
+// the module-settings save answers): booleans and the Google login state
 // only — no secret values.
 func (s *Server) integrationsJSON() gin.H {
 	google := gin.H{"configured": false}
