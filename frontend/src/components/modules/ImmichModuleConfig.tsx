@@ -22,10 +22,12 @@ export default function ImmichModuleConfig({
   cfg,
   busy,
   onBoard,
+  onIntegrations,
 }: {
   cfg: ApiConfig
   busy: boolean
   onBoard?: (board: ApiBoard) => void
+  onIntegrations?: (integrations: ApiConfig['integrations']) => void
 }) {
   const stored = cfg.board.immich
   // The component's own saves are in flight (the `busy` prop only tracks
@@ -36,7 +38,7 @@ export default function ImmichModuleConfig({
   // The address seeds from the effective settings (the stored address, or
   // the home-lab default when none is stored).
   const [url, setUrl] = useState(effectiveImmichSettings(cfg.board).url)
-  // The API key is a set/clear field (like the services' secrets): the
+  // The API key is a set/clear field (like the other board secrets): the
   // board surface reports only whether one is stored (api_key_set); the
   // input accepts a replacement (or a clear), and a save sends the new
   // value — an untouched key stays null (the stored key is kept).
@@ -128,9 +130,13 @@ export default function ImmichModuleConfig({
     }
     api
       .setImmich(settings)
-      .then((board) => {
+      .then((res) => {
         setKeyDraft({ value: '', dirty: false })
-        onBoard?.(board)
+        // Adopt the saved board (App re-renders with the masked board —
+        // the key pill and the saved-board value) and the integration
+        // status (the module's status dot goes fresh).
+        onBoard?.(res.board)
+        onIntegrations?.(res.integrations)
       })
       .catch((e: unknown) =>
         setErr(

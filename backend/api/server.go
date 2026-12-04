@@ -136,8 +136,9 @@ func (s *Server) Engine() *gin.Engine {
 	api.PUT("/config/modules", s.putConfigModules)
 	api.PUT("/config/calendars", s.putConfigCalendars)
 	api.PUT("/config/ha-embed", s.putConfigHAAEmbed)
-	api.GET("/config/services", s.getConfigServices)
-	api.PUT("/config/services", s.putConfigServices)
+	api.PUT("/config/home-assistant", s.putConfigHomeAssistant)
+	api.PUT("/config/google", s.putConfigGoogle)
+	api.PUT("/config/hermes", s.putConfigHermes)
 	api.PUT("/config/immich", s.putConfigImmich)
 	api.GET("/calendars", s.listCalendars)
 	api.GET("/events", s.listEvents)
@@ -246,16 +247,56 @@ func (s *Server) requireGoogle(c *gin.Context) bool {
 // boardJSON is the board as the config endpoints expose it: the stored
 // board with its views normalized (defaults filled in), so clients can rely
 // on board.views being a complete, valid layout even when the board file
-// sets no views at all. The services section is deliberately excluded:
-// it carries secrets and has its own masked surface (GET
-// /api/config/services), so it never rides along the board surface. The
-// Immich API key is blanked the same way (board.immich reports only
-// api_key_set): a secret value never rides the board surface.
+// sets no views at all. The modules' connection settings are masked the
+// same way the Immich API key is: each section's secret fields are blanked
+// (reporting only the <field>_set booleans), so a secret value never rides
+// the board surface.
 func (s *Server) boardJSON() config.Board {
 	board := s.cfg.BoardSnapshot()
 	views := s.cfg.ViewConfig()
 	board.Views = &views
-	board.Services = nil
+	if board.HomeAssistant != nil {
+		ha := *board.HomeAssistant
+		tok := ""
+		if ha.Token != nil {
+			tok = strings.TrimSpace(*ha.Token)
+		}
+		ha.TokenSet = tok != ""
+		ha.Token = nil
+		board.HomeAssistant = &ha
+	}
+	if board.Google != nil {
+		g := *board.Google
+		cs := ""
+		if g.ClientSecret != nil {
+			cs = strings.TrimSpace(*g.ClientSecret)
+		}
+		g.ClientSecretSet = cs != ""
+		g.ClientSecret = nil
+		at := ""
+		if g.AccessToken != nil {
+			at = strings.TrimSpace(*g.AccessToken)
+		}
+		g.AccessTokenSet = at != ""
+		g.AccessToken = nil
+		board.Google = &g
+	}
+	if board.Hermes != nil {
+		h := *board.Hermes
+		av := ""
+		if h.AuthValue != nil {
+			av = strings.TrimSpace(*h.AuthValue)
+		}
+		h.AuthValueSet = av != ""
+		h.AuthValue = nil
+		pt := ""
+		if h.PushToken != nil {
+			pt = strings.TrimSpace(*h.PushToken)
+		}
+		h.PushTokenSet = pt != ""
+		h.PushToken = nil
+		board.Hermes = &h
+	}
 	if board.Immich != nil {
 		imm := *board.Immich
 		key := ""
@@ -295,51 +336,6 @@ func (s *Server) integrationsJSON() gin.H {
 func (s *Server) getConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"board":        s.boardJSON(),
-		"integrations": s.integrationsJSON(),
-	})
-}
-
-// getConfigServices returns the service settings for the settings screen:
-// per field the UI-set value, the environment fallback (for the UI's
-// placeholder), and whether each layer is set. Secret fields (tokens and
-// credentials) never carry a value — only the set booleans — so a secret
-// set in the UI or in .env is acknowledged but never displayed.
-func (s *Server) getConfigServices(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"services": s.cfg.ServicesView()})
-}
-
-// putConfigServices persists a partial service-settings update to the
-// board file (board.services): each group omitted keeps its current
-// values; within a group, each field omitted (or null) keeps its value,
-// an empty string clears the UI value (back to the environment fallback /
-// documented default), and a non-empty string sets it. The effective
-// settings (UI > env > default) resolve on use, so a saved value takes
-// effect without a restart. The answer carries the updated board, the
-// masked service view (for the UI to re-seed), and the integration status.
-// Same exposure as the other config endpoints: the dashboard itself has
-// no login; the board file is the local settings store (the same trust
-// boundary as the .env values it overrides).
-func (s *Server) putConfigServices(c *gin.Context) {
-	var u config.ServicesUpdate
-	if err := c.ShouldBindJSON(&u); err != nil {
-		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON with optional homeassistant / google / hermes_chat / hermes_push objects of string fields; an empty string clears a field (back to the .env fallback)`)
-		return
-	}
-	if err := s.cfg.SetServices(&u); err != nil {
-		status := http.StatusBadRequest
-		code := "bad_services"
-		if errors.Is(err, config.ErrNoBoardFile) {
-			status, code = http.StatusServiceUnavailable, "no_board_file"
-		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
-			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
-		}
-		fail(c, status, code, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"board":        s.boardJSON(),
-		"services":     s.cfg.ServicesView(),
 		"integrations": s.integrationsJSON(),
 	})
 }
@@ -569,6 +565,106 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
 }
 
+// putConfigHomeAssistant persists the Home Assistant module's connection
+// settings (board.home_assistant) to the board file: the server base URL
+// ("" clears the UI value, back to the environment fallback) and the
+// access token (omitted or null keeps the stored token; "" clears it — the
+// stored token itself is masked on the board surface and never echoed
+// back). A save is a complete statement of the section (like the immich
+// save), the token excepted; the answer carries the saved board (masked)
+// and the integration status (the effective configuration). Same exposure
+// as the other config endpoints: the dashboard itself has no login.
+func (s *Server) putConfigHomeAssistant(c *gin.Context) {
+	var req config.HomeAssistantSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"url": "http://ha.example.com", "token": "\u2026" (omitted or null keeps the stored token; "" clears it)}`)
+		return
+	}
+	if err := s.cfg.SetHomeAssistant(req); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_home_assistant"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"board":        s.boardJSON(),
+		"integrations": s.integrationsJSON(),
+	})
+}
+
+// putConfigGoogle persists the Calendar module's Google credential settings
+// (board.google) to the board file: every field as stored ("" clears the UI
+// value, back to the environment fallback), the client secret and the
+// static access token as set/clear fields (omitted or null keeps the
+// stored value; "" clears it — the stored secrets are masked on the board
+// surface and never echoed back). A save is a complete statement of the
+// section, the secrets excepted; the answer carries the saved board
+// (masked) and the integration status (the effective configuration, incl.
+// the Google credential mode and login state). Same exposure as the other
+// config endpoints: the dashboard itself has no login.
+func (s *Server) putConfigGoogle(c *gin.Context) {
+	var req config.GoogleSettingsBoard
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"service_account_file": "\u2026", "domain": "\u2026", "client_id": "\u2026", "client_secret": "\u2026" (omitted or null keeps the stored secret; "" clears it), "redirect_uri": "\u2026", "token_cache": "\u2026", "access_token": "\u2026" (omitted or null keeps the stored token; "" clears it), "endpoint": "\u2026"}`)
+		return
+	}
+	if err := s.cfg.SetGoogle(req); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_google"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"board":        s.boardJSON(),
+		"integrations": s.integrationsJSON(),
+	})
+}
+
+// putConfigHermes persists the Hermes module's connection settings
+// (board.hermes) to the board file: the chat connection fields ("" clears
+// the UI value, back to the environment fallback) and the auth value and
+// push token as set/clear fields (omitted or null keeps the stored value;
+// "" clears it — the stored secrets are masked on the board surface and
+// never echoed back). A save is a complete statement of the section, the
+// secrets excepted; the answer carries the saved board (masked) and the
+// integration status (the effective configuration). Same exposure as the
+// other config endpoints: the dashboard itself has no login.
+func (s *Server) putConfigHermes(c *gin.Context) {
+	var req config.HermesSettings
+	if err := c.ShouldBindJSON(&req); err != nil {
+		fail(c, http.StatusBadRequest, "bad_request",
+			`body must be JSON {"base_url": "http://hermes.example.com", "chat_path": "/chat/completions", "auth_header": "Authorization", "auth_value": "\u2026" (omitted or null keeps the stored value; "" clears it), "push_token": "\u2026" (omitted or null keeps the stored token; "" clears it)}`)
+		return
+	}
+	if err := s.cfg.SetHermes(req); err != nil {
+		status := http.StatusBadRequest
+		code := "bad_hermes"
+		if errors.Is(err, config.ErrNoBoardFile) {
+			status, code = http.StatusServiceUnavailable, "no_board_file"
+		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
+			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
+		}
+		fail(c, status, code, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"board":        s.boardJSON(),
+		"integrations": s.integrationsJSON(),
+	})
+}
+
 // putConfigImmich persists the Immich module's settings (board.immich) to
 // the board file: the server address (an empty address resolves to the
 // home-lab default), the API key (omitted or null keeps the stored key;
@@ -576,7 +672,8 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 // never echoed back), the source, the album, the media source
 // ("original" or "transcoded"), the interval, the shuffle, and the videos
 // mix. A save is a complete statement of the section (like the ha-embed
-// save), the key excepted; the answer carries the saved board (masked).
+// save), the key excepted; the answer carries the saved board (masked)
+// and the integration status (the effective configuration).
 // Same exposure as the other config endpoints: the dashboard itself has
 // no login.
 func (s *Server) putConfigImmich(c *gin.Context) {
@@ -597,7 +694,10 @@ func (s *Server) putConfigImmich(c *gin.Context) {
 		fail(c, status, code, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
+	c.JSON(http.StatusOK, gin.H{
+		"board":        s.boardJSON(),
+		"integrations": s.integrationsJSON(),
+	})
 }
 
 // --- calendars ----------------------------------------------------------

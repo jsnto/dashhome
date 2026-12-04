@@ -136,10 +136,96 @@ export interface ApiBoard {
   /** The dashboard's module state (opaque JSON, owned by the web
    *  frontend; absent on board files predating the module dashboard). */
   modules?: unknown
+  /** The Home Assistant module's connection settings (board.home_assistant;
+   *  masked: the token is never carried, only token_set. Absent on board
+   *  files that never saved the module's connection). */
+  home_assistant?: HomeAssistantSettings | null
+  /** The Calendar module's Google credential settings (board.google;
+   *  masked: the client secret and the static access token are never
+   *  carried, only their _set booleans). */
+  google?: GoogleSettings | null
+  /** The Hermes module's connection settings (board.hermes; masked: the
+   *  auth value and the push token are never carried, only their _set
+   *  booleans). */
+  hermes?: HermesSettings | null
   /** The Immich module's settings (board.immich; absent on board files
    *  predating the module — the effective settings are the defaults,
    *  including the home-lab default address). */
   immich?: ImmichSettings | null
+}
+
+/** The Home Assistant module's connection settings as the board surface
+ *  exposes them (masked): the server URL ("" = the .env value is active)
+ *  and whether a token is stored (the token itself never reaches the
+ *  browser). */
+export interface HomeAssistantSettings {
+  url: string
+  token_set?: boolean
+}
+
+/** The Calendar module's Google credential settings as the board surface
+ *  exposes them (masked): the non-secret credential fields ("" = the .env
+ *  value is active) and the set booleans of the secrets (the client
+ *  secret and the static access token never reach the browser).
+ *  Credential-mode precedence when several are set: static access token,
+ *  then service account, then the OAuth client. */
+export interface GoogleSettings {
+  service_account_file: string
+  domain: string
+  client_id: string
+  client_secret_set?: boolean
+  redirect_uri: string
+  token_cache: string
+  access_token_set?: boolean
+  endpoint: string
+}
+
+/** The Hermes module's connection settings as the board surface exposes
+ *  them (masked): the chat connection's non-secret fields ("" = the .env
+ *  values are active) and the set booleans of the secrets (the auth value
+ *  and the push token never reach the browser). */
+export interface HermesSettings {
+  base_url: string
+  chat_path: string
+  auth_header: string
+  auth_value_set?: boolean
+  push_token_set?: boolean
+}
+
+/** The Home Assistant module's connection save (PUT
+ *  /api/config/home-assistant): a complete statement of the section, the
+ *  token excepted (null/omitted keeps the stored token, "" clears it back
+ *  to the .env fallback, a value sets it). */
+export interface HomeAssistantSettingsUpdate {
+  url: string
+  token: string | null
+}
+
+/** The Calendar module's Google credential save (PUT
+ *  /api/config/google): a complete statement of the section, the secrets
+ *  excepted (null/omitted keeps the stored value, "" clears it back to
+ *  the .env fallback, a value sets it). */
+export interface GoogleSettingsUpdate {
+  service_account_file: string
+  domain: string
+  client_id: string
+  client_secret: string | null
+  redirect_uri: string
+  token_cache: string
+  access_token: string | null
+  endpoint: string
+}
+
+/** The Hermes module's connection save (PUT /api/config/hermes): a
+ *  complete statement of the section, the secrets excepted (null/omitted
+ *  keeps the stored value, "" clears it back to the .env fallback, a
+ *  value sets it). */
+export interface HermesSettingsUpdate {
+  base_url: string
+  chat_path: string
+  auth_header: string
+  auth_value: string | null
+  push_token: string | null
 }
 
 export interface ApiConfig {
@@ -156,72 +242,6 @@ export interface ApiConfig {
     hermes_push: boolean
     immich: boolean
   }
-}
-
-/** One field of the masked service-settings view (GET/PUT
- *  /api/config/services). Non-secret fields expose the value set in the
- *  settings UI and the .env fallback; secret fields expose only the set
- *  booleans — a secret value never reaches the browser. */
-export interface ServiceField {
-  /** The value set in the UI ("" = not set in the UI). Secrets: always "". */
-  value: string
-  /** The .env fallback value ("" = not set there). Secrets: always "". */
-  fallback: string
-  /** A value is set in the UI settings. */
-  set: boolean
-  /** A value is set in the .env fallback. */
-  fallback_set: boolean
-}
-
-/** The masked service settings, grouped per integration. */
-export interface ServiceSettings {
-  homeassistant: {
-    url: ServiceField
-    token: ServiceField
-  }
-  google: {
-    service_account_file: ServiceField
-    domain: ServiceField
-    client_id: ServiceField
-    client_secret: ServiceField
-    redirect_uri: ServiceField
-    token_cache: ServiceField
-    access_token: ServiceField
-    endpoint: ServiceField
-  }
-  hermes_chat: {
-    base_url: ServiceField
-    chat_path: ServiceField
-    auth_header: ServiceField
-    auth_value: ServiceField
-  }
-  hermes_push: {
-    token: ServiceField
-  }
-}
-
-/** A partial service-settings update (PUT /api/config/services). Omitted
- *  (null) fields keep their current UI value; an empty string clears the
- *  UI value back to the .env fallback. */
-export type ServiceSettingsUpdate = {
-  homeassistant?: { url?: string | null; token?: string | null }
-  google?: {
-    service_account_file?: string | null
-    domain?: string | null
-    client_id?: string | null
-    client_secret?: string | null
-    redirect_uri?: string | null
-    token_cache?: string | null
-    access_token?: string | null
-    endpoint?: string | null
-  }
-  hermes_chat?: {
-    base_url?: string | null
-    chat_path?: string | null
-    auth_header?: string | null
-    auth_value?: string | null
-  }
-  hermes_push?: { token?: string | null }
 }
 
 export interface CalendarInfo {

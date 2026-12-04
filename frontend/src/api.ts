@@ -5,10 +5,11 @@ import type {
   CalendarInfo,
   CalendarMode,
   ChatMessage,
+  GoogleSettingsUpdate,
   HABoardTile,
+  HermesSettingsUpdate,
+  HomeAssistantSettingsUpdate,
   ImmichSettings,
-  ServiceSettings,
-  ServiceSettingsUpdate,
 } from './types'
 
 /** A Home Assistant entity from GET /api/ha/entities. */
@@ -111,32 +112,47 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getConfig: () => request<ApiConfig>('/config'),
 
-  /**
-   * The masked service-settings view (GET /api/config/services): the
-   * settings-UI value and the .env fallback per field; secret fields
-   * (HA token, Google client secret / static access token, Hermes auth
-   * value, push token) carry only the set booleans — no secret value
-   * ever reaches the browser.
-   */
-  getServices: () =>
-    request<{ services: ServiceSettings }>('/config/services').then((b) => b.services),
-
-  /**
-   * Persist the service settings (PUT /api/config/services). Omitted
-   * (null) fields keep their current value; an empty string clears a
-   * field back to its .env fallback. Changes take effect on the next
-   * request — no restart. The answer carries the saved board (adopt it),
-   * the updated masked view (re-seed the forms) and the integration
-   * status (the effective configuration).
-   */
-  setServices: (update: ServiceSettingsUpdate) =>
-    request<{
-      board: ApiBoard
-      services: ServiceSettings
-      integrations: ApiConfig['integrations']
-    }>('/config/services', {
+  /** Persist the Home Assistant module's connection settings
+   *  (board.home_assistant) server-side: the server URL ("" clears it
+   *  back to the .env fallback) and the access token (a set/clear field:
+   *  the stored token never reaches the browser — null/omitted keeps it,
+   *  "" clears it, a value sets it). A save is a complete statement of
+   *  the section, the token excepted. The answer carries the saved board
+   *  (masked: adopt it) and the integration status (adopt it, so the
+   *  module's status dot goes fresh). */
+  setHomeAssistant: (settings: HomeAssistantSettingsUpdate) =>
+    request<{ board: ApiBoard; integrations: ApiConfig['integrations'] }>('/config/home-assistant', {
       method: 'PUT',
-      body: JSON.stringify(update),
+      body: JSON.stringify(settings),
+    }),
+
+  /** Persist the Calendar module's Google credential settings
+   *  (board.google) server-side: every credential field ("" clears it
+   *  back to the .env fallback), the client secret and the static access
+   *  token as set/clear fields (the stored secrets never reach the
+   *  browser — null/omitted keeps them, "" clears them, a value sets
+   *  them). A save is a complete statement of the section, the secrets
+   *  excepted. The answer carries the saved board (masked: adopt it) and
+   *  the integration status (adopt it, so the Google login state and
+   *  mode go fresh). */
+  setGoogle: (settings: GoogleSettingsUpdate) =>
+    request<{ board: ApiBoard; integrations: ApiConfig['integrations'] }>('/config/google', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+
+  /** Persist the Hermes module's connection settings (board.hermes)
+   *  server-side: the chat connection fields ("" clears them back to the
+   *  .env fallbacks) and the auth value and push token as set/clear
+   *  fields (the stored secrets never reach the browser — null/omitted
+   *  keeps them, "" clears them, a value sets them). A save is a complete
+   *  statement of the section, the secrets excepted. The answer carries
+   *  the saved board (masked: adopt it) and the integration status (adopt
+   *  it, so the chat and push status dots go fresh). */
+  setHermes: (settings: HermesSettingsUpdate) =>
+    request<{ board: ApiBoard; integrations: ApiConfig['integrations'] }>('/config/hermes', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
     }),
 
   /** Persist the UI polling interval (board.refresh_seconds) server-side. */
@@ -265,11 +281,12 @@ export const api = {
    * browser — null/omitted keeps it, "" clears it), the source, the
    * album, the interval, the shuffle, the videos mix. A save is a
    * complete statement of the section, the key excepted. The answer
-   * carries the saved board (masked: adopt it).
+   * carries the saved board (masked: adopt it) and the integration
+   * status (adopt it, so the module's status dot goes fresh).
    */
   setImmich: (settings: ImmichSettings) =>
-    request<{ board: ApiBoard }>('/config/immich', {
+    request<{ board: ApiBoard; integrations: ApiConfig['integrations'] }>('/config/immich', {
       method: 'PUT',
       body: JSON.stringify(settings),
-    }).then((b) => b.board),
+    }),
 }

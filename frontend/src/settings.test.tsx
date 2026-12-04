@@ -21,6 +21,24 @@ const fixtureConfig: ApiConfig = {
     views: { order: [], hidden: [], calendar_mode: 'month', sizes: {}, ha_tiles: [] },
     modules: null,
     ha_embed: null,
+    home_assistant: { url: 'https://ha.example.com', token_set: true },
+    google: {
+      service_account_file: '',
+      domain: '',
+      client_id: 'client@example.com',
+      client_secret_set: true,
+      redirect_uri: 'https://example.com/gcb',
+      token_cache: '/tmp/gcb-token.json',
+      access_token_set: false,
+      endpoint: '',
+    },
+    hermes: {
+      base_url: 'https://hermes.example.com',
+      chat_path: '/chat',
+      auth_header: 'Authorization',
+      auth_value_set: true,
+      push_token_set: false,
+    },
     immich: null,
   },
   integrations: {
@@ -80,7 +98,7 @@ function renderPageLive(initial: ApiConfig) {
 }
 
 /** Navigate the sidebar to a section. */
-function go(section: 'Appearance' | 'Modules' | 'Services' | 'Updates') {
+function go(section: 'Appearance' | 'Modules' | 'Updates') {
   fireEvent.click(screen.getByRole('button', { name: section }))
 }
 
@@ -100,8 +118,12 @@ const haEntity = {
 /** Stub the module-related endpoints against a mutable in-memory board:
  *  the modules section (stored verbatim), the views merge
  *  (calendar_mode / ha_tiles), the calendar list, the HA embed settings,
- *  the Immich settings, and the HA/Immich metadata the module configs
- *  fetch. The Immich stub mirrors the backend's contract: a save is a
+ *  the three modules' connection settings (board.home_assistant /
+ *  board.google / board.hermes, the secrets held server-side and masked
+ *  on every answer), the Immich settings, and the HA/Immich metadata the
+ *  module configs fetch. Every config-PUT answer carries the saved board
+ *  (masked) and the integration status (the backend's contract). The
+ *  Immich stub mirrors the backend's contract: a save is a
  *  complete section, the API key excepted (null/omitted keeps the stored
  *  key, "" clears it, a value sets it — the key itself is held
  *  server-side by the stub and masked on every answer, like the
@@ -121,10 +143,20 @@ function stubModuleApis(initial: ApiBoard) {
     ],
     'http://immich.local:2283': [{ id: 'b1', name: 'Beach', asset_count: 5 }],
   }
-  // The key the (server-side) backend holds: the board surface never
-  // exposes it, so the stub keeps it apart from the board.
+  // The secrets the (server-side) backend holds: the board surface never
+  // exposes them, so the stub keeps them apart from the board (seeded to
+  // match the fixture's set booleans).
   const initialKey = initial.immich?.api_key
   let immichKey = typeof initialKey === 'string' ? initialKey : ''
+  let haToken = initial.home_assistant?.token_set ? 'stored-ha-token' : ''
+  let googleClientSecret = initial.google?.client_secret_set ? 'stored-gs' : ''
+  let googleAccessToken = initial.google?.access_token_set ? 'stored-at' : ''
+  let hermesAuth = initial.hermes?.auth_value_set ? 'stored-av' : ''
+  let hermesPush = initial.hermes?.push_token_set ? 'stored-pt' : ''
+  // The integration status every config-PUT answer carries (the effective
+  // configuration after the save; the stub does not re-resolve it — the
+  // backend does, and the board-mask tests are the point).
+  const integrations: ApiConfig['integrations'] = { ...fixtureConfig.integrations }
   let albumsCalls = 0
   const savedImmichUrl = () => {
     const u = board.immich?.url
@@ -158,8 +190,49 @@ function stubModuleApis(initial: ApiBoard) {
         if (immichKey !== '') section.api_key_set = true
         board.immich = section as never
         responses.push({ url, immich: section })
+        return json({ board, integrations })
       }
-      return json({ board })
+      if (url === '/api/config/home-assistant') {
+        const b = body as { url?: unknown; token?: unknown }
+        if (typeof b.token === 'string') haToken = b.token
+        board.home_assistant = {
+          url: typeof b.url === 'string' ? b.url : '',
+          token_set: haToken !== '',
+        }
+        return json({ board, integrations })
+      }
+      if (url === '/api/config/google') {
+        const b = body as Record<string, unknown>
+        if (typeof b.client_secret === 'string') googleClientSecret = b.client_secret
+        if (typeof b.access_token === 'string') googleAccessToken = b.access_token
+        const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '')
+        board.google = {
+          service_account_file: s('service_account_file'),
+          domain: s('domain'),
+          client_id: s('client_id'),
+          client_secret_set: googleClientSecret !== '',
+          redirect_uri: s('redirect_uri'),
+          token_cache: s('token_cache'),
+          access_token_set: googleAccessToken !== '',
+          endpoint: s('endpoint'),
+        }
+        return json({ board, integrations })
+      }
+      if (url === '/api/config/hermes') {
+        const b = body as Record<string, unknown>
+        if (typeof b.auth_value === 'string') hermesAuth = b.auth_value
+        if (typeof b.push_token === 'string') hermesPush = b.push_token
+        const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '')
+        board.hermes = {
+          base_url: s('base_url'),
+          chat_path: s('chat_path'),
+          auth_header: s('auth_header'),
+          auth_value_set: hermesAuth !== '',
+          push_token_set: hermesPush !== '',
+        }
+        return json({ board, integrations })
+      }
+      return json({ board, integrations })
     }
     if (url === '/api/ha/entities') return json({ entities: [haEntity], total: 1 })
     if (url === '/api/ha/dashboards') {
@@ -208,7 +281,7 @@ describe('settings: page and sidebar', () => {
   it('opens on the Modules section and navigates the sections from the sidebar', () => {
     renderPage()
     // The sidebar lists every section.
-    for (const label of ['Appearance', 'Modules', 'Services', 'Updates']) {
+    for (const label of ['Appearance', 'Modules', 'Updates']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy()
     }
     // The Modules section is the default.
@@ -691,6 +764,173 @@ describe('settings: the Modules page', () => {
     const page = openModulePage('Home Assistant')
     await within(page).findByText(/Home Assistant is not configured/)
     expect(within(page).queryByRole('button', { name: 'Add tile' })).toBeNull()
+  })
+})
+
+describe('settings: the modules\u2019 connection settings', () => {
+  it('saves the Home Assistant connection (URL and token set/clear) from the module page', async () => {
+    const { board, calls } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    // The module's page: the Connection section seeds from the masked
+    // board section \u2014 the URL value, the token only as the set pill.
+    const page = openModulePage('Home Assistant')
+    expect(
+      (within(page).getByLabelText('Home Assistant server URL') as HTMLInputElement).value,
+    ).toBe('https://ha.example.com')
+    expect(within(page).getByText('Set')).toBeTruthy()
+
+    // Change the URL and enter a replacement token, then save: the body
+    // carries both (a complete statement of the section, the token
+    // excepted only when untouched), and the answer re-masks.
+    fireEvent.change(within(page).getByLabelText('Home Assistant server URL'), {
+      target: { value: 'https://ha2.example.com' },
+    })
+    fireEvent.change(within(page).getByLabelText('Home Assistant access token'), {
+      target: { value: 'token-2' },
+    })
+    fireEvent.click(within(page).getByRole('button', { name: 'Save connection' }))
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.url === '/api/config/home-assistant')?.body,
+      ).toEqual({ url: 'https://ha2.example.com', token: 'token-2' }),
+    )
+    await waitFor(() =>
+      expect(board.home_assistant).toEqual({
+        url: 'https://ha2.example.com',
+        token_set: true,
+      }),
+    )
+
+    // The stored token rides a later save untouched: the body's token is
+    // null (keep), the answer still reports it set.
+    fireEvent.change(within(page).getByLabelText('Home Assistant server URL'), {
+      target: { value: 'https://ha3.example.com' },
+    })
+    fireEvent.click(within(page).getByRole('button', { name: 'Save connection' }))
+    await waitFor(() =>
+      expect(
+        calls
+          .filter((c) => c.url === '/api/config/home-assistant')
+          .pop()?.body,
+      ).toEqual({ url: 'https://ha3.example.com', token: null }),
+    )
+
+    // Clear removes the stored token: the body's token is "" (clear), and
+    // the pill reports Not set once the answer is adopted.
+    fireEvent.click(within(page).getByRole('button', { name: 'Clear' }))
+    fireEvent.click(within(page).getByRole('button', { name: 'Save connection' }))
+    await waitFor(() =>
+      expect(board.home_assistant?.token_set).toBe(false),
+    )
+    await waitFor(() => expect(within(page).getByText('Not set')).toBeTruthy())
+    expect(
+      (
+        calls.filter((c) => c.url === '/api/config/home-assistant').pop()
+      )?.body).toEqual({ url: 'https://ha3.example.com', token: '' })
+  })
+
+  it('saves the Google credentials (secrets set/clear) from the module page', async () => {
+    const { board, calls } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Calendar')
+    // The credential fields seed from the stored values, and the status
+    // row carries the sign-in link (the fixture's Google is configured,
+    // awaiting the one-time sign-in).
+    expect(
+      (within(page).getByLabelText('OAuth client ID') as HTMLInputElement).value,
+    ).toBe('client@example.com')
+    expect(within(page).getByRole('link', { name: 'Sign-in required' })).toBeTruthy()
+    // The client secret shows only the set pill (no value).
+    expect(within(page).getByText('Set')).toBeTruthy()
+
+    // Change a credential and enter a replacement secret; the other
+    // secret stays untouched (its body value is null \u2014 keep).
+    fireEvent.change(within(page).getByLabelText('OAuth client ID'), {
+      target: { value: 'client2@example.com' },
+    })
+    fireEvent.change(within(page).getByLabelText('OAuth client secret'), {
+      target: { value: 'secret-2' },
+    })
+    fireEvent.click(
+      within(page).getByRole('button', { name: 'Save Google credentials' }),
+    )
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === '/api/config/google')?.body).toEqual({
+        service_account_file: '',
+        domain: '',
+        client_id: 'client2@example.com',
+        client_secret: 'secret-2',
+        redirect_uri: 'https://example.com/gcb',
+        token_cache: '/tmp/gcb-token.json',
+        access_token: null,
+        endpoint: '',
+      }),
+    )
+    await waitFor(() =>
+      expect(board.google).toMatchObject({
+        client_id: 'client2@example.com',
+        client_secret_set: true,
+        access_token_set: false,
+      }),
+    )
+  })
+
+  it('saves the Hermes connection (the chat fields and the two secrets) from the module page', async () => {
+    const { board, calls } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Hermes')
+    // The fields seed from the masked board section; the secrets show
+    // only the set pills (the fixture: auth stored, push not); the
+    // status dots report both connections (the fixture: both off).
+    expect(
+      (within(page).getByLabelText('Hermes API base URL') as HTMLInputElement).value,
+    ).toBe('https://hermes.example.com')
+    expect(
+      (within(page).getByLabelText('Hermes chat path') as HTMLInputElement).value,
+    ).toBe('/chat')
+    // The status dots report both connections (the fixture: both off) —
+    // scoped to their rows (the module-page header carries its own
+    // module-state dot).
+    const rowOf = (label: string) =>
+      within(page).getByText(label).closest('.settings-row') as HTMLElement
+    expect(within(rowOf('Chat status')).getByText('Not configured')).toBeTruthy()
+    expect(within(rowOf('Push status')).getByText('Not configured')).toBeTruthy()
+
+    // Change the base URL and enter a new auth value and push token,
+    // then save: the body carries all five fields (a complete
+    // statement of the section, the secrets excepted only when
+    // untouched), and the answer re-masks.
+    fireEvent.change(within(page).getByLabelText('Hermes API base URL'), {
+      target: { value: 'https://hermes2.example.com' },
+    })
+    fireEvent.change(within(page).getByLabelText('Hermes auth value'), {
+      target: { value: 'auth-2' },
+    })
+    fireEvent.change(within(page).getByLabelText('Hermes push token'), {
+      target: { value: 'push-2' },
+    })
+    fireEvent.click(within(page).getByRole('button', { name: 'Save connection' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === '/api/config/hermes')?.body).toEqual({
+        base_url: 'https://hermes2.example.com',
+        chat_path: '/chat',
+        auth_header: 'Authorization',
+        auth_value: 'auth-2',
+        push_token: 'push-2',
+      }),
+    )
+    await waitFor(() =>
+      expect(board.hermes).toEqual({
+        base_url: 'https://hermes2.example.com',
+        chat_path: '/chat',
+        auth_header: 'Authorization',
+        auth_value_set: true,
+        push_token_set: true,
+      }),
+    )
   })
 })
 

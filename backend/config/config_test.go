@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -1472,14 +1471,19 @@ func TestSetGridDirectoryPathIsNotWritable(t *testing.T) {
 	}
 }
 
-// --- service settings (board.services): UI > env > default ----------------
+// --- module connection settings (board.home_assistant / board.google /
+// --- board.hermes): UI > env > default ----------------
 //
-// The settings screen persists the service configuration to the board file
-// (board.services). Every field resolves on use: the UI value wins, the
+// The modules' settings pages persist the connection settings to the board
+// file, one section per module (board.home_assistant, board.google,
+// board.hermes). Every field resolves on use: the UI value wins, the
 // environment value is the fallback, and the documented default applies
-// last. The tests below pin that chain per service group.
+// last. The tests below pin that chain per module section, the set/clear
+// secret semantics, and the migration of the retired board.services
+// section (a board file written in the old shape loads and behaves
+// identically, with no configured value lost).
 
-func servicesCfg(t *testing.T, content string) (*Config, string) {
+func boardCfg(t *testing.T, content string) (*Config, string) {
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dashhome.json")
@@ -1497,25 +1501,23 @@ func servicesCfg(t *testing.T, content string) (*Config, string) {
 	return cfg, file
 }
 
-func svcStrPtr(s string) *string { return &s }
-
-func TestServicesPrecedenceHomeAssistant(t *testing.T) {
+func TestHomeAssistantSettingsPrecedence(t *testing.T) {
 	cases := []struct {
 		name, envURL, envTok, board string
 		wantURL, wantTok            string
 	}{
 		{"neither set", "", "", "", "", ""},
 		{"env only", "https://env.local", "env-tok", "", "https://env.local", "env-tok"},
-		{"ui only", "", "", `{"services":{"homeassistant":{"url":"https://ui.local","token":"ui-tok"}}}`, "https://ui.local", "ui-tok"},
-		{"ui wins over env", "https://env.local", "env-tok", `{"services":{"homeassistant":{"url":"https://ui.local","token":"ui-tok"}}}`, "https://ui.local", "ui-tok"},
-		{"per field: ui url, env token", "https://env.local", "env-tok", `{"services":{"homeassistant":{"url":"https://ui.local"}}}`, "https://ui.local", "env-tok"},
-		{"empty ui fields fall back to env", "https://env.local", "env-tok", `{"services":{"homeassistant":{"url":"","token":""}}}`, "https://env.local", "env-tok"},
+		{"ui only", "", "", `{"home_assistant":{"url":"https://ui.local","token":"ui-tok"}}`, "https://ui.local", "ui-tok"},
+		{"ui wins over env", "https://env.local", "env-tok", `{"home_assistant":{"url":"https://ui.local","token":"ui-tok"}}`, "https://ui.local", "ui-tok"},
+		{"per field: ui url, env token", "https://env.local", "env-tok", `{"home_assistant":{"url":"https://ui.local"}}`, "https://ui.local", "env-tok"},
+		{"empty ui fields fall back to env", "https://env.local", "env-tok", `{"home_assistant":{"url":"","token":""}}`, "https://env.local", "env-tok"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOMEASSISTANT_URL", tc.envURL)
 			t.Setenv("HOMEASSISTANT_TOKEN", tc.envTok)
-			cfg, _ := servicesCfg(t, tc.board)
+			cfg, _ := boardCfg(t, tc.board)
 			gotURL, gotTok := cfg.HASettings()
 			if gotURL != tc.wantURL || gotTok != tc.wantTok {
 				t.Errorf("HASettings = (%q, %q), want (%q, %q)", gotURL, gotTok, tc.wantURL, tc.wantTok)
@@ -1527,8 +1529,8 @@ func TestServicesPrecedenceHomeAssistant(t *testing.T) {
 	}
 }
 
-func TestServicesPrecedenceHermesChat(t *testing.T) {
-	const board = `{"services":{"hermes_chat":{"base_url":"https://ui.local","chat_path":"/v1/chat","auth_header":"X-Ui-Key","auth_value":"ui-key"}}}`
+func TestHermesChatSettingsPrecedence(t *testing.T) {
+	const board = `{"hermes":{"base_url":"https://ui.local","chat_path":"/v1/chat","auth_header":"X-Ui-Key","auth_value":"ui-key"}}`
 	cases := []struct {
 		name                                      string
 		envBase, envPath, envHeader, envValue     string
@@ -1566,7 +1568,7 @@ func TestServicesPrecedenceHermesChat(t *testing.T) {
 		{
 			name:       "per field: ui auth value, env url, default path/header",
 			envBase:    "https://env.local",
-			board:      `{"services":{"hermes_chat":{"auth_value":"ui-key"}}}`,
+			board:      `{"hermes":{"auth_value":"ui-key"}}`,
 			wantBase:   "https://env.local",
 			wantPath:   "/chat/completions",
 			wantHeader: "Authorization",
@@ -1579,7 +1581,7 @@ func TestServicesPrecedenceHermesChat(t *testing.T) {
 			t.Setenv("HERMES_CHAT_PATH", tc.envPath)
 			t.Setenv("HERMES_AUTH_HEADER", tc.envHeader)
 			t.Setenv("HERMES_AUTH_VALUE", tc.envValue)
-			cfg, _ := servicesCfg(t, tc.board)
+			cfg, _ := boardCfg(t, tc.board)
 			gotBase, gotPath, gotHeader, gotValue := cfg.HermesChatSettings()
 			if gotBase != tc.wantBase || gotPath != tc.wantPath || gotHeader != tc.wantHeader || gotValue != tc.wantValue {
 				t.Errorf("HermesChatSettings = (%q, %q, %q, %q), want (%q, %q, %q, %q)",
@@ -1592,12 +1594,12 @@ func TestServicesPrecedenceHermesChat(t *testing.T) {
 	}
 }
 
-func TestServicesPrecedenceGoogle(t *testing.T) {
-	const board = `{"services":{"google":{
+func TestGoogleSettingsPrecedence(t *testing.T) {
+	const board = `{"google":{
 		"service_account_file":"./ui-sa.json","domain":"ui@workspace.com",
 		"client_id":"ui-client","client_secret":"ui-secret","redirect_uri":"https://ui/cb",
 		"token_cache":"./ui-token.json","access_token":"ui-ya29","endpoint":"https://ui.api"
-	}}}`
+	}}`
 	setEnv := func(t *testing.T, prefix string) {
 		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", prefix+"sa.json")
 		t.Setenv("GOOGLE_DOMAIN", prefix+"@workspace.com")
@@ -1637,7 +1639,7 @@ func TestServicesPrecedenceGoogle(t *testing.T) {
 		for _, k := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_DOMAIN", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "GOOGLE_TOKEN_CACHE", "GOOGLE_ACCESS_TOKEN", "GOOGLE_API_ENDPOINT"} {
 			t.Setenv(k, "")
 		}
-		cfg, _ := servicesCfg(t, "")
+		cfg, _ := boardCfg(t, "")
 		g := cfg.GoogleSettings()
 		if g != (GoogleConfig{TokenCache: filepath.Join(cfg.DataDir, "google-token.json")}) {
 			t.Errorf("GoogleSettings = %+v, want only the default token cache", g)
@@ -1646,7 +1648,7 @@ func TestServicesPrecedenceGoogle(t *testing.T) {
 
 	t.Run("env only", func(t *testing.T) {
 		setEnv(t, "env")
-		cfg, _ := servicesCfg(t, "")
+		cfg, _ := boardCfg(t, "")
 		want := envSettings()
 		if got := cfg.GoogleSettings(); got != want {
 			t.Errorf("GoogleSettings = %+v, want %+v", got, want)
@@ -1655,7 +1657,7 @@ func TestServicesPrecedenceGoogle(t *testing.T) {
 
 	t.Run("ui wins over env per field", func(t *testing.T) {
 		setEnv(t, "env")
-		cfg, _ := servicesCfg(t, board)
+		cfg, _ := boardCfg(t, board)
 		want := uiSettings()
 		if got := cfg.GoogleSettings(); got != want {
 			t.Errorf("GoogleSettings = %+v, want %+v", got, want)
@@ -1663,19 +1665,20 @@ func TestServicesPrecedenceGoogle(t *testing.T) {
 	})
 }
 
-func TestServicesPrecedencePush(t *testing.T) {
+func TestPushTokenPrecedence(t *testing.T) {
 	cases := []struct {
 		name, envTok, board, want string
 	}{
 		{"neither set", "", "", ""},
 		{"env only", "env-push", "", "env-push"},
-		{"ui only", "", `{"services":{"hermes_push":{"token":"ui-push"}}}`, "ui-push"},
-		{"ui wins over env", "env-push", `{"services":{"hermes_push":{"token":"ui-push"}}}`, "ui-push"},
+		{"ui only", "", `{"hermes":{"push_token":"ui-push"}}`, "ui-push"},
+		{"ui wins over env", "env-push", `{"hermes":{"push_token":"ui-push"}}`, "ui-push"},
+		{"empty ui field falls back to env", "env-push", `{"hermes":{"push_token":""}}`, "env-push"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HERMES_PUSH_TOKEN", tc.envTok)
-			cfg, _ := servicesCfg(t, tc.board)
+			cfg, _ := boardCfg(t, tc.board)
 			if got := cfg.PushTokenEffective(); got != tc.want {
 				t.Errorf("PushTokenEffective = %q, want %q", got, tc.want)
 			}
@@ -1686,23 +1689,143 @@ func TestServicesPrecedencePush(t *testing.T) {
 	}
 }
 
-func TestSetServicesRoundTrip(t *testing.T) {
+// --- the retired services section: migration ----------------
+//
+// A board file written before the per-module settings sections (the old
+// board.services shape) loads and behaves identically: every configured
+// value is migrated into its module's section on load, the effective
+// settings (UI > env > default) resolve from there, and a later board
+// write persists the migrated value in the new section (the legacy
+// section drops from the file, nothing is lost).
+
+func TestLegacyServicesSectionMigratesToModuleSections(t *testing.T) {
+	// The old shape: UI values in board.services, environment fallbacks
+	// for the rest.
+	old := `{"refresh_seconds": 30, "services":{
+		"homeassistant":{"url":"https://ui-ha.local","token":"ui-ha-tok"},
+		"google":{"client_id":"ui-client","client_secret":"ui-gsecret","token_cache":"./ui-token.json"},
+		"hermes_chat":{"base_url":"https://ui.hermes","auth_value":"ui-hkey"},
+		"hermes_push":{"token":"ui-push"}
+	}}`
+	t.Setenv("HOMEASSISTANT_URL", "https://env-ha.local")
+	t.Setenv("HERMES_BASE_URL", "https://env.hermes")
+	t.Setenv("HERMES_CHAT_PATH", "/chat/completions")
+	t.Setenv("HERMES_AUTH_HEADER", "Authorization")
+	cfg, file := boardCfg(t, old)
+
+	// The effective settings resolve from the migrated sections, exactly
+	// as the old shape resolved them (UI value over the environment).
+	if url, tok := cfg.HASettings(); url != "https://ui-ha.local" || tok != "ui-ha-tok" {
+		t.Errorf("HASettings = (%q, %q), want the migrated UI values", url, tok)
+	}
+	if base, _, header, value := cfg.HermesChatSettings();
+		base != "https://ui.hermes" || header != "Authorization" || value != "ui-hkey" {
+		t.Errorf("HermesChatSettings = (%q, %q, %q), want the migrated UI values", base, header, value)
+	}
+	if got := cfg.PushTokenEffective(); got != "ui-push" {
+		t.Errorf("PushTokenEffective = %q, want the migrated ui-push", got)
+	}
+	g := cfg.GoogleSettings()
+	if g.ClientID != "ui-client" || g.ClientSecret != "ui-gsecret" || g.TokenCache != "./ui-token.json" {
+		t.Errorf("GoogleSettings = %+v, want the migrated UI values", g)
+	}
+
+	// The migrated values sit in the module's sections in memory.
+	if ha := cfg.BoardSnapshot().HomeAssistant; ha == nil || ha.URL != "https://ui-ha.local" || ha.Token == nil || *ha.Token != "ui-ha-tok" {
+		t.Errorf("board.home_assistant = %+v, want the migrated values", ha)
+	}
+	if h := cfg.BoardSnapshot().Hermes; h == nil || h.BaseURL != "https://ui.hermes" || h.PushToken == nil || *h.PushToken != "ui-push" {
+		t.Errorf("board.hermes = %+v, want the migrated values", h)
+	}
+
+	// A board write persists the migrated value in the new section and
+	// drops the legacy section (the values are not lost: they are in the
+	// new section now).
+	if err := cfg.SetRefreshSeconds(45); err != nil {
+		t.Fatalf("SetRefreshSeconds: %v", err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"services"`) {
+		t.Errorf("board file still carries the legacy services section: %s", data)
+	}
+	var b Board
+	if err := json.Unmarshal(data, &b); err != nil {
+		t.Fatalf("parse board file: %v (%s)", err, data)
+	}
+	if b.HomeAssistant == nil || b.HomeAssistant.URL != "https://ui-ha.local" ||
+		b.Hermes == nil || b.Hermes.PushToken == nil || *b.Hermes.PushToken != "ui-push" ||
+		b.Google == nil || b.Google.ClientID != "ui-client" {
+		t.Errorf("migrated sections missing from board file: %s", data)
+	}
+	if b.RefreshSeconds != 45 {
+		t.Errorf("other board fields not preserved: %+v", b)
+	}
+}
+
+func TestLegacyServicesMigrationNewSectionWins(t *testing.T) {
+	// When both layers hold a value (a hand-edited file), the new
+	// section's value wins: it was written by the module's settings,
+	// more recently than the legacy section.
+	board := `{"home_assistant":{"url":"https://new.local"},
+		"services":{"homeassistant":{"url":"https://old.local","token":"old-tok"}}}`
+	cfg, _ := boardCfg(t, board)
+	if url, tok := cfg.HASettings(); url != "https://new.local" || tok != "old-tok" {
+		t.Errorf("HASettings = (%q, %q), want the new section's url over the legacy one", url, tok)
+	}
+}
+
+func TestLegacyServicesMigrationEmptyValuesLeaveNoTrace(t *testing.T) {
+	// A legacy section whose values are all empty migrates nothing and
+	// leaves no empty section behind.
+	cfg, _ := boardCfg(t, `{"services":{"homeassistant":{"url":"","token":""},"hermes_push":{"token":""}}}`)
+	if ha := cfg.BoardSnapshot().HomeAssistant; ha != nil {
+		t.Errorf("board.home_assistant = %+v, want absent", ha)
+	}
+	if h := cfg.BoardSnapshot().Hermes; h != nil {
+		t.Errorf("board.hermes = %+v, want absent", h)
+	}
+	if url, tok := cfg.HASettings(); url != "" || tok != "" {
+		t.Errorf("HASettings = (%q, %q), want empty", url, tok)
+	}
+}
+
+// TestLegacyServicesMigrationReloadStable pins that a migrated board file
+// (the new shape, no services section) reloads to the same effective
+// settings: the migration is idempotent end to end.
+func TestLegacyServicesMigrationReloadStable(t *testing.T) {
+	old := `{"services":{"hermes_chat":{"base_url":"https://ui.hermes"}}}`
+	cfg, file := boardCfg(t, old)
+	// Force the migration to persist through a write.
+	if err := cfg.SetRefreshSeconds(30); err != nil {
+		t.Fatalf("SetRefreshSeconds: %v", err)
+	}
+	cfg2, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if base, _, _, _ := cfg2.HermesChatSettings(); base != "https://ui.hermes" {
+		t.Errorf("reloaded base url = %q, want https://ui.hermes", base)
+	}
+	_ = file
+}
+
+// --- the module connection settings' saves ----------------
+
+func TestSetHomeAssistantRoundTrip(t *testing.T) {
 	t.Setenv("HOMEASSISTANT_URL", "https://env.local")
 	t.Setenv("HOMEASSISTANT_TOKEN", "env-tok")
-	cfg, file := servicesCfg(t, `{"refresh_seconds": 30}`)
+	cfg, file := boardCfg(t, `{"refresh_seconds": 30}`)
 
-	// Set two groups partially; the other groups stay absent.
-	if err := cfg.SetServices(&ServicesUpdate{
-		HomeAssistant: &ServiceHomeAssistantUpdate{URL: svcStrPtr("https://ui.local"), Token: svcStrPtr("ui-tok")},
-		HermesPush:    &ServiceHermesPushUpdate{Token: svcStrPtr("push-ui")},
-	}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+	// A save is a complete statement of the section, the token excepted:
+	// the token set, everything else as given.
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://ui.local", Token: strPtr("ui-tok")}); err != nil {
+		t.Fatalf("SetHomeAssistant: %v", err)
 	}
 	if url, tok := cfg.HASettings(); url != "https://ui.local" || tok != "ui-tok" {
-		t.Errorf("HASettings = (%q, %q), want the UI values", url, tok)
-	}
-	if tok := cfg.PushTokenEffective(); tok != "push-ui" {
-		t.Errorf("PushTokenEffective = %q, want push-ui", tok)
+		t.Errorf("HASettings = (%q, %q), want the saved values", url, tok)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -1715,31 +1838,34 @@ func TestSetServicesRoundTrip(t *testing.T) {
 	if b.RefreshSeconds != 30 {
 		t.Errorf("other board fields not preserved: %+v", b)
 	}
-	if b.Services == nil || b.Services.HomeAssistant == nil ||
-		b.Services.HomeAssistant.URL != "https://ui.local" || b.Services.HomeAssistant.Token != "ui-tok" ||
-		b.Services.HermesPush == nil || b.Services.HermesPush.Token != "push-ui" ||
-		b.Services.Google != nil || b.Services.HermesChat != nil {
-		t.Errorf("board file services = %+v (%s)", b.Services, data)
+	if b.HomeAssistant == nil || b.HomeAssistant.URL != "https://ui.local" ||
+		b.HomeAssistant.Token == nil || *b.HomeAssistant.Token != "ui-tok" {
+		t.Errorf("board file home_assistant = %+v (%s)", b.HomeAssistant, data)
 	}
 
-	// A partial update keeps the untouched fields and groups.
-	if err := cfg.SetServices(&ServicesUpdate{HomeAssistant: &ServiceHomeAssistantUpdate{Token: svcStrPtr("ui-tok-2")}}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+	// A token omitted from the save keeps the stored one.
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://ui.local"}); err != nil {
+		t.Fatalf("SetHomeAssistant: %v", err)
 	}
-	if url, tok := cfg.HASettings(); url != "https://ui.local" || tok != "ui-tok-2" {
-		t.Errorf("HASettings = (%q, %q), want url kept and token updated", url, tok)
-	}
-	if tok := cfg.PushTokenEffective(); tok != "push-ui" {
-		t.Errorf("push token = %q, want unchanged", tok)
+	if url, tok := cfg.HASettings(); url != "https://ui.local" || tok != "ui-tok" {
+		t.Errorf("HASettings = (%q, %q), want the kept token", url, tok)
 	}
 
-	// An empty string clears the UI value: the environment fallback comes
+	// An empty token clears it: the environment fallback comes back.
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://ui.local", Token: strPtr("")}); err != nil {
+		t.Fatalf("SetHomeAssistant: %v", err)
+	}
+	if url, tok := cfg.HASettings(); url != "https://ui.local" || tok != "env-tok" {
+		t.Errorf("HASettings = (%q, %q), want the env token after the clear", url, tok)
+	}
+
+	// An empty url clears the UI value: the environment fallback comes
 	// back.
-	if err := cfg.SetServices(&ServicesUpdate{HomeAssistant: &ServiceHomeAssistantUpdate{URL: svcStrPtr("")}}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{}); err != nil {
+		t.Fatalf("SetHomeAssistant: %v", err)
 	}
-	if url, tok := cfg.HASettings(); url != "https://env.local" || tok != "ui-tok-2" {
-		t.Errorf("HASettings = (%q, %q), want env url and UI token", url, tok)
+	if url, _ := cfg.HASettings(); url != "https://env.local" {
+		t.Errorf("HASettings url = %q, want the env fallback after the clear", url)
 	}
 
 	// A reload agrees with the in-memory state.
@@ -1747,76 +1873,143 @@ func TestSetServicesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if url, tok := cfg2.HASettings(); url != "https://env.local" || tok != "ui-tok-2" {
+	if url, tok := cfg2.HASettings(); url != "https://env.local" || tok != "env-tok" {
 		t.Errorf("reloaded HASettings = (%q, %q)", url, tok)
 	}
-	if tok := cfg2.PushTokenEffective(); tok != "push-ui" {
-		t.Errorf("reloaded push token = %q", tok)
-	}
 }
 
-func TestSetServicesUnchangedValueIsANoop(t *testing.T) {
-	cfg, file := servicesCfg(t, "")
-	if err := cfg.SetServices(&ServicesUpdate{HermesPush: &ServiceHermesPushUpdate{Token: svcStrPtr("push-ui")}}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+func TestSetGoogleRoundTrip(t *testing.T) {
+	t.Setenv("GOOGLE_CLIENT_ID", "env-client")
+	t.Setenv("GOOGLE_CLIENT_SECRET", "env-secret")
+	t.Setenv("GOOGLE_ACCESS_TOKEN", "")
+	cfg, file := boardCfg(t, `{"refresh_seconds": 30}`)
+
+	if err := cfg.SetGoogle(GoogleSettingsBoard{
+		ServiceAccountFile: "./ui-sa.json",
+		ClientID:           "ui-client",
+		ClientSecret:       strPtr("ui-secret"),
+	}); err != nil {
+		t.Fatalf("SetGoogle: %v", err)
 	}
-	before, err := os.ReadFile(file)
+	g := cfg.GoogleSettings()
+	if g.ServiceAccountFile != "./ui-sa.json" || g.ClientID != "ui-client" || g.ClientSecret != "ui-secret" {
+		t.Errorf("GoogleSettings = %+v, want the saved values", g)
+	}
+	data, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Re-setting the same value must not change the stored content.
-	if err := cfg.SetServices(&ServicesUpdate{HermesPush: &ServiceHermesPushUpdate{Token: svcStrPtr("push-ui")}}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+	if !strings.Contains(string(data), `"google"`) {
+		t.Errorf("board file missing the google section: %s", data)
 	}
-	after, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
+
+	// An omitted secret keeps the stored one; an empty one clears it.
+	if err := cfg.SetGoogle(GoogleSettingsBoard{
+		ServiceAccountFile: "./ui-sa.json",
+		ClientID:           "ui-client",
+		AccessToken:        strPtr("ui-ya29"),
+	}); err != nil {
+		t.Fatalf("SetGoogle: %v", err)
 	}
-	if !bytes.Equal(before, after) {
-		t.Errorf("unchanged update altered the board file: %s -> %s", before, after)
+	g = cfg.GoogleSettings()
+	if g.ClientSecret != "ui-secret" || g.AccessToken != "ui-ya29" {
+		t.Errorf("GoogleSettings = %+v, want the kept secret and the new token", g)
 	}
-	// Pin that the unchanged update wrote nothing at all: make the board
-	// file impossible to replace, and the same-value update must still
-	// succeed (a write would fail with ErrBoardFileNotWritable).
-	if err := os.Rename(file, file+".orig"); err != nil {
-		t.Fatal(err)
+	if err := cfg.SetGoogle(GoogleSettingsBoard{
+		ServiceAccountFile: "./ui-sa.json",
+		ClientID:           "ui-client",
+		AccessToken:        strPtr(""),
+	}); err != nil {
+		t.Fatalf("SetGoogle: %v", err)
 	}
-	if err := os.Mkdir(file, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetServices(&ServicesUpdate{HermesPush: &ServiceHermesPushUpdate{Token: svcStrPtr("push-ui")}}); err != nil {
-		t.Errorf("unchanged update with an unwritable board file = %v, want a no-op success", err)
+	if g := cfg.GoogleSettings(); g.AccessToken != "" {
+		t.Errorf("access token = %q, want cleared (env fallback active)", g.AccessToken)
 	}
 }
 
-func TestSetServicesNoBoardFile(t *testing.T) {
+func TestSetHermesRoundTrip(t *testing.T) {
+	t.Setenv("HERMES_BASE_URL", "https://env.hermes")
+	t.Setenv("HERMES_AUTH_VALUE", "env-key")
+	t.Setenv("HERMES_PUSH_TOKEN", "env-push")
+	cfg, _ := boardCfg(t, `{"refresh_seconds": 30}`)
+
+	if err := cfg.SetHermes(HermesSettings{
+		BaseURL:   "https://ui.hermes",
+		ChatPath:  "/v1/chat",
+		AuthValue: strPtr("ui-key"),
+	}); err != nil {
+		t.Fatalf("SetHermes: %v", err)
+	}
+	if base, path, _, value := cfg.HermesChatSettings();
+		base != "https://ui.hermes" || path != "/v1/chat" || value != "ui-key" {
+		t.Errorf("HermesChatSettings = (%q, %q, %q), want the saved values", base, path, value)
+	}
+	if got := cfg.PushTokenEffective(); got != "env-push" {
+		t.Errorf("PushTokenEffective = %q, want the env fallback (the push token was not in the save)", got)
+	}
+
+	// The push token set; the chat fields empty (a plain field is a
+	// complete statement: empty = the environment fallback), while the
+	// omitted auth value keeps the stored one (a secret is set/clear).
+	if err := cfg.SetHermes(HermesSettings{PushToken: strPtr("ui-push")}); err != nil {
+		t.Fatalf("SetHermes: %v", err)
+	}
+	if base, _, _, value := cfg.HermesChatSettings(); base != "https://env.hermes" || value != "ui-key" {
+		t.Errorf("HermesChatSettings = (%q, %q), want the env base url and the kept auth value", base, value)
+	}
+	if got := cfg.PushTokenEffective(); got != "ui-push" {
+		t.Errorf("PushTokenEffective = %q, want ui-push", got)
+	}
+
+	// An omitted secret keeps the stored value; an empty one clears it.
+	if err := cfg.SetHermes(HermesSettings{BaseURL: "https://ui.hermes"}); err != nil {
+		t.Fatalf("SetHermes: %v", err)
+	}
+	if got := cfg.PushTokenEffective(); got != "ui-push" {
+		t.Errorf("PushTokenEffective = %q, want the kept token", got)
+	}
+	if err := cfg.SetHermes(HermesSettings{BaseURL: "https://ui.hermes", PushToken: strPtr("")}); err != nil {
+		t.Fatalf("SetHermes: %v", err)
+	}
+	if got := cfg.PushTokenEffective(); got != "env-push" {
+		t.Errorf("PushTokenEffective = %q, want the env fallback after the clear", got)
+	}
+}
+
+func TestSetModuleSettingsNoBoardFile(t *testing.T) {
 	cfg := &Config{}
-	if err := cfg.SetServices(&ServicesUpdate{}); !errors.Is(err, ErrNoBoardFile) {
-		t.Errorf("err = %v, want ErrNoBoardFile", err)
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{}); !errors.Is(err, ErrNoBoardFile) {
+		t.Errorf("SetHomeAssistant err = %v, want ErrNoBoardFile", err)
+	}
+	if err := cfg.SetGoogle(GoogleSettingsBoard{}); !errors.Is(err, ErrNoBoardFile) {
+		t.Errorf("SetGoogle err = %v, want ErrNoBoardFile", err)
+	}
+	if err := cfg.SetHermes(HermesSettings{}); !errors.Is(err, ErrNoBoardFile) {
+		t.Errorf("SetHermes err = %v, want ErrNoBoardFile", err)
 	}
 }
 
-func TestSetServicesDirectoryPathIsNotWritable(t *testing.T) {
+func TestSetModuleSettingsDirectoryPathIsNotWritable(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dashhome.json")
 	if err := os.Mkdir(file, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &Config{BoardFile: file}
-	if err := cfg.SetServices(&ServicesUpdate{HermesPush: &ServiceHermesPushUpdate{Token: svcStrPtr("x")}}); !errors.Is(err, ErrBoardFileNotWritable) {
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://ui.local"}); !errors.Is(err, ErrBoardFileNotWritable) {
 		t.Fatalf("err = %v, want ErrBoardFileNotWritable", err)
 	}
-	if tok := cfg.PushTokenEffective(); tok != "" {
-		t.Errorf("in-memory push token = %q, want unchanged", tok)
+	if url, _ := cfg.HASettings(); url != "" {
+		t.Errorf("in-memory HA url = %q, want unchanged", url)
 	}
 }
 
-// A failed write (the board file becomes unreadable-to-replace mid-update)
-// must leave the in-memory board and the effective settings untouched.
-func TestSetServicesFailedWriteLeavesStateUntouched(t *testing.T) {
-	cfg, file := servicesCfg(t, "")
-	if err := cfg.SetServices(&ServicesUpdate{HomeAssistant: &ServiceHomeAssistantUpdate{URL: svcStrPtr("https://ui.local")}}); err != nil {
-		t.Fatalf("SetServices: %v", err)
+// A failed write must leave the in-memory board and the effective
+// settings untouched.
+func TestSetModuleSettingsFailedWriteLeavesStateUntouched(t *testing.T) {
+	cfg, file := boardCfg(t, "")
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://ui.local"}); err != nil {
+		t.Fatalf("SetHomeAssistant: %v", err)
 	}
 	// Make the next write fail: the board file's directory is read-only.
 	// (Rename would succeed, so replace the file with a directory instead.)
@@ -1826,77 +2019,10 @@ func TestSetServicesFailedWriteLeavesStateUntouched(t *testing.T) {
 	if err := os.Mkdir(file, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetServices(&ServicesUpdate{HomeAssistant: &ServiceHomeAssistantUpdate{URL: svcStrPtr("https://other.local")}}); !errors.Is(err, ErrBoardFileNotWritable) {
+	if err := cfg.SetHomeAssistant(HomeAssistantSettings{URL: "https://other.local"}); !errors.Is(err, ErrBoardFileNotWritable) {
 		t.Fatalf("err = %v, want ErrBoardFileNotWritable", err)
 	}
 	if url, _ := cfg.HASettings(); url != "https://ui.local" {
 		t.Errorf("in-memory HA url = %q, want the previous value", url)
-	}
-}
-
-// TestServicesViewMasksSecrets pins the exposure contract: non-secret
-// fields carry the UI value and the environment fallback; secret fields
-// carry only the set booleans — never a value, from either layer.
-func TestServicesViewMasksSecrets(t *testing.T) {
-	t.Setenv("HOMEASSISTANT_URL", "https://env.local")
-	t.Setenv("HOMEASSISTANT_TOKEN", "env-ha-secret")
-	t.Setenv("HERMES_BASE_URL", "https://env.hermes")
-	t.Setenv("HERMES_AUTH_VALUE", "env-hermes-secret")
-	t.Setenv("HERMES_PUSH_TOKEN", "env-push-secret")
-	t.Setenv("GOOGLE_CLIENT_ID", "env-client")
-	t.Setenv("GOOGLE_CLIENT_SECRET", "env-google-secret")
-	cfg, _ := servicesCfg(t, `{"services":{
-		"homeassistant":{"url":"https://ui.local","token":"ui-ha-secret"},
-		"hermes_chat":{"auth_value":"ui-hermes-secret"},
-		"hermes_push":{"token":"ui-push-secret"},
-		"google":{"client_secret":"ui-google-secret"}
-	}}`)
-
-	v := cfg.ServicesView()
-
-	// Non-secret: UI value + env fallback exposed.
-	if v.HomeAssistant.URL.Value != "https://ui.local" || v.HomeAssistant.URL.Fallback != "https://env.local" {
-		t.Errorf("HA url = %+v", v.HomeAssistant.URL)
-	}
-	if !v.HomeAssistant.URL.Set || !v.HomeAssistant.URL.FallbackSet {
-		t.Errorf("HA url set flags = %+v", v.HomeAssistant.URL)
-	}
-	if v.HermesChat.BaseURL.Value != "" || v.HermesChat.BaseURL.Fallback != "https://env.hermes" {
-		t.Errorf("hermes base url = %+v", v.HermesChat.BaseURL)
-	}
-	if v.Google.ClientID.Value != "" || v.Google.ClientID.Fallback != "env-client" {
-		t.Errorf("google client id = %+v", v.Google.ClientID)
-	}
-
-	// Secrets: no value in either layer, only the set booleans.
-	secrets := []struct {
-		name             string
-		field            ServiceField
-		set, fallbackSet bool
-	}{
-		{"ha token", v.HomeAssistant.Token, true, true},
-		{"hermes auth value", v.HermesChat.AuthValue, true, true},
-		{"push token", v.HermesPush.Token, true, true},
-		{"google client secret", v.Google.ClientSecret, true, true},
-		{"google access token (env only)", v.Google.AccessToken, false, false},
-	}
-	for _, tc := range secrets {
-		if tc.field.Value != "" || tc.field.Fallback != "" {
-			t.Errorf("%s: secret value exposed: %+v", tc.name, tc.field)
-		}
-		if tc.field.Set != tc.set || tc.field.FallbackSet != tc.fallbackSet {
-			t.Errorf("%s: set booleans = %+v, want set=%v fallbackSet=%v", tc.name, tc.field, tc.set, tc.fallbackSet)
-		}
-	}
-
-	// The whole view must not contain any of the secret strings.
-	out, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range []string{"env-ha-secret", "ui-ha-secret", "env-hermes-secret", "ui-hermes-secret", "env-push-secret", "ui-push-secret", "env-google-secret", "ui-google-secret"} {
-		if strings.Contains(string(out), s) {
-			t.Errorf("view leaked secret %q: %s", s, out)
-		}
 	}
 }

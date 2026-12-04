@@ -32,13 +32,14 @@ import ImmichModuleConfig from './modules/ImmichModuleConfig'
  * The state persists in the board file's modules section (PUT
  * /api/config/modules, the backend stores the section verbatim); the
  * per-module configurations live in their own board-file fields (the
- * calendar mode and calendars, the HA tiles and embed settings) and save
- * through their own endpoints.
+ * calendar mode and calendars, the HA tiles and embed settings, each
+ * module's connection settings) and save through their own endpoints.
  */
 export default function SettingsModulesSection({
   cfg,
   modules,
   onBoard,
+  onIntegrations,
   onClearChat,
   open,
   onOpen,
@@ -46,6 +47,9 @@ export default function SettingsModulesSection({
   cfg: ApiConfig | null
   modules: ModulesState
   onBoard?: (board: ApiBoard) => void
+  /** Adopt the integration status a connection-settings save just
+   *  changed (passed to the module's config). */
+  onIntegrations?: (integrations: ApiConfig['integrations']) => void
   onClearChat?: () => void
   /** The module sub-page under the Modules heading (null = the overall
    *  view of the modules). */
@@ -159,15 +163,42 @@ export default function SettingsModulesSection({
   const config = (id: ModuleId) => {
     switch (id) {
       case 'calendar':
-        return <CalendarModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+        return (
+          <CalendarModuleConfig
+            cfg={cfg}
+            busy={busy}
+            onBoard={onBoard}
+            onIntegrations={onIntegrations}
+          />
+        )
       case 'home_assistant':
-        return <HAModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+        return (
+          <HAModuleConfig
+            cfg={cfg}
+            busy={busy}
+            onBoard={onBoard}
+            onIntegrations={onIntegrations}
+          />
+        )
       case 'hermes':
         return (
-          <HermesModuleConfig cfg={cfg} busy={busy} onClearChat={onClearChat} />
+          <HermesModuleConfig
+            cfg={cfg}
+            busy={busy}
+            onBoard={onBoard}
+            onClearChat={onClearChat}
+            onIntegrations={onIntegrations}
+          />
         )
       case 'immich':
-        return <ImmichModuleConfig cfg={cfg} busy={busy} onBoard={onBoard} />
+        return (
+          <ImmichModuleConfig
+            cfg={cfg}
+            busy={busy}
+            onBoard={onBoard}
+            onIntegrations={onIntegrations}
+          />
+        )
     }
   }
 

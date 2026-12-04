@@ -104,7 +104,7 @@ const SUB_LABELS: Record<MenuView, string> = {
   home_assistant: 'tiles · dashboard',
   hermes: 'chat · voice',
   immich: 'photos · slideshow',
-  settings: 'appearance · services',
+  settings: 'appearance · modules',
 }
 
 /**

@@ -111,8 +111,8 @@ export default function HATile({ tile, entity, haOff, onService }: Props) {
         )}
         {haOff ? (
           <p className="note">
-            Home Assistant is not configured. Set the Home Assistant URL and token in Settings →
-            Services.
+            Home Assistant is not configured. Set the Home Assistant URL and token in the
+            module's Connection settings (Settings → Modules → Home Assistant).
           </p>
         ) : null}
         <p className="note ha-entity" title={tile.entity}>

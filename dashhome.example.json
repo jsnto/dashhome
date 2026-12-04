@@ -65,6 +65,27 @@
     "shuffle": true,
     "videos": true
   },
+  "home_assistant": {
+    "url": "",
+    "token": ""
+  },
+  "google": {
+    "service_account_file": "",
+    "domain": "",
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "",
+    "token_cache": "",
+    "access_token": "",
+    "endpoint": ""
+  },
+  "hermes": {
+    "base_url": "",
+    "chat_path": "/chat",
+    "auth_header": "Authorization",
+    "auth_value": "",
+    "push_token": ""
+  },
   "views": {
     "calendar_mode": "month",
     "ha_tiles": [
