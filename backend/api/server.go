@@ -52,16 +52,24 @@ type GoogleAPI interface {
 // ImmichClient is the surface of the Immich client the API needs: the
 // album list (the module settings' album picker), the slideshow's slide
 // list (the module's page and dashboard-home widget), one image's bytes
-// (the backend image route's upstream call), and one asset's original
+// (the backend image route's upstream call in the original media
+// source), one asset's pre-generated preview JPEG (the image route's
+// upstream call in the transcoded media source), one asset's original
 // file streamed to a temp file (the backend video route's upstream call
-// — streamed, so a large video original never sits in memory).
+// in the original media source — streamed, so a large video original
+// never sits in memory), and one asset's pre-generated playback MP4
+// opened for streaming with the browser's Range header (the video
+// route's upstream call in the transcoded media source — the file never
+// touches the board).
 // The production implementation is *immich.Client (the server settings
 // resolve on use, so a settings change takes effect without a restart).
 type ImmichClient interface {
 	Albums(ctx context.Context) ([]immich.Album, error)
 	Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error)
 	Image(ctx context.Context, id string) (string, []byte, error)
+	ImagePreview(ctx context.Context, id string) (string, []byte, error)
 	DownloadOriginal(ctx context.Context, id string) (string, *os.File, error)
+	OpenPlayback(ctx context.Context, id, rangeHeader string) (int, string, int64, string, io.ReadCloser, error)
 }
 
 // Server holds the dependencies of every handler.
@@ -565,16 +573,17 @@ func (s *Server) putConfigHAAEmbed(c *gin.Context) {
 // the board file: the server address (an empty address resolves to the
 // home-lab default), the API key (omitted or null keeps the stored key;
 // "" clears it — the stored key itself is masked on the board surface and
-// never echoed back), the source, the album, the interval, the shuffle,
-// and the videos mix. A save is a complete statement of the section
-// (like the ha-embed save), the key excepted; the answer carries the
-// saved board (masked). Same exposure as the other config endpoints: the
-// dashboard itself has no login.
+// never echoed back), the source, the album, the media source
+// ("original" or "transcoded"), the interval, the shuffle, and the videos
+// mix. A save is a complete statement of the section (like the ha-embed
+// save), the key excepted; the answer carries the saved board (masked).
+// Same exposure as the other config endpoints: the dashboard itself has
+// no login.
 func (s *Server) putConfigImmich(c *gin.Context) {
 	var req config.ImmichSettings
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request",
-			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "interval_seconds": n, "shuffle": true|false, "videos": true|false}`)
+			`body must be JSON {"url": "http://10.10.20.210:2283", "api_key": "\u2026" (omitted or null keeps the stored key; "" clears it), "source": "all"|"album", "album_id": "\u2026", "media_source": "original"|"transcoded", "interval_seconds": n, "shuffle": true|false, "videos": true|false}`)
 		return
 	}
 	if err := s.cfg.SetImmich(req); err != nil {
@@ -1001,13 +1010,23 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 // the browser loads the slideshow's photo slides through this path
 // (never cross-origin from the server), and the backend is where the
 // optional API key rides — held in the settings, sent only here, never
-// exposed to the browser. A HEIC/HEIF original is transcoded to JPEG
-// before it reaches the browser (the viewer cannot decode HEIC — the
-// live library's broken slides), and the transcoded JPEG is cached per
-// asset in the data dir so the photo converts once, not per slide; every
-// other original streams through byte-identical. Same guards as the
-// slideshow endpoint: 503 when the module is not configured, 502 when
-// the Immich server is unreachable or fails the request.
+// exposed to the browser. The module's media source decides what the
+// route presents: in the transcoded media source (the default) the
+// asset's pre-generated preview JPEG streams through directly (no
+// board-side HEIC transcode — the server already made the JPEG, so the
+// first view is near-instant); in the original media source the
+// original bytes stream through — except a HEIC/HEIF original, which
+// the route transcodes to JPEG before it reaches the browser (the
+// viewer cannot decode HEIC — the live library's broken slides), and
+// the transcoded JPEG is cached per asset in the data dir so the photo
+// converts once, not per slide; every other original streams through
+// byte-identical. In the transcoded media source a preview that is
+// missing or unservable (the generation still pending) degrades to the
+// original path (with the HEIC transcode where needed) rather than a
+// dead slide: the deck never loses a slide to the media source. Same
+// guards as the slideshow endpoint: 503 when the module is not
+// configured, 502 when the Immich server is unreachable or fails the
+// request.
 func (s *Server) immichImage(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
@@ -1015,6 +1034,19 @@ func (s *Server) immichImage(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
+	// The transcoded media source (the default): the server's
+	// pre-generated preview JPEG, streamed directly. A preview that is
+	// missing or unservable degrades to the original path below (the
+	// slide is never lost to the media source).
+	if s.cfg.ImmichSettings().MediaSource == config.ImmichMediaSourceTranscoded {
+		contentType, data, err := s.immich.ImagePreview(c.Request.Context(), id)
+		if err == nil {
+			c.Header("Content-Length", strconv.Itoa(len(data)))
+			c.Data(http.StatusOK, contentType, data)
+			return
+		}
+		log.Printf("immich: preview %s unservable (%v); degrading to the original", id, err)
+	}
 	contentType, data, err := s.immich.Image(c.Request.Context(), id)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
@@ -1486,10 +1518,17 @@ func (s *Server) produceVideoCache(ctx context.Context, id, out, final string) e
 	return os.Rename(out, final)
 }
 
-// immichVideo streams one video slide's original from the Immich server
-// through the dashboard's own video route (the browser never loads
-// cross-origin from the server; the optional API key rides here and
-// never reaches the browser). The route presents the original like the
+// immichVideo streams one video slide from the Immich server through the
+// dashboard's own video route (the browser never loads cross-origin from
+// the server; the optional API key rides here and never reaches the
+// browser). The module's media source decides what the route presents.
+// In the transcoded media source (the default) the asset's pre-generated
+// playback MP4 streams straight through with the browser's Range header
+// honored (206 head fetches, 200 whole-file fetches, 416 mirrored) —
+// no board-side download, transcode, or cache, so a video's first view
+// is near-instant; a playback file that is missing or unservable
+// (the generation still pending) degrades to the original path below.
+// In the original media source the route presents the original like the
 // image route presents images: the browser-decodable H.264/MP4 subset
 // streams through untouched (byte-identical — no cache copy, the
 // route's passthrough contract; an H.264 original in another
@@ -1518,6 +1557,17 @@ func (s *Server) immichVideo(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
+
+	// The transcoded media source (the default): the server's
+	// pre-generated playback MP4, streamed straight through with the
+	// browser's Range honored. A playback file that is missing or
+	// unservable (the generation still pending) degrades to the
+	// original path below (the slide is never lost to the media source).
+	if s.cfg.ImmichSettings().MediaSource == config.ImmichMediaSourceTranscoded {
+		if s.serveVideoPlayback(c, id) {
+			return
+		}
+	}
 
 	// The per-asset cache: a published entry is a valid MP4 (the rename
 	// publishes it atomically) and is served straight — the video was
@@ -1568,6 +1618,75 @@ func (s *Server) immichVideo(c *gin.Context) {
 		return
 	}
 	s.serveGrowingVideo(c, p, final)
+}
+
+// serveVideoPlayback streams the asset's pre-generated playback MP4
+// (the transcoded media source's video path) straight through from the
+// server to the browser: the browser's Range header rides on the
+// upstream request (the server answers 206 with the requested slice,
+// so the deck's preload head fetch and the video element's seek fetches
+// pull only the bytes they need), and the response mirrors the
+// upstream's status (200 whole file, 206 partial, 416 unsatisfiable),
+// content type, declared length, and Content-Range. It reports whether
+// it answered (true) or the playback file is missing or unservable
+// (false — the caller degrades to the original path; the route still
+// answers, the deck never loses a slide to the media source). The
+// body is streamed as it arrives (per-chunk — the response is
+// progressive like the original path's growing stream, never buffered
+// or cached board-side: the file never sits on the board).
+func (s *Server) serveVideoPlayback(c *gin.Context, id string) bool {
+	status, contentType, length, contentRange, body, err := s.immich.OpenPlayback(
+		c.Request.Context(), id, c.Request.Header.Get("Range"))
+	if err != nil {
+		log.Printf("immich: playback %s unservable (%v); degrading to the original", id, err)
+		return false
+	}
+	if body != nil {
+		defer body.Close()
+	}
+	w := c.Writer
+	if ct := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	w.Header().Set("Accept-Ranges", "bytes")
+	switch status {
+	case http.StatusRequestedRangeNotSatisfiable:
+		// The browser's range is past the file's end: mirror the
+		// protocol answer (the element re-requests within the bounds).
+		if contentRange != "" {
+			w.Header().Set("Content-Range", contentRange)
+		}
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return true
+	case http.StatusPartialContent:
+		if contentRange != "" {
+			w.Header().Set("Content-Range", contentRange)
+		}
+		if length >= 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+		}
+		w.WriteHeader(http.StatusPartialContent)
+	default:
+		if length >= 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	// The stream runs to the body's end (or the browser's leaving):
+	// the copy's error is not actionable (see copyPlaybackBody) —
+	// nothing is left to answer.
+	copyPlaybackBody(w, body)
+	return true
+}
+
+// copyPlaybackBody streams the playback body to the browser (the
+// response is already in flight). The copy's error is intentionally
+// discarded: it means the browser left mid-body (or the upstream
+// stalled), the response ends with the reader, and there is nothing
+// left to answer (the slide's next range re-fetch picks up where it
+// stopped — the same recovery as the original path's growing stream).
+func copyPlaybackBody(w http.ResponseWriter, body io.Reader) {
+	_, _ = io.Copy(w, body)
 }
 
 // awaitVideoPrepBytes waits until the preparation's growing file (or

@@ -527,10 +527,14 @@ describe('settings: the Modules page', () => {
     // Set the API key (the masked field: the value is sent only when
     // changed), the interval, the shuffle, and save the new address (all
     // photos and videos for now — the album is picked once the address
-    // is saved).
+    // is saved). The media source is untouched: the default (transcoded)
+    // rides the save as a complete section.
     fireEvent.change(within(page).getByLabelText('Immich API key'), {
       target: { value: 'key-1' },
     })
+    expect(
+      within(page).getByRole('button', { name: 'Transcoded (default)' }).getAttribute('aria-pressed'),
+    ).toBe('true')
     fireEvent.change(within(page).getByLabelText('Interval (seconds)'), {
       target: { value: '12' },
     })
@@ -543,6 +547,7 @@ describe('settings: the Modules page', () => {
         url: 'http://immich.local:2283',
         source: 'all',
         album_id: '',
+        media_source: 'transcoded',
         interval_seconds: 12,
         shuffle: false,
         videos: true,
@@ -556,6 +561,7 @@ describe('settings: the Modules page', () => {
       api_key: 'key-1',
       source: 'all',
       album_id: '',
+      media_source: 'transcoded',
       interval_seconds: 12,
       shuffle: false,
       videos: true,
@@ -618,6 +624,22 @@ describe('settings: the Modules page', () => {
     expect(
       (within(page).getByLabelText('Mix videos into the slideshow') as HTMLInputElement).checked,
     ).toBe(false)
+
+    // The media source: a pick of the full-size originals is a
+    // deliberate one — the save stores it (a complete statement of the
+    // section), and the control reflects it.
+    fireEvent.click(within(page).getByRole('button', { name: 'Original (full-size)' }))
+    expect(
+      within(page).getByRole('button', { name: 'Original (full-size)' }).getAttribute('aria-pressed'),
+    ).toBe('true')
+    fireEvent.click(within(page).getByRole('button', { name: 'Save Immich settings' }))
+    await waitFor(() =>
+      expect((board.immich as { media_source?: string }).media_source).toBe('original'),
+    )
+    const mediaSaves = calls.filter((c) => c.url === '/api/config/immich')
+    expect(
+      (mediaSaves[mediaSaves.length - 1].body as { media_source: unknown }).media_source,
+    ).toBe('original')
   })
 
   it('the Immich configuration shows the album list from the server', async () => {

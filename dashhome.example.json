@@ -60,6 +60,7 @@
     "url": "http://10.10.20.210:2283",
     "api_key": "",
     "source": "all",
+    "media_source": "transcoded",
     "interval_seconds": 8,
     "shuffle": true,
     "videos": true

@@ -90,7 +90,8 @@ export const DEFAULT_IMMICH_URL = 'http://10.10.20.210:2283'
  * The effective Immich module settings: the stored board.immich with the
  * documented defaults filled in (an absent or partial section, or an
  * empty address, resolves to the home-lab default address; the source
- * defaults to all photos and videos, eight seconds, shuffle on, and the
+ * defaults to all photos and videos, the media source to the server's
+ * pre-generated versions (transcoded), eight seconds, shuffle on, and the
  * videos mix on; an album source without its id repairs to all photos and
  * videos).
  */
@@ -109,6 +110,10 @@ export function effectiveImmichSettings(
     url,
     source: album ? 'album' : 'all',
     album_id: album ? albumId : '',
+    // The media source defaults to the server's pre-generated versions
+    // (transcoded): a stored "original" is a deliberate pick, and an
+    // absent or unknown value repairs to the default.
+    media_source: s?.media_source === 'original' ? 'original' : 'transcoded',
     interval_seconds: interval,
     shuffle: s?.shuffle !== false,
     videos: s?.videos !== false,

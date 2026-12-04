@@ -55,15 +55,21 @@ export type HAKind = 'button' | 'visual'
  *  one of the server's albums. */
 export type ImmichSource = 'all' | 'album'
 
+/** The Immich module's media source: the full-size originals (original)
+ *  or the server's pre-generated versions (transcoded — the pre-generated
+ *  preview JPEGs and the playback MP4s, streamed directly so the first
+ *  views are near-instant). The default is transcoded. */
+export type ImmichMediaSource = 'original' | 'transcoded'
+
 /** The Immich module's settings (board.immich): the server address (an
  *  empty address resolves to the home-lab default, DEFAULT_IMMICH_URL),
  *  the optional API key (held server-side only — the board surface masks
  *  it: api_key_set reports whether one is stored, and a save carries a
  *  set/clear statement, never the stored value), the slideshow's source,
- *  and its interval and shuffle. The board file is a
- *  freehand-editable surface, so a stored section may be partial —
- *  effectiveImmichSettings repairs it to a complete one (the documented
- *  defaults). A save (setImmich) is always complete. */
+ *  the media source (original or transcoded), and its interval and shuffle.
+ *  The board file is a freehand-editable surface, so a stored section may
+ *  be partial — effectiveImmichSettings repairs it to a complete one
+ *  (the documented defaults). A save (setImmich) is always complete. */
 export interface ImmichSettings {
   /** The Immich server's base URL (e.g. http://10.10.20.210:2283). */
   url: string
@@ -76,6 +82,10 @@ export interface ImmichSettings {
   api_key_set?: boolean
   /** The album's ID, when the source is one album. */
   album_id?: string
+  /** The media source the slideshow serves: the full-size originals or
+   *  the server's pre-generated versions (transcoded is the default — an
+   *  absent or unknown value repairs to it). */
+  media_source?: ImmichMediaSource
   /** Seconds between slides (2–600; default 8). */
   interval_seconds?: number
   /** Randomize the slide order on every load (default on). */
@@ -92,6 +102,9 @@ export interface EffectiveImmichSettings {
   url: string
   source: ImmichSource
   album_id: string
+  /** The media source the slideshow serves (the effective setting — the
+   *  default is transcoded). */
+  media_source: ImmichMediaSource
   interval_seconds: number
   shuffle: boolean
   /** The source's videos ride the deck (the effective setting — the

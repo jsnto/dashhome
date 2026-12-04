@@ -360,22 +360,32 @@ without a restart.
 | `api_key` | The optional Immich API key (presented as `X-Api-Key`; held server-side only — the board surface reports only whether one is set) |
 | `source` | The slideshow's photos and videos: `"all"` (the library's most recent) or `"album"` (one album) |
 | `album_id` | The album's ID (required when `source` is `"album"`; the settings' album picker lists `GET /api/immich/albums`) |
+| `media_source` | The versions of the photos and videos the slideshow serves: `"transcoded"` (default — the server's pre-generated versions, streamed directly for near-instant first views) or `"original"` (the full-size originals, with the board-side HEIC-to-JPEG and one-time video transcodes) |
 | `interval_seconds` | Seconds between slides (2–600, default 8) |
 | `shuffle` | Randomize the slide order on every load (default on) |
 | `videos` | Mix the source's videos into the slideshow deck (default on — the deck carries photos and videos alike; a stored `false` is a deliberate off) |
 
 The slides load through the dashboard's own image and video routes (the
 backend fetches them from the Immich server) rather than cross-origin
-from the server, so the API key never reaches the browser. The image
-route serves each photo original as-is — a HEIC/HEIF original is
-transcoded to JPEG before it reaches the browser (the viewer cannot
-decode HEIC; the image route row in the API table below) — and the deck
-lists only the encodings the route can present (a TIFF, a camera RAW, or
-a live photo's video part is dropped), so a library's HEIC stills no
-longer show up as broken slides. The video route presents each video
-original the browser can play natively (H.264/MP4 as-is, H.264 in
-another container remuxed to MP4) and transcodes the rest once to
-H.264/MP4 (the video route row in the API table below). Both transcodes
+from the server, so the API key never reaches the browser. The media
+source decides what each route presents. In the transcoded media source
+(the default) the image route streams the asset's pre-generated preview
+JPEG (`GET /assets/{id}/thumbnail?size=preview` — no board-side HEIC
+transcode; the server already made the JPEG) and the video route streams
+the asset's pre-generated playback MP4 (`GET /assets/{id}/video/playback`
+— no board-side download, transcode, or cache), so a slide's first view
+is near-instant; a pre-generated file that is missing or still pending
+degrades to the original path below (the deck never loses a slide to the
+media source). In the original media source the image route serves each
+photo original as-is — a HEIC/HEIF original is transcoded to JPEG before
+it reaches the browser (the viewer cannot decode HEIC; the image route
+row in the API table below) — and the deck lists only the encodings the
+route can present (a TIFF, a camera RAW, or a live photo's video part is
+dropped), so a library's HEIC stills no longer show up as broken slides.
+The video route presents each video original the browser can play
+natively (H.264/MP4 as-is, H.264 in another container remuxed to MP4) and
+transcodes the rest once to H.264/MP4 (the video route row in the API
+table below). Both transcodes
 run the backend's `magick` and `ffmpeg` CLIs — the Docker runtime image
 ships them, a host install needs them on `PATH` — and without a CLI the
 affected route degrades to the original bytes (the route still answers).
@@ -402,6 +412,7 @@ affected route degrades to the original bytes (the route still answers).
     "url": "http://10.10.20.210:2283",
     "api_key": "",
     "source": "all",
+    "media_source": "transcoded",
     "interval_seconds": 8,
     "shuffle": true,
     "videos": true
@@ -458,7 +469,11 @@ dashboard, no token in the URL):
   includes it in API responses — the board surface reports only
   `api_key_set`), `source` (`"all"` the library's most recent photos and
   videos, or `"album"` one album), `album_id` (required when `source` is
-  `"album"`), `interval_seconds` (2–600, default 8), `shuffle` (default
+  `"album"`), `media_source` (`"transcoded"`, the default — the server's
+  pre-generated preview JPEGs and playback MP4s, streamed directly — or
+  `"original"`, the full-size originals with the board-side transcodes;
+  an absent or unknown value repairs to the default),
+  `interval_seconds` (2–600, default 8), `shuffle` (default
   `true`), and `videos` (mixes the source's videos into the deck; default
   on, a stored `false` is a deliberate off). Hand-edited values are
   repaired to the documented defaults, not rejected.
@@ -550,7 +565,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |
 | `GET /api/config/services` | Masked service settings for the settings screen: per field the UI-set value, the environment fallback, and whether each layer is set; secret fields (tokens and credentials) carry only the set booleans, never a value |
 | `PUT /api/config/services` | `{"homeassistant": {...}, "google": {...}, "hermes_chat": {...}, "hermes_push": {...}}` (any subset; a field omitted or null keeps its value, an empty string clears the UI value back to the environment fallback, a non-empty string sets it; an update that changes nothing is a no-op) → persist the service settings to `dashhome.json` (`board.services`; the board file must be writable by the backend), `400 bad_request` for a malformed body, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, services, integrations}` |
-| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
+| `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "media_source": "transcoded"\|"original" (which versions of the photos and videos the slideshow serves; the default is transcoded), "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` (the saved board, the key masked) |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |
@@ -565,8 +580,8 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /api/hermes/pushes/:id` | One push by ID |
 | `GET /api/immich/albums` | The Immich server's albums (the module settings' album picker options: `{id, name, asset_count}`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {albums}` |
 | `GET /api/immich/slideshow` | The configured slideshow's slide list (up to 200 slides, newest first; the source's photos and videos mixed when the `videos` setting is on (the default) — each entry's `kind` ("photo" or "video") picks its `url`: the dashboard's own image route `GET /api/immich/image/:id` or video route `GET /api/immich/video/:id`); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached, `200 {slides}` |
-| `GET /api/immich/image/:id` | One slide's image (the browser's image path — the optional API key is presented server-side and never reaches the browser): the asset's original bytes, served as-is byte-identical — except a HEIC/HEIF original, which the backend transcodes to JPEG (the viewer cannot decode HEIC) and serves as `image/jpeg`, caching the result per asset under the data dir so each photo converts once; `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
-| `GET /api/immich/video/:id` | One slide's video (the browser's video path — the optional API key is presented server-side and never reaches the browser): the browser-decodable H.264/MP4 original streams through byte-identical (no cache), an H.264 original in another container (MOV, MKV, …) is remuxed to MP4 without re-encoding, and every other video original (HEVC and the rest of the common encodings) is transcoded once to H.264/MP4 — each remux/transcode cached per asset under the data dir so each video converts once; a probe or transcode failure degrades to the original bytes (the route still answers); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
+| `GET /api/immich/image/:id` | One slide's image (the browser's image path — the optional API key is presented server-side and never reaches the browser): in the transcoded media source (the default) the asset's pre-generated preview JPEG (`/assets/{id}/thumbnail?size=preview`) streams through directly — no board-side HEIC transcode; a preview that is missing or unservable degrades to the original path below (the deck never loses a slide to the media source). In the original media source the asset's original bytes are served as-is byte-identical — except a HEIC/HEIF original, which the backend transcodes to JPEG (the viewer cannot decode HEIC) and serves as `image/jpeg`, caching the result per asset under the data dir so each photo converts once; `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
+| `GET /api/immich/video/:id` | One slide's video (the browser's video path — the optional API key is presented server-side and never reaches the browser): in the transcoded media source (the default) the asset's pre-generated playback MP4 (`/assets/{id}/video/playback`) streams straight through with the browser's `Range` honored (206 head/seek fetches, 416 mirrored) — no board-side download, transcode, or cache; a playback file that is missing or unservable degrades to the original path below (the deck never loses a slide to the media source). In the original media source the browser-decodable H.264/MP4 original streams through byte-identical (no cache), an H.264 original in another container (MOV, MKV, …) is remuxed to MP4 without re-encoding, and every other video original (HEVC and the rest of the common encodings) is transcoded once to H.264/MP4 — each remux/transcode cached per asset under the data dir so each video converts once; a probe or transcode failure degrades to the original bytes (the route still answers); `503 immich_not_configured`, `502 immich_unavailable` when the server cannot be reached |
 | `GET /api/auth/google/login` | OAuth login URL (OAuth mode) |
 | `GET /api/auth/google/callback` | OAuth code exchange → redirect to `/` |
 

@@ -3,9 +3,11 @@ package immich
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -795,5 +797,192 @@ func TestDownloadOriginalFailsFastOnAStalledUpstream(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the download did not fail within its deadline (a stalled upstream must not block it indefinitely)")
+	}
+}
+
+// TestImagePreview pins the transcoded media source's image call: the
+// pre-generated preview (GET /assets/{id}/thumbnail?size=preview) is
+// fetched with the API key, its bytes and content type come back, and an
+// empty preview is an error (the route degrades to the original path).
+func TestImagePreview(t *testing.T) {
+	var gotKey, gotQuery string
+	preview := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		gotQuery = r.URL.RawQuery
+		if r.URL.Path != "/api/assets/img-7/thumbnail" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		io.WriteString(w, "preview-jpeg:img-7")
+	}))
+	defer preview.Close()
+	c := NewClient(preview.URL, "k")
+
+	ct, data, err := c.ImagePreview(context.Background(), "img-7")
+	if err != nil {
+		t.Fatalf("ImagePreview: %v", err)
+	}
+	if ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg", ct)
+	}
+	if string(data) != "preview-jpeg:img-7" {
+		t.Errorf("bytes = %q, want the preview body", data)
+	}
+	if gotKey != "k" {
+		t.Errorf("the request's api key header = %q, want the client's key", gotKey)
+	}
+	if gotQuery != "size=preview" {
+		t.Errorf("the preview's size query = %q, want size=preview", gotQuery)
+	}
+
+	// An empty preview is an honest error (the generation pending): the
+	// route degrades to the original path rather than serving nothing.
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+	}))
+	defer empty.Close()
+	if _, _, err := NewClient(empty.URL, "").ImagePreview(context.Background(), "img-8"); err == nil {
+		t.Error("an empty preview must be an error")
+	}
+}
+
+// TestOpenPlayback pins the transcoded media source's video call: the
+// pre-generated playback MP4 (GET /assets/{id}/video/playback) streams
+// through with the API key and the caller's Range header — a whole-file
+// fetch is 200 with the declared length, a satisfiable range is 206 with
+// the slice and the server's Content-Range, an unsatisfiable range is
+// the protocol's 416 (not an error), and a missing file is an error
+// (the route degrades to the original path).
+func TestOpenPlayback(t *testing.T) {
+	body := "playback-mp4:" + strings.Repeat("v", 64)
+	var gotKey, gotRange string
+	playback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		gotRange = r.Header.Get("Range")
+		if r.URL.Path != "/api/assets/vid-9/video/playback" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		if rng := r.Header.Get("Range"); rng != "" {
+			spec := strings.TrimPrefix(rng, "bytes=")
+			if i := strings.IndexByte(spec, '-'); i > 0 {
+				lo, _ := strconv.Atoi(spec[:i])
+				hi := spec[i+1:]
+				var end int
+				if hi == "" {
+					end = len(body)
+				} else {
+					end, _ = strconv.Atoi(hi)
+					end++
+				}
+				if lo >= len(body) {
+					w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", len(body)))
+					w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				if end > len(body) {
+					end = len(body)
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", lo, end-1, len(body)))
+				w.WriteHeader(http.StatusPartialContent)
+				io.WriteString(w, body[lo:end])
+				return
+			}
+		}
+		io.WriteString(w, body)
+	}))
+	defer playback.Close()
+	c := NewClient(playback.URL, "k")
+
+	// Whole-file fetch: 200, the declared length, the full body.
+	status, ct, length, _, bd, err := c.OpenPlayback(context.Background(), "vid-9", "")
+	if err != nil {
+		t.Fatalf("OpenPlayback (whole): %v", err)
+	}
+	bd.Close()
+	if status != http.StatusOK || ct != "video/mp4" || length != int64(len(body)) {
+		t.Errorf("whole = status %d ct %q length %d, want 200 video/mp4 %d", status, ct, length, len(body))
+	}
+	if gotKey != "k" {
+		t.Errorf("the request's api key header = %q, want the client's key", gotKey)
+	}
+
+	// A satisfiable range: 206 with the slice and the server's
+	// Content-Range (the Range header rides upstream).
+	status, ct, length, cr, bd, err := c.OpenPlayback(context.Background(), "vid-9", "bytes=0-9")
+	if err != nil {
+		t.Fatalf("OpenPlayback (range): %v", err)
+	}
+	data, _ := io.ReadAll(bd)
+	bd.Close()
+	if status != http.StatusPartialContent || ct != "video/mp4" {
+		t.Errorf("range = status %d ct %q, want 206 video/mp4", status, ct)
+	}
+	if length != 10 || string(data) != body[:10] {
+		t.Errorf("range = length %d bytes %q, want the 10-byte slice", length, data)
+	}
+	if cr != fmt.Sprintf("bytes 0-9/%d", len(body)) {
+		t.Errorf("content-range = %q, want the server's", cr)
+	}
+	if gotRange != "bytes=0-9" {
+		t.Errorf("the upstream's Range header = %q, want the caller's forwarded", gotRange)
+	}
+
+	// An unsatisfiable range: the protocol's 416, not an error.
+	status416, _, _, cr416, bd416, err := c.OpenPlayback(context.Background(), "vid-9", "bytes=99999-")
+	if err != nil {
+		t.Fatalf("OpenPlayback (416): %v (a 416 is a protocol answer, not a failure)", err)
+	}
+	if bd416 != nil {
+		bd416.Close()
+	}
+	if status416 != http.StatusRequestedRangeNotSatisfiable {
+		t.Errorf("416 = status %d, want 416", status416)
+	}
+	if cr416 == "" {
+		t.Errorf("416 without the server's Content-Range")
+	}
+
+	// A missing file: an error (the route degrades to the original path).
+	if _, _, _, _, _, err := NewClient(httptest.NewServer(http.NotFoundHandler()).URL, "k").OpenPlayback(context.Background(), "nope", ""); err == nil {
+		t.Error("a missing playback file must be an error")
+	}
+}
+
+// TestOpenPlaybackBodySurvivesTheCallReturning is the regression for a
+// transfer whose deadline cancelled at the call's return: the body the
+// caller streams AFTER OpenPlayback returns must stay alive until it is
+// closed (the deadline bounds the whole stream, not the call) — a
+// delayed server write after the headers proves the read survives the
+// return.
+func TestOpenPlaybackBodySurvivesTheCallReturning(t *testing.T) {
+	body := strings.Repeat("v", 1<<20) // 1 MiB: bigger than the transport's header buffer
+	start := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.Write([]byte(body[:1024]))
+		w.(http.Flusher).Flush()
+		<-start // the caller's OpenPlayback has returned (and would have cancelled)
+		time.Sleep(200 * time.Millisecond) // the remainder arrives after the return
+		w.Write([]byte(body[1024:]))
+	}))
+	defer server.Close()
+	c := NewClient(server.URL, "k")
+
+	status, _, length, _, bd, err := c.OpenPlayback(context.Background(), "slow", "")
+	if err != nil {
+		t.Fatalf("OpenPlayback: %v", err)
+	}
+	close(start) // now the caller streams the body (after the return)
+	data, err := io.ReadAll(bd)
+	bd.Close()
+	if err != nil {
+		t.Fatalf("read the body after the call returned: %v (the transfer's deadline must not cancel at the return)", err)
+	}
+	if status != http.StatusOK || length != int64(len(body)) || len(data) != len(body) {
+		t.Errorf("body = status %d length %d read %d, want the full 1 MiB", status, length, len(data))
 	}
 }

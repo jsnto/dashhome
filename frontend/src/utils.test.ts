@@ -145,11 +145,13 @@ describe('upcomingEvents', () => {
 describe('effectiveImmichSettings', () => {
   it('fills the documented defaults for an absent or partial section', () => {
     // An absent section resolves to the home-lab default address (the
-    // module is configured out of the box).
+    // module is configured out of the box) and the media source to the
+    // server's pre-generated versions (transcoded).
     expect(effectiveImmichSettings({ immich: null })).toEqual({
       url: DEFAULT_IMMICH_URL,
       source: 'all',
       album_id: '',
+      media_source: 'transcoded',
       interval_seconds: 8,
       shuffle: true,
       videos: true,
@@ -158,6 +160,7 @@ describe('effectiveImmichSettings', () => {
       url: 'http://x:2283',
       source: 'all',
       album_id: '',
+      media_source: 'transcoded',
       interval_seconds: 8,
       shuffle: true,
       videos: true,
@@ -178,9 +181,24 @@ describe('effectiveImmichSettings', () => {
   it('keeps a stored section as-is (a value the settings UI saved)', () => {
     expect(
       effectiveImmichSettings({
-        immich: { url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false, videos: false },
+        immich: { url: 'http://x:2283', source: 'album', album_id: 'a1', media_source: 'original', interval_seconds: 30, shuffle: false, videos: false },
       }),
-    ).toEqual({ url: 'http://x:2283', source: 'album', album_id: 'a1', interval_seconds: 30, shuffle: false, videos: false })
+    ).toEqual({ url: 'http://x:2283', source: 'album', album_id: 'a1', media_source: 'original', interval_seconds: 30, shuffle: false, videos: false })
+  })
+
+  it('repairs an absent or unknown stored media source to the default (transcoded)', () => {
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all' } }),
+    ).toMatchObject({ media_source: 'transcoded' })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all', media_source: 'bogus' as never } }),
+    ).toMatchObject({ media_source: 'transcoded' })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all', media_source: 'transcoded' } }),
+    ).toMatchObject({ media_source: 'transcoded' })
+    expect(
+      effectiveImmichSettings({ immich: { url: 'http://x:2283', source: 'all', media_source: 'original' } }),
+    ).toMatchObject({ media_source: 'original' })
   })
 
   it('repairs an out-of-bounds stored interval to the default', () => {
