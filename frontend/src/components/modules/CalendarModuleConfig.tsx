@@ -67,11 +67,11 @@ export default function CalendarModuleConfig({
   const [googleDrafts, setGoogleDrafts] = useState<Record<
     string,
     CredDraft
-  > | null>(storedGoogle === undefined ? null : seedGoogleDrafts(storedGoogle))
+  >>(seedGoogleDrafts(storedGoogle))
   const [googleSaving, setGoogleSaving] = useState(false)
 
   const setGoogleField = (key: string, value: string) => {
-    setGoogleDrafts((d) => (d ? { ...d, [key]: { value, dirty: true } } : d))
+    setGoogleDrafts((d) => ({ ...d, [key]: { value, dirty: true } }))
   }
 
   // The save's dirty state: a non-secret field changed since the board
@@ -86,15 +86,14 @@ export default function CalendarModuleConfig({
     'endpoint',
   ] as const
   const googleDirty =
-    googleDrafts !== null &&
-    (nonSecretKeys.some(
+    nonSecretKeys.some(
       (k) => googleDrafts[k].value !== (storedGoogle?.[k] ?? ''),
     ) ||
-      googleDrafts['client_secret'].dirty ||
-      googleDrafts['access_token'].dirty)
+    googleDrafts['client_secret'].dirty ||
+    googleDrafts['access_token'].dirty
 
   const saveGoogle = () => {
-    if (busy || googleSaving || googleDrafts === null || !googleDirty) return
+    if (busy || googleSaving || !googleDirty) return
     setErr(null)
     setGoogleSaving(true)
     const v = (k: string) =>
@@ -111,6 +110,11 @@ export default function CalendarModuleConfig({
         endpoint: googleDrafts['endpoint'].value,
       })
       .then((res) => {
+        setGoogleDrafts((d) => ({
+          ...d,
+          client_secret: { value: '', dirty: false },
+          access_token: { value: '', dirty: false },
+        }))
         onBoard?.(res.board)
         onIntegrations?.(res.integrations)
       })
@@ -135,8 +139,7 @@ export default function CalendarModuleConfig({
     secret: boolean,
     type: 'text' | 'password' = 'text',
   ) => {
-    const draft = googleDrafts?.[key]
-    if (!draft) return null
+    const draft = googleDrafts[key]
     return (
       <div className="settings-row">
         <div>
@@ -275,78 +278,72 @@ export default function CalendarModuleConfig({
           </span>
         )}
       </div>
-      {googleDrafts === null ? (
-        <p className="note">Loading…</p>
-      ) : (
-        <>
-          {credRow(
-            'service_account_file',
-            'Service account key',
-            'Key file path of the Google service account (a file the backend can read).',
-            false,
-            false,
-          )}
-          {credRow(
-            'domain',
-            'Domain',
-            'Workspace domain for domain-wide delegation, e.g. user@workspace.com.',
-            false,
-            false,
-          )}
-          {credRow(
-            'client_id',
-            'OAuth client ID',
-            'The OAuth client used for the one-time sign-in.',
-            false,
-            false,
-          )}
-          {credRow(
-            'client_secret',
-            'OAuth client secret',
-            '',
-            storedGoogle?.client_secret_set === true,
-            true,
-            'password',
-          )}
-          {credRow(
-            'redirect_uri',
-            'OAuth redirect URI',
-            'The redirect URI the sign-in flow returns to.',
-            false,
-            false,
-          )}
-          {credRow(
-            'token_cache',
-            'Token cache',
-            'Path of the OAuth token cache file.',
-            false,
-            false,
-          )}
-          {credRow(
-            'access_token',
-            'Static access token',
-            'A Calendar API access token (development).',
-            storedGoogle?.access_token_set === true,
-            true,
-            'password',
-          )}
-          {credRow(
-            'endpoint',
-            'API endpoint',
-            'Calendar API base URL override (advanced).',
-            false,
-            false,
-          )}
-          <button
-            className="btn primary"
-            type="button"
-            disabled={busy || googleSaving || !googleDirty}
-            onClick={saveGoogle}
-          >
-            {busy || googleSaving ? 'Saving…' : 'Save Google credentials'}
-          </button>
-        </>
+      {credRow(
+        'service_account_file',
+        'Service account key',
+        'Key file path of the Google service account (a file the backend can read).',
+        false,
+        false,
       )}
+      {credRow(
+        'domain',
+        'Domain',
+        'Workspace domain for domain-wide delegation, e.g. user@workspace.com.',
+        false,
+        false,
+      )}
+      {credRow(
+        'client_id',
+        'OAuth client ID',
+        'The OAuth client used for the one-time sign-in.',
+        false,
+        false,
+      )}
+      {credRow(
+        'client_secret',
+        'OAuth client secret',
+        '',
+        storedGoogle?.client_secret_set === true,
+        true,
+        'password',
+      )}
+      {credRow(
+        'redirect_uri',
+        'OAuth redirect URI',
+        'The redirect URI the sign-in flow returns to.',
+        false,
+        false,
+      )}
+      {credRow(
+        'token_cache',
+        'Token cache',
+        'Path of the OAuth token cache file.',
+        false,
+        false,
+      )}
+      {credRow(
+        'access_token',
+        'Static access token',
+        'A Calendar API access token (development).',
+        storedGoogle?.access_token_set === true,
+        true,
+        'password',
+      )}
+      {credRow(
+        'endpoint',
+        'API endpoint',
+        'Calendar API base URL override (advanced).',
+        false,
+        false,
+      )}
+      <button
+        className="btn primary"
+        type="button"
+        disabled={busy || googleSaving || !googleDirty}
+        onClick={saveGoogle}
+      >
+        {busy || googleSaving ? 'Saving…' : 'Save Google credentials'}
+      </button>
 
       <h3>Page view</h3>
       <div className="settings-row">

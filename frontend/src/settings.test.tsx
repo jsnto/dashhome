@@ -877,6 +877,100 @@ describe('settings: the modules\u2019 connection settings', () => {
     )
   })
 
+  it('offers the Google credentials form when the board has no google section', async () => {
+    // A board file that never saved the section (a fresh board, or one
+    // whose legacy services values never produced it): GET /api/config
+    // omits board.google, and the form must still be usable — seeded
+    // from the absent section, not stuck on a loading placeholder.
+    const board0: ApiBoard = { ...fixtureConfig.board, google: undefined }
+    const { board, calls } = stubModuleApis(board0)
+    renderPageLive({
+      ...fixtureConfig,
+      board: board0,
+      integrations: {
+        ...fixtureConfig.integrations,
+        google: { configured: false, login_required: false, login_url: '' },
+      },
+    })
+
+    const page = openModulePage('Calendar')
+    // The credentials form renders from the (empty) seeded draft.
+    expect(within(page).queryByText('Loading…')).toBeNull()
+    const rowOf = (label: string) =>
+      within(page).getByText(label).closest('.settings-row') as HTMLElement
+    expect(within(rowOf('Status')).getByText('Not configured')).toBeTruthy()
+    const secret = within(page).getByLabelText(
+      'OAuth client secret',
+    ) as HTMLInputElement
+    expect(secret.value).toBe('')
+    // Nothing dirty yet: the save stays idle.
+    expect(
+      (within(page).getByRole('button', { name: 'Save Google credentials' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+
+    // Credentials entered against the empty section save the complete
+    // section (a typed secret sets it, the untouched one sends null).
+    fireEvent.change(within(page).getByLabelText('OAuth client ID'), {
+      target: { value: 'client@example.com' },
+    })
+    fireEvent.change(secret, { target: { value: 'new-gs' } })
+    fireEvent.click(
+      within(page).getByRole('button', { name: 'Save Google credentials' }),
+    )
+    await waitFor(() =>
+      expect(calls.find((c) => c.url === '/api/config/google')?.body).toEqual({
+        service_account_file: '',
+        domain: '',
+        client_id: 'client@example.com',
+        client_secret: 'new-gs',
+        redirect_uri: '',
+        token_cache: '',
+        access_token: null,
+        endpoint: '',
+      }),
+    )
+    await waitFor(() =>
+      expect(board.google).toMatchObject({
+        client_id: 'client@example.com',
+        client_secret_set: true,
+      }),
+    )
+  })
+
+  it('clears the Google secret fields after a successful save', async () => {
+    const { board, calls } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Calendar')
+    const secret = within(page).getByLabelText(
+      'OAuth client secret',
+    ) as HTMLInputElement
+    // The stored secret shows only the set pill (the input starts empty).
+    expect(within(page).getByText('Set')).toBeTruthy()
+    expect(secret.value).toBe('')
+
+    // Replace the stored secret and save.
+    fireEvent.change(secret, { target: { value: 'replaced-gs' } })
+    fireEvent.click(
+      within(page).getByRole('button', { name: 'Save Google credentials' }),
+    )
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.url === '/api/config/google')?.body,
+      ).toMatchObject({ client_secret: 'replaced-gs', access_token: null }),
+    )
+    // The just-typed secret no longer sits in the input and the form is
+    // back to the saved state (the pill still reports Set): a later save
+    // sends null (keep the stored one), not the value again.
+    await waitFor(() => expect(secret.value).toBe(''))
+    await waitFor(() =>
+      expect(
+        (within(page).getByRole('button', { name: 'Save Google credentials' }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    )
+    expect(board.google).toMatchObject({ client_secret_set: true })
+  })
+
   it('saves the Hermes connection (the chat fields and the two secrets) from the module page', async () => {
     const { board, calls } = stubModuleApis(fixtureConfig.board)
     renderPageLive(fixtureConfig)
