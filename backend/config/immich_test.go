@@ -36,12 +36,13 @@ func TestSetImmich(t *testing.T) {
 	key := "  key-1  "
 	if err := cfg.SetImmich(ImmichSettings{
 		URL: "  http://immich.local:2283  ", Source: ImmichSourceAll,
-		IntervalSeconds: 8, Shuffle: true, APIKey: &key,
+		MediaSource: ImmichMediaSourceOriginal, IntervalSeconds: 8, Shuffle: true, APIKey: &key,
 	}); err != nil {
 		t.Fatalf("SetImmich: %v", err)
 	}
 	s := cfg.ImmichSettings()
 	if s.URL != "http://immich.local:2283" || s.Source != ImmichSourceAll ||
+		s.MediaSource != ImmichMediaSourceOriginal ||
 		s.IntervalSeconds != 8 || !s.Shuffle || s.APIKey == nil || *s.APIKey != "key-1" {
 		t.Errorf("ImmichSettings = %+v", s)
 	}
@@ -55,12 +56,13 @@ func TestSetImmich(t *testing.T) {
 	// The album source (and shuffle off) round-trips.
 	if err := cfg.SetImmich(ImmichSettings{
 		URL: "http://immich.local:2283", Source: ImmichSourceAlbum,
-		AlbumID: "album-1", IntervalSeconds: 15, Shuffle: false,
+		AlbumID: "album-1", MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: 15, Shuffle: false,
 	}); err != nil {
 		t.Fatalf("SetImmich (album): %v", err)
 	}
 	s = cfg.ImmichSettings()
 	if s.Source != ImmichSourceAlbum || s.AlbumID != "album-1" ||
+		s.MediaSource != ImmichMediaSourceTranscoded ||
 		s.IntervalSeconds != 15 || s.Shuffle {
 		t.Errorf("ImmichSettings (album) = %+v", s)
 	}
@@ -69,7 +71,7 @@ func TestSetImmich(t *testing.T) {
 	// complete statement of the section, the key excepted: an omitted key
 	// keeps the stored one).
 	if err := cfg.SetImmich(ImmichSettings{
-		Source: ImmichSourceAll, IntervalSeconds: 10, Shuffle: true,
+		Source: ImmichSourceAll, MediaSource: ImmichMediaSourceOriginal, IntervalSeconds: 10, Shuffle: true,
 	}); err != nil {
 		t.Fatalf("SetImmich (clear address): %v", err)
 	}
@@ -78,18 +80,21 @@ func TestSetImmich(t *testing.T) {
 	}
 	s = cfg.ImmichSettings()
 	if s.URL != ImmichDefaultURL || s.Source != ImmichSourceAll || s.IntervalSeconds != 10 || !s.Shuffle ||
-		s.APIKey == nil || *s.APIKey != "key-1" {
+		s.MediaSource != ImmichMediaSourceOriginal || s.APIKey == nil || *s.APIKey != "key-1" {
 		t.Errorf("ImmichSettings (after clear) = %+v, want the saved section (default address, key kept)", s)
 	}
 
 	// A present empty key clears the stored one.
 	if err := cfg.SetImmich(ImmichSettings{
-		Source: ImmichSourceAll, IntervalSeconds: 10, Shuffle: true, APIKey: strPtr(""),
+		Source: ImmichSourceAll, MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: 10, Shuffle: true, APIKey: strPtr(""),
 	}); err != nil {
 		t.Fatalf("SetImmich (clear key): %v", err)
 	}
 	if got := cfg.ImmichSettings(); got.APIKey != nil {
 		t.Errorf("api_key = %q after the clear, want unset", *got.APIKey)
+	}
+	if got := cfg.ImmichSettings(); got.MediaSource != ImmichMediaSourceTranscoded {
+		t.Errorf("media_source = %q after the clear-key save, want the saved transcoded", got.MediaSource)
 	}
 
 	// The saved section persists across an unrelated save.
@@ -104,25 +109,30 @@ func TestSetImmich(t *testing.T) {
 	if err := json.Unmarshal(data, &stored); err != nil {
 		t.Fatalf("board file no longer parses: %v\n%s", err, data)
 	}
-	if stored.Immich == nil || stored.Immich.URL != ImmichDefaultURL || stored.Immich.Source != ImmichSourceAll {
+	if stored.Immich == nil || stored.Immich.URL != ImmichDefaultURL || stored.Immich.Source != ImmichSourceAll ||
+		stored.Immich.MediaSource != ImmichMediaSourceTranscoded {
 		t.Errorf("board file immich after an unrelated save = %+v", stored.Immich)
 	}
 
-	// Validation: a bad source, an album source without an album id, an
-	// out-of-bounds interval.
-	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: "nope", IntervalSeconds: 8}); err == nil ||
+	// Validation: a bad source, a bad media source, an album source
+	// without an album id, an out-of-bounds interval.
+	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: "nope", MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: 8}); err == nil ||
 		!strings.Contains(err.Error(), "immich.source") {
 		t.Errorf("bad source: err = %v", err)
 	}
-	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAlbum, IntervalSeconds: 8}); err == nil ||
+	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAll, MediaSource: "nope", IntervalSeconds: 8}); err == nil ||
+		!strings.Contains(err.Error(), "immich.media_source") {
+		t.Errorf("bad media source: err = %v", err)
+	}
+	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAlbum, MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: 8}); err == nil ||
 		!strings.Contains(err.Error(), "album_id") {
 		t.Errorf("album without id: err = %v", err)
 	}
-	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAll, IntervalSeconds: ImmichIntervalMin - 1}); err == nil ||
+	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAll, MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: ImmichIntervalMin - 1}); err == nil ||
 		!strings.Contains(err.Error(), "interval_seconds") {
 		t.Errorf("interval below the bound: err = %v", err)
 	}
-	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAll, IntervalSeconds: ImmichIntervalMax + 1}); err == nil ||
+	if err := cfg.SetImmich(ImmichSettings{URL: "http://x", Source: ImmichSourceAll, MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: ImmichIntervalMax + 1}); err == nil ||
 		!strings.Contains(err.Error(), "interval_seconds") {
 		t.Errorf("interval above the bound: err = %v", err)
 	}
@@ -130,22 +140,23 @@ func TestSetImmich(t *testing.T) {
 
 func TestSetImmichNoBoardFile(t *testing.T) {
 	cfg := &Config{Board: Board{}}
-	if err := cfg.SetImmich(ImmichSettings{Source: ImmichSourceAll, IntervalSeconds: 8}); err != ErrNoBoardFile {
+	if err := cfg.SetImmich(ImmichSettings{Source: ImmichSourceAll, MediaSource: ImmichMediaSourceTranscoded, IntervalSeconds: 8}); err != ErrNoBoardFile {
 		t.Fatalf("err = %v, want ErrNoBoardFile", err)
 	}
 }
 
 // TestImmichSettingsRepair pins the freehand-board-file repair: a stored
 // section with junk values repairs to a valid setting (a bad source
-// repairs to "all", an out-of-range interval to the default, the album
-// ID is kept only for the album source, the API key trimmed), an absent
-// section repairs to the defaults (the home-lab default address, all
-// photos and videos, eight seconds, shuffle on, videos on), and an empty
+// repairs to "all", a bad media source to the default transcoded, an
+// out-of-range interval to the default, the album ID is kept only for
+// the album source, the API key trimmed), an absent section repairs to
+// the defaults (the home-lab default address, all photos and videos,
+// transcoded media, eight seconds, shuffle on, videos on), and an empty
 // stored address repairs to the default.
 func TestImmichSettingsRepair(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "dashhome.json")
-	content := `{"immich": {"url": "  http://x  ", "api_key": "  k  ", "source": "bogus", "album_id": "a1", "interval_seconds": 99999, "shuffle": false}}`
+	content := `{"immich": {"url": "  http://x  ", "api_key": "  k  ", "source": "bogus", "album_id": "a1", "media_source": "bogus", "interval_seconds": 99999, "shuffle": false}}`
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +171,9 @@ func TestImmichSettingsRepair(t *testing.T) {
 	}
 	if s.Source != ImmichSourceAll {
 		t.Errorf("source = %q, want %q (repaired)", s.Source, ImmichSourceAll)
+	}
+	if s.MediaSource != ImmichMediaSourceTranscoded {
+		t.Errorf("media_source = %q, want %q (repaired to the default)", s.MediaSource, ImmichMediaSourceTranscoded)
 	}
 	if s.AlbumID != "" {
 		t.Errorf("album_id = %q, want empty (the source repaired away from the album source)", s.AlbumID)
@@ -178,15 +192,24 @@ func TestImmichSettingsRepair(t *testing.T) {
 	}
 
 	// An absent section repairs to the defaults (the home-lab default
-	// address applies: the module is configured out of the box).
+	// address applies: the module is configured out of the box; the
+	// media source defaults to the server's pre-generated versions).
 	cfg2 := &Config{Board: Board{}}
 	d := cfg2.ImmichSettings()
 	if d.URL != ImmichDefaultURL || d.Source != ImmichSourceAll || d.AlbumID != "" ||
+		d.MediaSource != ImmichMediaSourceTranscoded ||
 		d.IntervalSeconds != ImmichIntervalDefault || !d.Shuffle {
 		t.Errorf("defaults = %+v", d)
 	}
 	if !cfg2.ImmichConfigured() {
 		t.Error("ImmichConfigured = false, want true (the default address applies)")
+	}
+
+	// A stored original media source is kept (a deliberate pick, like a
+	// deliberate videos off).
+	cfg5 := &Config{Board: Board{Immich: &ImmichSettings{URL: "http://x", MediaSource: ImmichMediaSourceOriginal, IntervalSeconds: 8}}}
+	if got := cfg5.ImmichSettings(); got.MediaSource != ImmichMediaSourceOriginal {
+		t.Errorf("media_source = %q, want the stored original", got.MediaSource)
 	}
 
 	// An empty stored address repairs to the default (the settings UI's

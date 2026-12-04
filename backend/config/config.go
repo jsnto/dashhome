@@ -229,18 +229,22 @@ func (c *Config) SetCalendars(refs []CalendarRef) error {
 // value sets it, or clears it when empty — the stored key is masked on
 // the board surface, so a save carries only a set/clear statement), the
 // source ("all" or "album" - the album source needs a non-empty album
-// id), and the interval (within the bounds). A save is a complete
-// statement of the section, the key excepted (a set/clear field, like the
-// services' secrets). Mirrors SetHAEmbed: a validation error is returned
-// as-is, the in-memory board is updated only after the write succeeds,
-// and a persistence failure is wrapped in ErrBoardFileNotWritable (an
-// absent board file path is ErrNoBoardFile).
+// id), the media source ("original" or "transcoded"), and the interval
+// (within the bounds). A save is a complete statement of the section, the
+// key excepted (a set/clear field, like the services' secrets). Mirrors
+// SetHAEmbed: a validation error is returned as-is, the in-memory board is
+// updated only after the write succeeds, and a persistence failure is
+// wrapped in ErrBoardFileNotWritable (an absent board file path is
+// ErrNoBoardFile).
 func (c *Config) SetImmich(s ImmichSettings) error {
 	if s.Source != ImmichSourceAll && s.Source != ImmichSourceAlbum {
 		return fmt.Errorf("immich.source must be %q or %q", ImmichSourceAll, ImmichSourceAlbum)
 	}
 	if s.Source == ImmichSourceAlbum && strings.TrimSpace(s.AlbumID) == "" {
 		return fmt.Errorf("immich.album_id is required when the source is %q", ImmichSourceAlbum)
+	}
+	if s.MediaSource != ImmichMediaSourceOriginal && s.MediaSource != ImmichMediaSourceTranscoded {
+		return fmt.Errorf("immich.media_source must be %q or %q", ImmichMediaSourceOriginal, ImmichMediaSourceTranscoded)
 	}
 	if s.IntervalSeconds < ImmichIntervalMin || s.IntervalSeconds > ImmichIntervalMax {
 		return fmt.Errorf("immich.interval_seconds must be between %d and %d", ImmichIntervalMin, ImmichIntervalMax)
@@ -305,9 +309,11 @@ func (c *Config) SetHAEmbed(embed *HAEmbed) error {
 // server the slides come from (an empty address resolves to the home-lab
 // default, ImmichDefaultURL), the optional API key the backend presents
 // to the server, the source (all of the library's photos and videos, or
-// one album), the interval between slides, the shuffle, and the videos
-// mix. The board file is a freehand-editable surface, so the effective
-// accessor repairs a stored section to a valid setting.
+// one album), the media source (the full-size originals or the
+// server's pre-generated versions), the interval between slides, the
+// shuffle, and the videos mix. The board file is a freehand-editable
+// surface, so the effective accessor repairs a stored section to a valid
+// setting.
 type ImmichSettings struct {
 	// URL is the Immich server's base URL (e.g. http://10.10.20.210:2283).
 	// Empty resolves to ImmichDefaultURL.
@@ -330,6 +336,15 @@ type ImmichSettings struct {
 	Source string `json:"source"`
 	// AlbumID is the album's ID when Source is ImmichSourceAlbum.
 	AlbumID string `json:"album_id,omitempty"`
+	// MediaSource selects the versions of the photos and videos the
+	// slideshow serves: ImmichMediaSourceOriginal (the full-size
+	// originals — HEIC photos transcoded to JPEG board-side and videos
+	// the browser cannot play transcoded once to H.264/MP4, both cached
+	// per asset) or ImmichMediaSourceTranscoded (the server's
+	// pre-generated versions — the preview JPEGs and the playback MP4s,
+	// streamed directly, no board-side prep). Empty or unknown repairs
+	// to the default (transcoded) in normalizeImmich.
+	MediaSource string `json:"media_source"`
 	// IntervalSeconds is the slideshow's interval between slides.
 	IntervalSeconds int `json:"interval_seconds"`
 	// Shuffle randomizes the slide order on every load.
@@ -340,10 +355,20 @@ type ImmichSettings struct {
 	Videos *bool `json:"videos,omitempty"`
 }
 
-// The Immich module's slideshow sources, defaults, and interval bounds.
+// The Immich module's slideshow sources, media sources, defaults, and
+// interval bounds.
 const (
 	ImmichSourceAll   = "all"
 	ImmichSourceAlbum = "album"
+
+	// The Immich module's media sources: the full-size originals
+	// (original) or the server's pre-generated versions (transcoded —
+	// the pre-generated preview JPEGs and the playback MP4s, streamed
+	// directly so the first views are near-instant). The default is
+	// transcoded: a stored (or freehand) section without a valid media
+	// source repairs to it.
+	ImmichMediaSourceOriginal   = "original"
+	ImmichMediaSourceTranscoded = "transcoded"
 
 	// ImmichDefaultURL is the home-lab Immich server's base URL: the
 	// default the module's settings resolve to when no address is stored
@@ -901,10 +926,10 @@ func (c *Config) HAEntityLabel(id, friendlyName string) string {
 // ImmichSettings returns the effective Immich module settings: the stored
 // board.immich repaired to a valid setting (an absent section, or an
 // empty address, repairs to the defaults: the home-lab server's address,
-// all photos and videos, eight seconds, shuffle on, videos on). The
-// address and the API key are resolved on use, so a value changed in the
-// settings UI takes effect without a restart. Safe to read while the
-// board mutates.
+// all photos and videos, transcoded media, eight seconds, shuffle on,
+// videos on). The address and the API key are resolved on use, so a value
+// changed in the settings UI takes effect without a restart. Safe to read
+// while the board mutates.
 func (c *Config) ImmichSettings() ImmichSettings {
 	c.boardMu.RLock()
 	defer c.boardMu.RUnlock()
@@ -916,14 +941,16 @@ func (c *Config) ImmichSettings() ImmichSettings {
 // home-lab default), the API key trimmed (an empty key repairs to
 // unset), the source one of the two known values (anything else repairs
 // to "all", and the album source repairs to "all" without its album id),
-// the album ID kept only for the album source, the interval inside the
-// bounds (an out-of-range value repairs to the default), the stored
-// shuffle as-is, and the stored videos flag as-is (a nil flag repairs to
-// the default on use — ImmichSettings.VideosEnabled).
+// the album ID kept only for the album source, the media source one of
+// the two known values (anything else repairs to the default: transcoded),
+// the interval inside the bounds (an out-of-range value repairs to the
+// default), the stored shuffle as-is, and the stored videos flag as-is
+// (a nil flag repairs to the default on use — ImmichSettings.VideosEnabled).
 func normalizeImmich(s *ImmichSettings) ImmichSettings {
 	out := ImmichSettings{
 		URL:             ImmichDefaultURL,
 		Source:          ImmichSourceAll,
+		MediaSource:     ImmichMediaSourceTranscoded,
 		IntervalSeconds: ImmichIntervalDefault,
 		Shuffle:         ImmichShuffleDefault,
 	}
@@ -943,6 +970,9 @@ func normalizeImmich(s *ImmichSettings) ImmichSettings {
 			out.Source = ImmichSourceAlbum
 			out.AlbumID = id
 		}
+	}
+	if s.MediaSource == ImmichMediaSourceOriginal || s.MediaSource == ImmichMediaSourceTranscoded {
+		out.MediaSource = s.MediaSource
 	}
 	if n := s.IntervalSeconds; n >= ImmichIntervalMin && n <= ImmichIntervalMax {
 		out.IntervalSeconds = n

@@ -11,7 +11,8 @@ import Widget from './Widget'
  * settings as the module's page (the configured source, interval,
  * shuffle, and videos) in a quick-view card — a video slide plays inline
  * where a photo shows (muted, inline; the card holds on a slide until
- * its media can play, a first-time video transcode among them; the
+ * its media can play, a first-time video transcode among them in the
+ * original media source; the
  * module's page's forward preload runs here too — the next window of
  * slides fetches in the background while the current one shows). The
  * whole card is the shortcut to the module's page.

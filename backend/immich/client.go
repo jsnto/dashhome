@@ -1,13 +1,23 @@
 // Package immich is a minimal read-only Immich client: the album list,
-// the slideshow's slide lists, and one asset's original bytes (the
-// backend image and video routes' upstream calls), over the server's
-// REST API. The upstream
+// the slideshow's slide lists, one asset's original bytes (the
+// backend image and video routes' upstream calls in the original media
+// source), one asset's pre-generated preview JPEG (the image route's
+// upstream call in the transcoded media source), and one asset's
+// pre-generated playback MP4 streamed through with byte ranges (the
+// video route's upstream call in the transcoded media source), over the
+// server's REST API. The upstream
 // contract is pinned to the official Immich openapi spec (immich-app/
 // immich v3.4.2, the current release — the /albums and
 // /assets/{id}/original shapes verified across v1.119.1 through v3.4.2),
 // mounted under /api by the server (the pinned spec's servers entry says
 // /api — not /api/v1, which the home-lab server 404s):
-// GET /albums, POST /search/metadata, and GET /assets/{id}/original.
+// GET /albums, POST /search/metadata, GET /assets/{id}/original, GET
+// /assets/{id}/thumbnail (the pre-generated preview — the pinned spec's
+// AssetMediaSize, the size the home-lab server has pre-generated: the
+// fullsize size 302-redirects to the original/preview on that server,
+// so the preview is the pre-generated option available), and GET
+// /assets/{id}/video/playback (the pre-generated playback MP4, byte-range
+// capable).
 // The search body uses the spec's modern structured shape only — the
 // orderBy object, the size cap, and the filter.albumIds object in album
 // mode: the deprecated flat order/page/albumIds fields are mutually
@@ -19,15 +29,18 @@
 // Like the HA dashboard embed, the dashboard reaches the server from the
 // backend; the slides stream to the browser through the dashboard's own
 // image and video routes, so the optional API key — held in the settings
-// and sent only by this client — never reaches the browser. The image
-// route serves each asset's ORIGINAL bytes as shot — except a HEIC/HEIF
-// original, which the route transcodes to JPEG before the browser sees
-// it (the viewer cannot decode HEIC — a home library's HEIC stills are
-// the live slideshow's broken slides) — so the deck keeps the assets the
-// route can present: the encodings the browser decodes in an <img> plus
+// and sent only by this client — never reaches the browser. In the
+// original media source the image route serves each asset's ORIGINAL
+// bytes as shot — except a HEIC/HEIF original, which the route transcodes
+// to JPEG before the browser sees it (the viewer cannot decode HEIC — a
+// home library's HEIC stills are the live slideshow's broken slides); in
+// the transcoded media source (the default) the route serves the
+// server's pre-generated preview JPEG instead, degrading to the original
+// path when one is missing. So the deck keeps the assets the original
+// path can present: the encodings the browser decodes in an <img> plus
 // the transcodable HEIC/HEIF originals. Everything else (a TIFF, a
-// camera RAW, a live photo's video part) reaches the viewer as a broken
-// image and drops.
+// camera RAW, a live photo's video part) would reach the viewer as a
+// broken image there and drops.
 package immich
 
 import (
@@ -58,8 +71,9 @@ type Album struct {
 }
 
 // Slide is one slide of the slideshow (a photo or a video; its ID
-// addresses the asset's original, which the backend's image or video
-// route streams through, per the slide's kind).
+// addresses the asset, which the backend's image or video route streams
+// through per the slide's kind — the version (the original or the
+// server's pre-generated one) the module's media source picks).
 type Slide struct {
 	ID string `json:"id"`
 	// Kind is the slide's media kind (SlideKindPhoto or SlideKindVideo):
@@ -135,10 +149,12 @@ var imageTypes = map[string]bool{"IMAGE": true, "LIVE_PHOTO": true}
 // video assets (the deck's video slides when the videos setting is on).
 const assetTypeVideo = "VIDEO"
 
-// The slide's media kinds: a photo (the image route presents its
-// original — HEIC transcoded to JPEG) or a video (the video route
-// presents its original — the H.264/MP4 subset natively, the rest
-// transcoded once to H.264/MP4).
+// The slide's media kinds: a photo (the image route presents the version
+// the module's media source picks — the original, a HEIC/HEIF one
+// transcoded to JPEG, or the server's pre-generated preview JPEG) or a
+// video (the video route presents the original — the H.264/MP4 subset
+// natively, the rest transcoded once to H.264/MP4 — or the server's
+// pre-generated playback MP4).
 const (
 	SlideKindPhoto = "photo"
 	SlideKindVideo = "video"
@@ -161,10 +177,12 @@ func isImageType(t string) bool {
 }
 
 // presentableMime are the original-file mime types the deck keeps (the
-// encodings the image route can present to the browser): the encodings
-// the browser decodes in an <img> as-is, plus HEIC/HEIF — the route
-// transcodes those originals to JPEG (the browser cannot decode them),
-// so they reach the viewer too. An asset the server reports without a
+// encodings the image route's original path can present to the browser):
+// the encodings the browser decodes in an <img> as-is, plus HEIC/HEIF —
+// the original media source transcodes those originals to JPEG (the
+// browser cannot decode them; the transcoded media source serves the
+// server's pre-generated preview for them), so they reach the viewer
+// too. An asset the server reports without a
 // type (absent or empty originalMimeType) keeps the current behavior
 // (served as-is); an original the route cannot present (a TIFF, a
 // camera RAW, a live photo's video part) would reach the viewer as a
@@ -301,10 +319,10 @@ const maxOriginalDownload = 10 * time.Minute
 
 // Image fetches one image's bytes from the server (GET
 // /api/assets/{id}/original, the spec's binary response — the
-// backend image route's upstream call): the browser loads the
-// slideshow's photo slides through the dashboard's own route, and this
-// call is where the optional API key rides — the key never reaches the
-// browser.
+// backend image route's upstream call in the original media source):
+// the browser loads the slideshow's photo slides through the
+// dashboard's own route, and this call is where the optional API key
+// rides — the key never reaches the browser.
 func (c *Client) Image(ctx context.Context, id string) (contentType string, body []byte, err error) {
 	base, err := c.base()
 	if err != nil {
@@ -333,6 +351,58 @@ func (c *Client) Image(ctx context.Context, id string) (contentType string, body
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
 	if err != nil {
 		return "", nil, fmt.Errorf("read immich image: %w", err)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	return ct, data, nil
+}
+
+// ImagePreview fetches one asset's pre-generated preview JPEG (GET
+// /api/assets/{id}/thumbnail?size=preview — the spec's AssetMediaSize
+// preview, the pre-generated version the server keeps for every photo
+// asset): the backend image route's upstream call in the transcoded
+// media source. The preview streams directly to the browser (no
+// board-side HEIC transcode — the server already made the JPEG), so a
+// photo's first view is near-instant. An empty preview (the generation
+// is still pending, or the asset has no preview) is an error, not an
+// empty answer: the route degrades to the original path (with the
+// existing HEIC transcode where needed) rather than the deck losing a
+// slide. The optional API key rides as in Image — it never reaches the
+// browser.
+func (c *Client) ImagePreview(ctx context.Context, id string) (contentType string, body []byte, err error) {
+	base, err := c.base()
+	if err != nil {
+		return "", nil, err
+	}
+	u := *base
+	u.Path += "/assets/" + url.PathEscape(id) + "/thumbnail"
+	u.RawQuery = "size=preview"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("Accept", "image/*")
+	setAPIKey(req, c.Settings().APIKey)
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", nil, fmt.Errorf("immich preview request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", nil, fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", nil, fmt.Errorf("immich preview returned status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
+	if err != nil {
+		return "", nil, fmt.Errorf("read immich preview: %w", err)
+	}
+	if len(data) == 0 {
+		return "", nil, fmt.Errorf("immich preview is empty (the pre-generated file may still be pending)")
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {
@@ -417,6 +487,103 @@ func (c *Client) DownloadOriginal(ctx context.Context, id string) (contentType s
 		ct = "application/octet-stream"
 	}
 	return ct, f, nil
+}
+
+// OpenPlayback opens one asset's pre-generated playback MP4 (GET
+// /api/assets/{id}/video/playback — Immich's already-transcoded
+// lower-resolution MP4 for every video asset) for streaming: the
+// backend video route's upstream call in the transcoded media source.
+// The caller's Range header (the browser's, passed through) requests a
+// byte slice — the server answers 206 with the slice (or 416 when the
+// range is unsatisfiable), so the video element's fetches and the
+// deck's preload head fetch stream only the bytes they need, with no
+// board-side download, transcode, or cache: the file never sits on the
+// board and the first view is near-instant.
+//
+// It returns the upstream's status (http.StatusOK or
+// http.StatusPartialContent with a non-nil body the caller streams and
+// closes, or http.StatusRequestedRangeNotSatisfiable with a nil body
+// and the server's Content-Range when one is sent), the content type
+// ("video/mp4" when the server declares none), the declared body length
+// (negative when undeclared), and the upstream's Content-Range header.
+// Any other non-2xx (the pre-generated file is missing, or its
+// generation is still pending) is an error: the route degrades to the
+// original path (the deck never loses a slide to the media source).
+//
+// Like DownloadOriginal, the transfer runs without the client's global
+// deadline (a playback file at slow-link speeds must not be cut off
+// mid-body): the request's context (a browser abort and the client's
+// own download deadline) bounds it. The optional API key rides as in
+// DownloadOriginal — it never reaches the browser.
+func (c *Client) OpenPlayback(ctx context.Context, id, rangeHeader string) (status int, contentType string, length int64, contentRange string, body io.ReadCloser, err error) {
+	ctx, cancel := context.WithTimeout(ctx, c.downloadDeadline)
+	base, err := c.base()
+	if err != nil {
+		cancel()
+		return 0, "", 0, "", nil, err
+	}
+	u := *base
+	u.Path += "/assets/" + url.PathEscape(id) + "/video/playback"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		cancel()
+		return 0, "", 0, "", nil, err
+	}
+	req.Header.Set("Accept", "video/*")
+	if rng := strings.TrimSpace(rangeHeader); rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	setAPIKey(req, c.Settings().APIKey)
+
+	// No client deadline here: the download's own deadline (wrapped into
+	// the request's context above) bounds it — as with DownloadOriginal,
+	// a large playback file at home-LAN speeds can exceed the 15s
+	// JSON/image deadline. The deadline is held until the body is closed
+	// (the caller streams it after this returns): a deferred cancel
+	// would abort the body read the caller is about to make.
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		cancel()
+		return 0, "", 0, "", nil, fmt.Errorf("immich playback request: %w", err)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusPartialContent:
+		ct := resp.Header.Get("Content-Type")
+		if ct == "" {
+			ct = "video/mp4"
+		}
+		return resp.StatusCode, ct, resp.ContentLength, resp.Header.Get("Content-Range"),
+			&cancelingBody{ReadCloser: resp.Body, cancel: cancel}, nil
+	case http.StatusRequestedRangeNotSatisfiable:
+		// A protocol answer, not an upstream failure: the route mirrors
+		// it (the video element re-requests within the file's bounds).
+		defer resp.Body.Close()
+		defer cancel()
+		return resp.StatusCode, "video/mp4", resp.ContentLength, resp.Header.Get("Content-Range"), nil, nil
+	default:
+		defer resp.Body.Close()
+		defer cancel()
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return 0, "", 0, "", nil, fmt.Errorf("immich auth failed (status %d): check the API key in Settings → Modules → Immich", resp.StatusCode)
+		}
+		return 0, "", 0, "", nil, fmt.Errorf("immich playback returned status %d", resp.StatusCode)
+	}
+}
+
+// cancelingBody is a response body whose Close releases the deadline's
+// cancel (the playback transfer's context bounds the whole stream: it
+// lives from the request until the route is done streaming the body,
+// not until OpenPlayback returns — a cancel at the return would abort
+// the body read the caller makes next).
+type cancelingBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+// Close cancels the transfer's deadline and closes the upstream body.
+func (b *cancelingBody) Close() error {
+	b.cancel()
+	return b.ReadCloser.Close()
 }
 
 type rawAlbum struct {
@@ -531,19 +698,25 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 		kind := ""
 		switch {
 		case isImageType(a.Type):
-			// The image route presents the original bytes — HEIC/HEIF
-			// originals transcoded to JPEG, everything else as-is: an
-			// encoding the route cannot present (a TIFF, a camera RAW, a
-			// live photo's video part) would reach the viewer as a broken
-			// image — keep only what the route presents.
+			// The image route presents the version the module's media
+			// source picks: the original bytes in the original media source
+			// (HEIC/HEIF originals transcoded to JPEG, everything else
+			// as-is) or the server's pre-generated preview JPEG in the
+			// transcoded media source (degrading to the original path): keep
+			// only the encodings the original path can present — an encoding
+			// it cannot (a TIFF, a camera RAW, a live photo's video part)
+			// would reach the viewer as a broken image there.
 			if presentableOriginal(a.OriginalMimeType) {
 				kind = SlideKindPhoto
 			}
 		case includeVideos && isVideoType(a.Type):
-			// The video route presents the original natively (the
-			// H.264/MP4 subset) or transcoded once to H.264/MP4 (the rest
-			// of the common encodings): keep every original that is a
-			// video (or untyped — the route probes it on the way through)
+			// The video route presents the version the module's media
+			// source picks: the original in the original media source
+			// (natively, the H.264/MP4 subset, or transcoded once to
+			// H.264/MP4 — the rest of the common encodings) or the server's
+			// pre-generated playback MP4 in the transcoded media source
+			// (degrading to the original path): keep every original that is
+			// a video (or untyped — the route probes it on the way through)
 			// and drop the rest, so no dead cards (a VIDEO asset whose
 			// original is not a video cannot play).
 			if playableVideoOriginal(a.OriginalMimeType) {
@@ -572,11 +745,12 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 
 // playableVideoOriginal reports whether a VIDEO asset's original is a
 // candidate for the video route's presentation: a video mime (any
-// container the route plays natively, remuxes, or transcodes) or an
-// empty/unknown mime (the route probes the original on the way through,
-// as the image route serves untyped images). A non-video mime on a VIDEO
-// asset is a data anomaly the slideshow cannot present — the deck drops
-// it (no dead cards).
+// container the original media source plays natively, remuxes, or
+// transcodes; the transcoded media source streams the server's
+// pre-generated playback MP4) or an empty/unknown mime (the route probes
+// the original on the way through, as the image route serves untyped
+// images). A non-video mime on a VIDEO asset is a data anomaly the
+// slideshow cannot present — the deck drops it (no dead cards).
 func playableVideoOriginal(mime string) bool {
 	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "" {
 		return true

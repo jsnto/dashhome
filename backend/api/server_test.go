@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2578,6 +2579,19 @@ func magickCallCount(t *testing.T, countFile string) int {
 	return len(strings.Split(strings.TrimSpace(string(b)), "\n"))
 }
 
+// originalMediaCfgFor returns cfgFor with the Immich module pinned to the
+// original media source — the unchanged behavior the route tests below
+// pin: without the pin the default (transcoded) media source would take
+// the request to the server's pre-generated versions first (the fake's
+// unset preview/playback degrades back to the original path, but the
+// tests must exercise the original path by name, not by degradation).
+func originalMediaCfgFor(t *testing.T) *config.Config {
+	t.Helper()
+	cfg := cfgFor(t)
+	cfg.Board.Immich = &config.ImmichSettings{MediaSource: config.ImmichMediaSourceOriginal}
+	return cfg
+}
+
 // TestImmichImageHEICTranscodesAndCaches is the route-level regression
 // for the live library's broken slides: a HEIC original is transcoded to
 // JPEG (the browser cannot decode HEIC) and the transcoded JPEG is cached
@@ -2586,7 +2600,7 @@ func magickCallCount(t *testing.T, countFile string) int {
 func TestImmichImageHEICTranscodesAndCaches(t *testing.T) {
 	count := filepath.Join(t.TempDir(), "calls")
 	installFakeMagick(t, count)
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	original := heicFixtureBytes("heic")
 	r := newServer(t, cfg, nil, nil, nil, nil, nil,
@@ -2641,7 +2655,7 @@ func TestImmichImageHEICTranscodesAndCaches(t *testing.T) {
 func TestImmichImageNonHEICStreamsUnchanged(t *testing.T) {
 	count := filepath.Join(t.TempDir(), "calls")
 	installFakeMagick(t, count)
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	original := []byte("original-jpeg-bytes")
 	r := newServer(t, cfg, nil, nil, nil, nil, nil,
@@ -2674,7 +2688,7 @@ func TestImmichImageNonHEICStreamsUnchanged(t *testing.T) {
 // original bytes — the route still answers (the 502 is the upstream's
 // failure, not the transcode's).
 func TestImmichImageHEICDetectionAndFallback(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	count := filepath.Join(t.TempDir(), "calls")
 	installFakeMagick(t, count)
@@ -2835,7 +2849,7 @@ func installFakeFFmpegStaged(t *testing.T, codecFile, countFile, argsFile string
 // second request serves the cache without re-running ffmpeg), and the
 // cache file holds the served bytes.
 func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("hevc\n"), 0o644)
@@ -2904,7 +2918,7 @@ func TestImmichVideoHEVCTranscodesAndCaches(t *testing.T) {
 // second view of the asset streams on demand directly (one upstream
 // fetch) instead of paying the preparation's download again.
 func TestImmichVideoH264MP4StreamsThroughNoCache(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("h264\n"), 0o644)
@@ -3010,7 +3024,7 @@ func installFakeFFmpegBlocking(t *testing.T, codecFile, countFile, argsFile, rel
 // behavior) and its response streams the preparation's output once the
 // slot frees.
 func TestImmichVideoViewerPrepBlocksForSlot(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("h264\n"), 0o644)
@@ -3084,7 +3098,7 @@ func TestImmichVideoViewerPrepBlocksForSlot(t *testing.T) {
 // on the queue wait and sending the active slide to the on-demand
 // transcode (the pre-fix stall).
 func TestImmichVideoPreloadPrepViewerUpgrade(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("h264\n"), 0o644)
@@ -3177,7 +3191,7 @@ func TestImmichVideoPreloadPrepViewerUpgrade(t *testing.T) {
 // on-demand fetch (the preload has a deadline; it does not hold the
 // active slide's slot either).
 func TestImmichVideoPreloadPrepDegradesOnQueueWait(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("h264\n"), 0o644)
@@ -3242,7 +3256,7 @@ func TestImmichVideoPreloadPrepDegradesOnQueueWait(t *testing.T) {
 // without re-encoding (stream copy — no H.264 encoder in the call) and
 // cached per asset.
 func TestImmichVideoH264RemuxedToMP4(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("h264\n"), 0o644)
@@ -3287,7 +3301,7 @@ func TestImmichVideoH264RemuxedToMP4(t *testing.T) {
 // is cached per asset, and the second view serves it (ffmpeg runs
 // once).
 func TestImmichVideoFirstViewStreamsWhileTranscoding(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("hevc\n"), 0o644)
@@ -3363,7 +3377,7 @@ func TestImmichVideoFirstViewStreamsWhileTranscoding(t *testing.T) {
 // (a client leaving must not kill the preparation — the slide's
 // activation is what the file is for).
 func TestImmichVideoPreloadHeadFetchHonorsRange(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	codec := filepath.Join(t.TempDir(), "codec")
 	os.WriteFile(codec, []byte("hevc\n"), 0o644)
@@ -3389,7 +3403,7 @@ func TestImmichVideoPreloadHeadFetchHonorsRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-if resp.StatusCode != http.StatusPartialContent {
+	if resp.StatusCode != http.StatusPartialContent {
 		t.Fatalf("code = %d, want 206 (the head of the growing file)", resp.StatusCode)
 	}
 	if cr := resp.Header.Get("Content-Range"); !strings.HasPrefix(cr, "bytes 0-9/") {
@@ -3426,7 +3440,7 @@ if resp.StatusCode != http.StatusPartialContent {
 // requested slice (http.ServeContent — the cached or transcoded file
 // seeks).
 func TestImmichVideoRangeServedFromCache(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	cache := filepath.Join(cfg.DataDir, "immich-transcode", "vr.mp4")
 	os.MkdirAll(filepath.Dir(cache), 0o755)
@@ -3502,7 +3516,7 @@ func TestImmichTranscodeTempsCleanedAtStartup(t *testing.T) {
 // failure (the ffmpeg CLI fails) both serve the original bytes under the
 // upstream's content type, and nothing is cached.
 func TestImmichVideoProbeAndTranscodeFailuresDegrade(t *testing.T) {
-	cfg := cfgFor(t)
+	cfg := originalMediaCfgFor(t)
 	cfg.DataDir = t.TempDir()
 	orig := []byte("video-original-bytes")
 	origPath := os.Getenv("PATH")
@@ -3564,7 +3578,7 @@ func TestImmichVideoErrors(t *testing.T) {
 	cfg.DataDir = t.TempDir()
 	fe := &fakeImmich{err: errUpstream}
 	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
-		URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8,
+		URL: "http://x", Source: config.ImmichSourceAll, MediaSource: config.ImmichMediaSourceOriginal, IntervalSeconds: 8,
 	}), nil, nil, nil, nil, nil, fe)
 	w := do(r, "GET", "/api/immich/video/v1", nil, nil)
 	if w.Code != http.StatusBadGateway || errorCode(t, w.Body.String()) != "immich_unavailable" {
@@ -3574,5 +3588,131 @@ func TestImmichVideoErrors(t *testing.T) {
 	w = do(r3, "GET", "/api/immich/video/v1", nil, nil)
 	if w.Code != http.StatusServiceUnavailable || errorCode(t, w.Body.String()) != "immich_not_configured" {
 		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
+// TestImmichVideoTranscoded pins the video route in the transcoded media
+// source (the default: no stored media source repairs to it): the
+// server's pre-generated playback MP4 streams straight through with the
+// browser's Range honored — the whole-file fetch answers 200 with the
+// playback's bytes (no board-side download-to-temp, transcode, or cache
+// — the original path's upstream call never runs, and neither does a
+// single ffmpeg), and the browser's Range fetches answer 206 with the
+// requested slice. An explicit original media source takes the original
+// path and never touches the playback.
+func TestImmichVideoTranscoded(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeFFmpeg(t, filepath.Join(t.TempDir(), "codec"), count, filepath.Join(t.TempDir(), "args"))
+
+	playback := []byte("playback-mp4-bytes")
+
+	// No stored media source: the default (transcoded) applies.
+	f := &fakeImmich{playbackBody: playback, playbackType: "video/mp4"}
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, f)
+
+	w := do(r, "GET", "/api/immich/video/t1", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("content type = %q, want video/mp4 (the playback's)", ct)
+	}
+	if !bytes.Equal(w.Body.Bytes(), playback) {
+		t.Errorf("body = %q, want the pre-generated playback bytes", w.Body.String())
+	}
+	if l := w.Header().Get("Content-Length"); l != fmt.Sprint(len(playback)) {
+		t.Errorf("content length = %q, want %d", l, len(playback))
+	}
+	if !f.playbackSeen || f.playbackID != "t1" {
+		t.Errorf("client saw playback %q (seen %v), want t1", f.playbackID, f.playbackSeen)
+	}
+	if f.origSeen {
+		t.Errorf("the transcoded media source must not fetch the original")
+	}
+	if n := ffmpegCallCount(t, count); n != 0 {
+		t.Errorf("transcode invocations = %d, want 0 (the playback needs no board-side prep)", n)
+	}
+	if st, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode")); err == nil && st != nil {
+		t.Errorf("no cache dir may be created for the playback path: %v exists", st.Name())
+	}
+
+	// The browser's Range fetch: the slice streams back as a 206 with
+	// the mirrored Content-Range (the preload's head fetch and the
+	// element's seek fetches pull only the bytes they need).
+	w = do(r, "GET", "/api/immich/video/t1", nil, map[string]string{"Range": "bytes=0-3"})
+	if w.Code != http.StatusPartialContent {
+		t.Fatalf("range fetch: code = %d, want 206", w.Code)
+	}
+	if cr := w.Header().Get("Content-Range"); cr != fmt.Sprintf("bytes 0-3/%d", len(playback)) {
+		t.Errorf("content-range = %q, want bytes 0-3/%d", cr, len(playback))
+	}
+	if w.Body.String() != string(playback[:4]) {
+		t.Errorf("range body = %q, want the requested slice", w.Body.String())
+	}
+	if f.playbackRange != "bytes=0-3" {
+		t.Errorf("the browser's Range header was not forwarded upstream: %q", f.playbackRange)
+	}
+
+	// A range past the file's end is the protocol's 416 (mirrored, with
+	// the file's total), not an upstream failure.
+	w = do(r, "GET", "/api/immich/video/t1", nil, map[string]string{"Range": "bytes=999-"})
+	if w.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Errorf("unsatisfiable range: code = %d, want 416", w.Code)
+	}
+	if cr := w.Header().Get("Content-Range"); cr != fmt.Sprintf("bytes */%d", len(playback)) {
+		t.Errorf("content-range = %q, want bytes */%d", cr, len(playback))
+	}
+
+	// An explicit original media source takes the original path (no
+	// playback call).
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	orig := []byte("h264-mp4-original")
+	f2 := &fakeImmich{playbackBody: playback, playbackType: "video/mp4", origType: "video/mp4", origBytes: orig}
+	cfg2 := originalMediaCfgFor(t)
+	cfg2.DataDir = t.TempDir()
+	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil, f2)
+	w = do(r2, "GET", "/api/immich/video/t2", nil, nil)
+	if w.Code != http.StatusOK || w.Body.String() != string(orig) {
+		t.Fatalf("original mode: code = %d, body = %q, want the original bytes", w.Code, w.Body.String())
+	}
+	if f2.playbackSeen {
+		t.Errorf("the original media source must not touch the pre-generated playback")
+	}
+	if !f2.origSeen {
+		t.Errorf("the original media source must fetch the original")
+	}
+}
+
+// TestImmichVideoTranscodedDegradesToOriginal pins the graceful
+// degradation: in the transcoded media source a playback file that is
+// missing or unservable (the generation still pending) takes the
+// original path (the original streams through) rather than a dead slide
+// — the deck never loses a slide to the media source.
+func TestImmichVideoTranscodedDegradesToOriginal(t *testing.T) {
+	codec := filepath.Join(t.TempDir(), "codec")
+	os.WriteFile(codec, []byte("h264\n"), 0o644)
+	installFakeFFmpeg(t, codec, filepath.Join(t.TempDir(), "calls"), filepath.Join(t.TempDir(), "args"))
+	orig := []byte("h264-mp4-original")
+
+	// The playback call fails (unset playback = the fake's upstream
+	// error); the original is the browser-decodable subset (it streams
+	// through untouched on the degraded path).
+	f := &fakeImmich{origType: "video/mp4", origBytes: orig}
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, f)
+
+	w := do(r, "GET", "/api/immich/video/d1", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if w.Body.String() != string(orig) {
+		t.Errorf("body = %q, want the original bytes (the degraded path)", w.Body.String())
+	}
+	if f.playbackSeen != true || f.origSeen != true {
+		t.Errorf("the degraded path must try the playback (seen %v) and fall back to the original (seen %v)", f.playbackSeen, f.origSeen)
 	}
 }

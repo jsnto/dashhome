@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,10 +20,13 @@ import (
 )
 
 // fakeImmich implements ImmichClient: the album list, the slideshow's
-// slide list (photos and videos, as configured), one image's bytes, and
-// one asset's original file streamed to a temp file (the video route's
-// upstream call), failing as configured (the API layer maps a client
-// error to 502, exactly like the other module endpoints).
+// slide list (photos and videos, as configured), one image's bytes, one
+// asset's pre-generated preview JPEG (the transcoded media source's
+// image call), one asset's original file streamed to a temp file (the
+// video route's upstream call in the original media source), and one
+// asset's pre-generated playback MP4 (the transcoded media source's
+// video call), failing as configured (the API layer maps a client error
+// to 502, exactly like the other module endpoints).
 type fakeImmich struct {
 	// The fake's state is mutated from concurrent preparation workers
 	// (the route's single-flight preps) and read from the test's main
@@ -38,6 +45,13 @@ type fakeImmich struct {
 	includeVideos bool
 	imageID       string
 	imageSeen     bool
+	// The transcoded media source's image call (ImagePreview): the
+	// pre-generated preview's bytes and content type (an unset body is
+	// an upstream error — the route's degrade path).
+	previewBytes []byte
+	previewType  string
+	previewID    string
+	previewSeen  bool
 	// The video route's upstream call (DownloadOriginal): the
 	// original's bytes and content type, written to a temp file as the
 	// real client does.
@@ -45,7 +59,16 @@ type fakeImmich struct {
 	origType  string
 	origID    string
 	origSeen  bool
-	calls     []string
+	// The transcoded media source's video call (OpenPlayback): the
+	// playback MP4's bytes and content type, streamed (an unset body is
+	// an upstream error — the route's degrade path), with a "bytes=A-B"
+	// Range header honored as a 206 slice (a fake server).
+	playbackBody  []byte
+	playbackType  string
+	playbackID    string
+	playbackSeen  bool
+	playbackRange string
+	calls         []string
 }
 
 func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
@@ -78,6 +101,72 @@ func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, erro
 		return "", nil, f.err
 	}
 	return f.imgType, f.imgBytes, nil
+}
+
+// ImagePreview is the fake's transcoded media source image call: the
+// configured preview's bytes and content type, or an upstream error when
+// nothing is configured (the route's degrade path).
+func (f *fakeImmich) ImagePreview(ctx context.Context, id string) (string, []byte, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, "preview")
+	f.previewID, f.previewSeen = id, true
+	b, ct := f.previewBytes, f.previewType
+	f.mu.Unlock()
+	if b == nil {
+		return "", nil, errUpstream
+	}
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	return ct, b, nil
+}
+
+// OpenPlayback is the fake's transcoded media source video call: the
+// configured playback body streamed, with a "bytes=A-B" Range header
+// honored as a 206 slice (or a 416 when the range starts past the
+// body's end) — a fake server — or an upstream error when nothing is
+// configured (the route's degrade path).
+func (f *fakeImmich) OpenPlayback(ctx context.Context, id, rangeHeader string) (int, string, int64, string, io.ReadCloser, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, "playback")
+	f.playbackID, f.playbackSeen = id, true
+	f.playbackRange = rangeHeader
+	b, ct := f.playbackBody, f.playbackType
+	f.mu.Unlock()
+	if b == nil {
+		return 0, "", 0, "", nil, errUpstream
+	}
+	if ct == "" {
+		ct = "video/mp4"
+	}
+	total := int64(len(b))
+	spec := strings.TrimSpace(strings.TrimPrefix(rangeHeader, "bytes="))
+	if spec != "" {
+		if i := strings.IndexByte(spec, '-'); i > 0 {
+			lo, err1 := strconv.ParseInt(spec[:i], 10, 64)
+			if err1 == nil && lo >= 0 {
+				var end int64
+				switch hi := spec[i+1:]; {
+				case hi == "":
+					end = total
+				default:
+					if h, err2 := strconv.ParseInt(hi, 10, 64); err2 == nil && h >= lo {
+						end = h + 1
+					}
+				}
+				if end > total {
+					end = total
+				}
+				if lo >= total {
+					return http.StatusRequestedRangeNotSatisfiable, ct, total, fmt.Sprintf("bytes */%d", total), nil, nil
+				}
+				slice := b[lo:end]
+				return http.StatusPartialContent, ct, int64(len(slice)), fmt.Sprintf("bytes %d-%d/%d", lo, end-1, total),
+					io.NopCloser(bytes.NewReader(slice)), nil
+			}
+		}
+	}
+	return http.StatusOK, ct, total, "", io.NopCloser(bytes.NewReader(b)), nil
 }
 
 // DownloadOriginal writes the fake original's bytes to a temp file (the
@@ -146,7 +235,7 @@ func TestPutConfigImmich(t *testing.T) {
 
 	w := do(r, "PUT", "/api/config/immich", map[string]any{
 		"url": "http://immich.local:2283", "api_key": "immich-secret-key", "source": "album", "album_id": "a1",
-		"interval_seconds": 12, "shuffle": false, "videos": false,
+		"media_source": "original", "interval_seconds": 12, "shuffle": false, "videos": false,
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
@@ -166,6 +255,7 @@ func TestPutConfigImmich(t *testing.T) {
 	if resp.Board.Immich == nil || resp.Board.Immich.URL != "http://immich.local:2283" ||
 		resp.Board.Immich.APIKey != nil || !resp.Board.Immich.APIKeySet ||
 		resp.Board.Immich.Source != "album" || resp.Board.Immich.AlbumID != "a1" ||
+		resp.Board.Immich.MediaSource != "original" ||
 		resp.Board.Immich.IntervalSeconds != 12 || resp.Board.Immich.Shuffle {
 		t.Errorf("board.immich = %+v", resp.Board.Immich)
 	}
@@ -207,7 +297,7 @@ func TestPutConfigImmich(t *testing.T) {
 	// configured; the default is the settings default, not a guess). An
 	// omitted key keeps the stored one.
 	w = do(r, "PUT", "/api/config/immich", map[string]any{
-		"source": "all", "interval_seconds": 8,
+		"source": "all", "media_source": "transcoded", "interval_seconds": 8,
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("default-address save code = %d: %s", w.Code, w.Body.String())
@@ -221,13 +311,14 @@ func TestPutConfigImmich(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kept.Board.Immich == nil || kept.Board.Immich.URL != config.ImmichDefaultURL ||
-		kept.Board.Immich.APIKey != nil || !kept.Board.Immich.APIKeySet {
-		t.Errorf("kept save = %+v, want the default address and the stored key kept", kept.Board.Immich)
+		kept.Board.Immich.APIKey != nil || !kept.Board.Immich.APIKeySet ||
+		kept.Board.Immich.MediaSource != "transcoded" {
+		t.Errorf("kept save = %+v, want the default address, the stored key kept, and the saved media source", kept.Board.Immich)
 	}
 
 	// A present empty key clears the stored one.
 	w = do(r, "PUT", "/api/config/immich", map[string]any{
-		"source": "all", "interval_seconds": 8, "api_key": "",
+		"source": "all", "media_source": "transcoded", "interval_seconds": 8, "api_key": "",
 	}, nil)
 	if w.Code != 200 {
 		t.Fatalf("clear save code = %d: %s", w.Code, w.Body.String())
@@ -244,13 +335,14 @@ func TestPutConfigImmich(t *testing.T) {
 		t.Errorf("cleared save = %+v, want the key cleared", cleared.Board.Immich)
 	}
 
-	// Validation errors: a bad source, an album source without an album
-	// id, an out-of-bounds interval.
+	// Validation errors: a bad source, a bad media source, an album
+	// source without an album id, an out-of-bounds interval.
 	bad := []map[string]any{
-		{"url": "http://x", "source": "nope", "interval_seconds": 8},
-		{"url": "http://x", "source": "album", "interval_seconds": 8},
-		{"url": "http://x", "source": "all", "interval_seconds": 1},
-		{"url": "http://x", "source": "all", "interval_seconds": 601},
+		{"url": "http://x", "source": "nope", "media_source": "transcoded", "interval_seconds": 8},
+		{"url": "http://x", "source": "all", "media_source": "nope", "interval_seconds": 8},
+		{"url": "http://x", "source": "album", "media_source": "transcoded", "interval_seconds": 8},
+		{"url": "http://x", "source": "all", "media_source": "transcoded", "interval_seconds": 1},
+		{"url": "http://x", "source": "all", "media_source": "transcoded", "interval_seconds": 601},
 	}
 	for i, b := range bad {
 		w = do(r, "PUT", "/api/config/immich", b, nil)
@@ -269,7 +361,7 @@ func TestPutConfigImmich(t *testing.T) {
 	cfg2 := cfgFor(t)
 	cfg2.BoardFile = ""
 	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil, nil)
-	w = rawDo(r2, "PUT", "/api/config/immich", `{"source": "all", "interval_seconds": 8}`)
+	w = rawDo(r2, "PUT", "/api/config/immich", `{"source": "all", "media_source": "transcoded", "interval_seconds": 8}`)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "no_board_file" {
 		t.Errorf("no board file: code = %d, body = %s", w.Code, w.Body.String())
 	}
@@ -513,14 +605,17 @@ func TestGetConfigImmichIntegration(t *testing.T) {
 	}
 }
 
-// TestImmichImage pins the backend image route: the slide's bytes stream
+// TestImmichImage pins the backend image route in the original media
+// source (the documented unchanged behavior): the slide's bytes stream
 // through the dashboard (the browser's image path; the API key rides on
 // the upstream call, never in the response), with the upstream's content
-// type, and the same error surface (503 unconfigured, 502 upstream).
+// type, and the same error surface (503 unconfigured, 502 upstream). In
+// this media source the route never touches the server's pre-generated
+// preview (the transcoded media source's call).
 func TestImmichImage(t *testing.T) {
 	f := &fakeImmich{imgBytes: []byte("png-bytes"), imgType: "image/png"}
 	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
-		URL: "http://immich.local:2283", Source: config.ImmichSourceAll, IntervalSeconds: 8, APIKey: strPtr("secret"),
+		URL: "http://immich.local:2283", Source: config.ImmichSourceAll, MediaSource: config.ImmichMediaSourceOriginal, IntervalSeconds: 8, APIKey: strPtr("secret"),
 	}), nil, nil, nil, nil, nil, f)
 
 	w := do(r, "GET", "/api/immich/image/i1", nil, nil)
@@ -536,11 +631,14 @@ func TestImmichImage(t *testing.T) {
 	if !f.imageSeen || f.imageID != "i1" {
 		t.Errorf("client saw image %q (seen %v), want i1", f.imageID, f.imageSeen)
 	}
+	if f.previewSeen {
+		t.Errorf("the original media source must not touch the pre-generated preview")
+	}
 
 	// Upstream failure: 502. The unconfigured guard (no client wired):
 	// 503.
 	fe := &fakeImmich{err: errUpstream}
-	r2 := newServer(t, immichCfgFor(t, config.ImmichSettings{URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8}), nil, nil, nil, nil, nil, fe)
+	r2 := newServer(t, immichCfgFor(t, config.ImmichSettings{URL: "http://x", Source: config.ImmichSourceAll, MediaSource: config.ImmichMediaSourceOriginal, IntervalSeconds: 8}), nil, nil, nil, nil, nil, fe)
 	w = do(r2, "GET", "/api/immich/image/i1", nil, nil)
 	if w.Code != 502 || errorCode(t, w.Body.String()) != "immich_unavailable" {
 		t.Errorf("upstream error: code = %d, body = %s", w.Code, w.Body.String())
@@ -549,6 +647,114 @@ func TestImmichImage(t *testing.T) {
 	w = do(r3, "GET", "/api/immich/image/i1", nil, nil)
 	if w.Code != 503 || errorCode(t, w.Body.String()) != "immich_not_configured" {
 		t.Errorf("unconfigured: code = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
+// TestImmichImageTranscoded pins the image route in the transcoded media
+// source (the default: no stored media source repairs to it): the
+// server's pre-generated preview JPEG streams through directly — no
+// board-side HEIC transcode (a HEIC original's preview is already the
+// server's JPEG, so the magick CLI never runs), no original fetch, no
+// cache file — and the deck's first photo view is the preview itself.
+func TestImmichImageTranscoded(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	preview := []byte("preview-jpeg-bytes")
+	// A HEIC original (the live library's broken slides): in the
+	// transcoded media source the route serves the pre-generated preview
+	// instead of transcoding the original.
+	f := &fakeImmich{
+		previewBytes: preview,
+		previewType:  "image/jpeg",
+		imgType:      "image/heic",
+		imgBytes:     heicFixtureBytes("heic"),
+	}
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, f)
+
+	// No stored media source: the default (transcoded) applies.
+	w := do(r, "GET", "/api/immich/image/p1", nil, nil)
+	if w.Code != 200 {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg (the preview's)", ct)
+	}
+	if !bytes.Equal(w.Body.Bytes(), preview) {
+		t.Errorf("body = %q, want the pre-generated preview bytes", w.Body.String())
+	}
+	if !f.previewSeen || f.previewID != "p1" {
+		t.Errorf("client saw preview %q (seen %v), want p1", f.previewID, f.previewSeen)
+	}
+	if f.imageSeen {
+		t.Errorf("the transcoded media source must not fetch the original")
+	}
+	if n := magickCallCount(t, count); n != 0 {
+		t.Errorf("transcode invocations = %d, want 0 (no board-side HEIC transcode)", n)
+	}
+	if st, err := os.Stat(filepath.Join(cfg.DataDir, "immich-transcode")); err == nil && st != nil {
+		t.Errorf("no cache dir may be created for the preview path: %v exists", st.Name())
+	}
+
+	// An explicit stored original media source takes the original path
+	// (the HEIC transcode runs, as before).
+	f2 := &fakeImmich{
+		previewBytes: preview,
+		previewType:  "image/jpeg",
+		imgType:      "image/heic",
+		imgBytes:     heicFixtureBytes("heic"),
+	}
+	cfg2 := cfgFor(t)
+	cfg2.DataDir = t.TempDir()
+	cfg2.Board.Immich = &config.ImmichSettings{MediaSource: config.ImmichMediaSourceOriginal}
+	r2 := newServer(t, cfg2, nil, nil, nil, nil, nil, f2)
+	w = do(r2, "GET", "/api/immich/image/p1", nil, nil)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("original mode: code = %d ct = %q, want the transcoded original", w.Code, w.Header().Get("Content-Type"))
+	}
+	if f2.previewSeen {
+		t.Errorf("the original media source must not touch the pre-generated preview")
+	}
+	if !f2.imageSeen {
+		t.Errorf("the original media source must fetch the original")
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1 (the original path's HEIC transcode)", n)
+	}
+}
+
+// TestImmichImageTranscodedDegradesToOriginal pins the graceful
+// degradation: in the transcoded media source a preview that is missing
+// or unservable (the generation still pending) takes the original path
+// (the HEIC transcode where needed) rather than a dead slide — the deck
+// never loses a slide to the media source.
+func TestImmichImageTranscodedDegradesToOriginal(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "calls")
+	installFakeMagick(t, count)
+	cfg := cfgFor(t)
+	cfg.DataDir = t.TempDir()
+	// The preview call fails (unset preview = the fake's upstream error);
+	// the original is a HEIC (the transcode must still run on the
+	// degraded path).
+	f := &fakeImmich{
+		imgType:  "image/heic",
+		imgBytes: heicFixtureBytes("heic"),
+	}
+	r := newServer(t, cfg, nil, nil, nil, nil, nil, f)
+
+	w := do(r, "GET", "/api/immich/image/p1", nil, nil)
+	if w.Code != 200 {
+		t.Fatalf("code = %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Errorf("content type = %q, want image/jpeg (the degraded path's transcoded original)", ct)
+	}
+	if f.previewSeen != true || f.imageSeen != true {
+		t.Errorf("the degraded path must try the preview (seen %v) and fall back to the original (seen %v)", f.previewSeen, f.imageSeen)
+	}
+	if n := magickCallCount(t, count); n != 1 {
+		t.Errorf("transcode invocations = %d, want 1 (the HEIC transcode on the degraded path)", n)
 	}
 }
 

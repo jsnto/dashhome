@@ -11,10 +11,12 @@ import { DEFAULT_IMMICH_URL, effectiveImmichSettings } from '../../utils'
  * reports only whether one is stored, the input accepts a new key or a
  * clear, and a save sends the new value — the stored key never reaches
  * the browser), the slideshow's source (all of the library's photos and
- * videos, or one of the server's albums), the interval between slides,
- * the shuffle, and the videos mix (photos and videos together — the
- * default; off shows photos only). Saved as a complete section through
- * PUT /api/config/immich.
+ * videos, or one of the server's albums), the media source (the
+ * full-size originals or the server's pre-generated versions — the
+ * default, streamed directly for near-instant first views), the
+ * interval between slides, the shuffle, and the videos mix (photos and
+ * videos together — the default; off shows photos only). Saved as a
+ * complete section through PUT /api/config/immich.
  */
 export default function ImmichModuleConfig({
   cfg,
@@ -51,6 +53,12 @@ export default function ImmichModuleConfig({
   // The videos mix (the default is on: an absent flag is the documented
   // default — a stored false is a deliberate off).
   const [videos, setVideos] = useState(stored?.videos !== false)
+  // The media source (the default is transcoded — the server's
+  // pre-generated versions: a stored "original" is a deliberate pick, an
+  // absent value is the documented default).
+  const [mediaSource, setMediaSource] = useState<'original' | 'transcoded'>(
+    stored?.media_source === 'original' ? 'original' : 'transcoded',
+  )
   // The album picker's options (the server is the source of truth).
   const [albums, setAlbums] = useState<ImmichAlbum[]>([])
   const [albumsLoaded, setAlbumsLoaded] = useState(false)
@@ -113,6 +121,7 @@ export default function ImmichModuleConfig({
       api_key: keyDraft.dirty ? keyDraft.value : null,
       source,
       album_id: source === 'album' ? albumId.trim() : '',
+      media_source: mediaSource,
       interval_seconds: n,
       shuffle,
       videos,
@@ -328,9 +337,9 @@ export default function ImmichModuleConfig({
             <div className="settings-row-label">Videos</div>
             <div className="settings-row-desc">
               Mix the source's videos into the slideshow (a video slide plays
-              inline at the slideshow's interval; a video the browser cannot
-              play natively is transcoded once and cached by the backend). Off
-              shows photos only.
+              inline at the slideshow's interval; in the original media source a
+              video the browser cannot play natively is transcoded once and
+              cached by the backend). Off shows photos only.
             </div>
           </div>
           <label className="view-toggle">
@@ -343,6 +352,41 @@ export default function ImmichModuleConfig({
             />
             {videos ? 'On' : 'Off'}
           </label>
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Media source</div>
+            <div className="settings-row-desc">
+              Which versions of the photos and videos the slideshow serves.
+              Transcoded (the default) streams the server's pre-generated
+              versions — the pre-generated photo JPEGs and the already-
+              transcoded video MP4s — with no board-side transcode, so first
+              views are near-instant. Original serves the full-size originals
+              (HEIC photos are converted to JPEG, and videos the browser cannot
+              play are transcoded once, both cached per asset).
+            </div>
+          </div>
+          <div className="tabs" role="group" aria-label="Media source">
+            <button
+              type="button"
+              className={mediaSource === 'transcoded' ? 'tab on' : 'tab'}
+              aria-pressed={mediaSource === 'transcoded'}
+              disabled={busy || saving}
+              onClick={() => setMediaSource('transcoded')}
+            >
+              Transcoded (default)
+            </button>
+            <button
+              type="button"
+              className={mediaSource === 'original' ? 'tab on' : 'tab'}
+              aria-pressed={mediaSource === 'original'}
+              disabled={busy || saving}
+              onClick={() => setMediaSource('original')}
+            >
+              Original (full-size)
+            </button>
+          </div>
         </div>
 
         <button className="btn primary" type="submit" disabled={busy || saving}>

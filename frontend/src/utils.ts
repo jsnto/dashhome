@@ -90,7 +90,8 @@ export const DEFAULT_IMMICH_URL = 'http://10.10.20.210:2283'
  * The effective Immich module settings: the stored board.immich with the
  * documented defaults filled in (an absent or partial section, or an
  * empty address, resolves to the home-lab default address; the source
- * defaults to all photos and videos, eight seconds, shuffle on, and the
+ * defaults to all photos and videos, the media source to the server's
+ * pre-generated versions (transcoded), eight seconds, shuffle on, and the
  * videos mix on; an album source without its id repairs to all photos and
  * videos).
  */
@@ -109,6 +110,10 @@ export function effectiveImmichSettings(
     url,
     source: album ? 'album' : 'all',
     album_id: album ? albumId : '',
+    // The media source defaults to the server's pre-generated versions
+    // (transcoded): a stored "original" is a deliberate pick, and an
+    // absent or unknown value repairs to the default.
+    media_source: s?.media_source === 'original' ? 'original' : 'transcoded',
     interval_seconds: interval,
     shuffle: s?.shuffle !== false,
     videos: s?.videos !== false,
@@ -151,8 +156,10 @@ export const PRELOAD_WINDOW = 3
  *  preload). */
 export const PRELOAD_PHOTO_BUDGET_BYTES = 48 * 1024 * 1024
 
-/** The video preload's head fetch: the first bytes of the backend's
- *  growing file (the transcode runs and is cached server-side; the
+/** The video preload's head fetch: the first bytes of the slide's video
+ *  (in the original media source the backend's growing file — the
+ *  transcode runs and is cached server-side; in the transcoded media
+ *  source a slice of the server's pre-generated playback MP4; the
  *  slide's activation buffers the video element's own fetch from
  *  there). 2 MiB of head is well past the first frames. */
 export const PRELOAD_VIDEO_HEAD_BYTES = 2 * 1024 * 1024
