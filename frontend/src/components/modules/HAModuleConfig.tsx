@@ -107,7 +107,7 @@ export default function HAModuleConfig({
   // The connection settings' dirty state (a URL change, or a changed
   // token value — the untouched token sends null and keeps the stored
   // one).
-  const connDirty = connUrl !== (stored?.url ?? '') || connToken.dirty
+  const connDirty = connUrl.trim() !== (stored?.url ?? '') || connToken.dirty
 
   const saveConnection = () => {
     if (busy || connSaving || !connDirty) return

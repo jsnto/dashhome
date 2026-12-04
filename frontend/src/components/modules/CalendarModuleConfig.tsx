@@ -87,7 +87,7 @@ export default function CalendarModuleConfig({
   ] as const
   const googleDirty =
     nonSecretKeys.some(
-      (k) => googleDrafts[k].value !== (storedGoogle?.[k] ?? ''),
+      (k) => googleDrafts[k].value.trim() !== (storedGoogle?.[k] ?? ''),
     ) ||
     googleDrafts['client_secret'].dirty ||
     googleDrafts['access_token'].dirty
@@ -100,14 +100,14 @@ export default function CalendarModuleConfig({
       googleDrafts[k].dirty ? googleDrafts[k].value : null
     api
       .setGoogle({
-        service_account_file: googleDrafts['service_account_file'].value,
-        domain: googleDrafts['domain'].value,
-        client_id: googleDrafts['client_id'].value,
+        service_account_file: googleDrafts['service_account_file'].value.trim(),
+        domain: googleDrafts['domain'].value.trim(),
+        client_id: googleDrafts['client_id'].value.trim(),
         client_secret: v('client_secret'),
-        redirect_uri: googleDrafts['redirect_uri'].value,
-        token_cache: googleDrafts['token_cache'].value,
+        redirect_uri: googleDrafts['redirect_uri'].value.trim(),
+        token_cache: googleDrafts['token_cache'].value.trim(),
         access_token: v('access_token'),
-        endpoint: googleDrafts['endpoint'].value,
+        endpoint: googleDrafts['endpoint'].value.trim(),
       })
       .then((res) => {
         setGoogleDrafts((d) => ({

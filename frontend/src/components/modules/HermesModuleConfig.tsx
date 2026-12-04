@@ -45,9 +45,9 @@ export default function HermesModuleConfig({
   const [err, setErr] = useState<ApiError | null>(null)
 
   const dirty =
-    baseUrl !== (stored?.base_url ?? '') ||
-    chatPath !== (stored?.chat_path ?? '') ||
-    authHeader !== (stored?.auth_header ?? '') ||
+    baseUrl.trim() !== (stored?.base_url ?? '') ||
+    chatPath.trim() !== (stored?.chat_path ?? '') ||
+    authHeader.trim() !== (stored?.auth_header ?? '') ||
     authValue.dirty ||
     pushToken.dirty
 

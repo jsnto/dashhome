@@ -196,7 +196,7 @@ function stubModuleApis(initial: ApiBoard) {
         const b = body as { url?: unknown; token?: unknown }
         if (typeof b.token === 'string') haToken = b.token
         board.home_assistant = {
-          url: typeof b.url === 'string' ? b.url : '',
+          url: typeof b.url === 'string' ? b.url.trim() : '',
           token_set: haToken !== '',
         }
         return json({ board, integrations })
@@ -205,7 +205,8 @@ function stubModuleApis(initial: ApiBoard) {
         const b = body as Record<string, unknown>
         if (typeof b.client_secret === 'string') googleClientSecret = b.client_secret
         if (typeof b.access_token === 'string') googleAccessToken = b.access_token
-        const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '')
+        const s = (k: string) =>
+          typeof b[k] === 'string' ? (b[k] as string).trim() : ''
         board.google = {
           service_account_file: s('service_account_file'),
           domain: s('domain'),
@@ -222,7 +223,8 @@ function stubModuleApis(initial: ApiBoard) {
         const b = body as Record<string, unknown>
         if (typeof b.auth_value === 'string') hermesAuth = b.auth_value
         if (typeof b.push_token === 'string') hermesPush = b.push_token
-        const s = (k: string) => (typeof b[k] === 'string' ? b[k] : '')
+        const s = (k: string) =>
+          typeof b[k] === 'string' ? (b[k] as string).trim() : ''
         board.hermes = {
           base_url: s('base_url'),
           chat_path: s('chat_path'),
@@ -1025,6 +1027,67 @@ describe('settings: the modules\u2019 connection settings', () => {
         push_token_set: true,
       }),
     )
+  })
+
+  // The backend stores the connection fields trimmed (SetHomeAssistant /
+  // SetGoogle / SetHermes): a whitespace-padded value must settle at the
+  // saved state once the answer is adopted — the save idles again, not
+  // re-enable on a phantom change.
+  it('does not leave the HA connection dirty after saving a padded URL', async () => {
+    const { board } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Home Assistant')
+    const url = within(page).getByLabelText(
+      'Home Assistant server URL',
+    ) as HTMLInputElement
+    const save = within(page).getByRole('button', {
+      name: 'Save connection',
+    }) as HTMLButtonElement
+    fireEvent.change(url, { target: { value: 'https://ha2.example.com ' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(board.home_assistant?.url).toBe('https://ha2.example.com'),
+    )
+    await waitFor(() => expect(save.disabled).toBe(true))
+  })
+
+  it('does not leave the Google credentials dirty after saving a padded field', async () => {
+    const { board } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Calendar')
+    const clientId = within(page).getByLabelText(
+      'OAuth client ID',
+    ) as HTMLInputElement
+    const save = within(page).getByRole('button', {
+      name: 'Save Google credentials',
+    }) as HTMLButtonElement
+    fireEvent.change(clientId, { target: { value: 'client2@example.com ' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(board.google?.client_id).toBe('client2@example.com'),
+    )
+    await waitFor(() => expect(save.disabled).toBe(true))
+  })
+
+  it('does not leave the Hermes connection dirty after saving a padded URL', async () => {
+    const { board } = stubModuleApis(fixtureConfig.board)
+    renderPageLive(fixtureConfig)
+
+    const page = openModulePage('Hermes')
+    const url = within(page).getByLabelText(
+      'Hermes API base URL',
+    ) as HTMLInputElement
+    const save = within(page).getByRole('button', {
+      name: 'Save connection',
+    }) as HTMLButtonElement
+    fireEvent.change(url, { target: { value: 'https://hermes2.example.com ' } })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(board.hermes?.base_url).toBe('https://hermes2.example.com'),
+    )
+    await waitFor(() => expect(save.disabled).toBe(true))
   })
 })
 
