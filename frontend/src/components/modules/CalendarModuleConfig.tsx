@@ -64,10 +64,9 @@ export default function CalendarModuleConfig({
     put('endpoint', g?.endpoint, false)
     return d
   }
-  const [googleDrafts, setGoogleDrafts] = useState<Record<
-    string,
-    CredDraft
-  >>(seedGoogleDrafts(storedGoogle))
+  const [googleDrafts, setGoogleDrafts] = useState<Record<string, CredDraft>>(
+    seedGoogleDrafts(storedGoogle),
+  )
   const [googleSaving, setGoogleSaving] = useState(false)
 
   const setGoogleField = (key: string, value: string) => {
