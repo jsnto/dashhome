@@ -886,11 +886,13 @@ func TestOpenPlayback(t *testing.T) {
 					end = len(body)
 				}
 				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", lo, end-1, len(body)))
+				w.Header().Set("Content-Length", strconv.Itoa(end-lo))
 				w.WriteHeader(http.StatusPartialContent)
 				io.WriteString(w, body[lo:end])
 				return
 			}
 		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		io.WriteString(w, body)
 	}))
 	defer playback.Close()
