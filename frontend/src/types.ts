@@ -86,7 +86,8 @@ export interface ImmichSettings {
    *  the server's pre-generated versions (transcoded is the default — an
    *  absent or unknown value repairs to it). */
   media_source?: ImmichMediaSource
-  /** Seconds between slides (2–600; default 8). */
+  /** Seconds a photo slide is shown (2–600; default 8) — a video slide
+   *  rides its natural duration. */
   interval_seconds?: number
   /** Randomize the slide order on every load (default on). */
   shuffle?: boolean
