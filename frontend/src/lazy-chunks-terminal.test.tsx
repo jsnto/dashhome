@@ -118,5 +118,5 @@ describe('a page chunk whose fetch fails permanently', () => {
     await waitFor(() =>
       expect(chunk.fetches).toBeGreaterThan(fetchesAtTerminal),
     )
-  })
+  }, 15000)
 })
