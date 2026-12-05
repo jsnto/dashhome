@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+  type ReactNode,
+} from 'react'
 import { api } from './api'
 import type { ApiBoard, ApiConfig, HABoardTile } from './types'
 import { normalizeModulesState, type ModuleId, type ModulesState } from './modules'
@@ -11,17 +21,48 @@ import FullscreenButton from './components/FullscreenButton'
 import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
 
+/**
+ * A page chunk's dynamic import that survives a failed fetch: while the
+ * chunk cannot be fetched (a network blip, a deploy in progress on the
+ * always-on live board), the import is retried after a short pause
+ * instead of rejecting — a rejected lazy chunk would unmount the whole
+ * app (there is no error boundary above the tree), and a blank screen
+ * there costs a manual reload. While a retry is pending, the page's
+ * suspense fallback (the loading note) stays on screen. The promise is
+ * cached: a page's first open starts exactly one in-flight fetch.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyChunk<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+): LazyExoticComponent<T> {
+  let pending: Promise<{ default: T }> | null = null
+  const load = (): Promise<{ default: T }> => {
+    if (pending === null) {
+      pending = factory().catch(() => {
+        pending = null
+        return new Promise<{ default: T }>((resolve, reject) => {
+          setTimeout(() => {
+            load().then(resolve, reject)
+          }, 1000)
+        })
+      })
+    }
+    return pending
+  }
+  return lazy(() => load())
+}
+
 // The module pages and the settings page are lazy chunks: the dashboard
 // home (the initial view) loads without carrying every module's page and
 // the settings tree up front — a page fetches its own chunk on first open
 // (the fallback is the app's loading note; the bottom bar stays live the
 // whole time). The dashboard home, its widgets, and the bottom bar are
 // the entry chunk.
-const CalendarPage = lazy(() => import('./components/CalendarPage'))
-const HAPage = lazy(() => import('./components/HAPage'))
-const HermesPage = lazy(() => import('./components/HermesPage'))
-const ImmichPage = lazy(() => import('./components/ImmichPage'))
-const SettingsPage = lazy(() => import('./components/SettingsPage'))
+const CalendarPage = lazyChunk(() => import('./components/CalendarPage'))
+const HAPage = lazyChunk(() => import('./components/HAPage'))
+const HermesPage = lazyChunk(() => import('./components/HermesPage'))
+const ImmichPage = lazyChunk(() => import('./components/ImmichPage'))
+const SettingsPage = lazyChunk(() => import('./components/SettingsPage'))
 
 /** The page-loading note (the lazy chunks' suspense fallback). */
 const pageFallback: ReactNode = <p className="note">Loading…</p>
