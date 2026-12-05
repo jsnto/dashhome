@@ -72,10 +72,8 @@ function stubServer(opts: {
     // The real API always sends a complete, normalized views section
     // (never null): a fresh board has no hidden tiles and no HA tiles.
     views: (opts.views ?? {
-      order: [],
       hidden: [],
       calendar_mode: 'month',
-      sizes: {},
       ha_tiles: [],
     }) as never,
     modules: opts.modules ?? null,
@@ -107,10 +105,8 @@ function stubServer(opts: {
         ha_tiles?: unknown
       }
       const cur = (board.views ?? {
-        order: [],
         hidden: [],
         calendar_mode: 'month',
-        sizes: {},
         ha_tiles: [],
       }) as Record<string, unknown>
       if (body.calendar_mode !== undefined) cur.calendar_mode = body.calendar_mode
@@ -234,10 +230,8 @@ describe('the dashboard home (the main page)', () => {
   it('shows an empty note when no widget is enabled', async () => {
     stubServer({
       views: {
-        order: [],
         hidden: ['calendar', 'chat', 'ha-1'],
         calendar_mode: 'month',
-        sizes: {},
         ha_tiles: [{ id: 'ha-1', entity: 'light.x', kind: 'button' }],
       },
     })
@@ -292,10 +286,8 @@ describe('dashboard home: the widget cards are the shortcuts to the module pages
     const { calls } = stubServer({
       integrations: { homeassistant: true },
       views: {
-        order: [],
         hidden: [],
         calendar_mode: 'month',
-        sizes: {},
         ha_tiles: [{ id: 'ha-1', entity: 'light.living_room', kind: 'button' }],
       },
       haEntities: [haEntity()],
@@ -454,10 +446,8 @@ describe('Home Assistant: the module reaches HA only through the backend', () =>
     const { calls } = stubServer({
       integrations: { homeassistant: true },
       views: {
-        order: [],
         hidden: [],
         calendar_mode: 'month',
-        sizes: {},
         ha_tiles: [{ id: 'ha-1', entity: 'light.living_room', kind: 'button' }],
       },
       haEntities: [haEntity()],
@@ -485,10 +475,8 @@ describe('Home Assistant: the module reaches HA only through the backend', () =>
     const { calls } = stubServer({
       integrations: { homeassistant: true },
       views: {
-        order: [],
         hidden: [],
         calendar_mode: 'month',
-        sizes: {},
         ha_tiles: [{ id: 'ha-1', entity: 'light.living_room', kind: 'button' }],
       },
       haEntities: [haEntity()],

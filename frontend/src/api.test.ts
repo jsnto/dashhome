@@ -59,7 +59,7 @@ describe('api.setViews', () => {
       ha_labels: {},
       calendars: [],
       refresh_seconds: 45,
-      views: { order: [], hidden: [], calendar_mode: 'schedule', sizes: {}, ha_tiles: [] },
+      views: { hidden: [], calendar_mode: 'schedule', ha_tiles: [] },
     }
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ board }), {

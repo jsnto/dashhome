@@ -10,8 +10,6 @@ const MESSAGES: Record<string, string> = {
     'Home Assistant is not configured. Set the Home Assistant URL and token in Settings → Modules → Home Assistant.',
   hermes_not_configured:
     'Hermes is not configured. Set the Hermes chat settings in Settings → Modules → Hermes.',
-  push_not_configured:
-    'Hermes pushes are not configured. Set the Hermes push token in Settings → Modules → Hermes.',
   immich_not_configured:
     'Immich is not configured. Set the Immich server address in Settings → Modules → Immich.',
 }
