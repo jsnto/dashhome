@@ -27,8 +27,9 @@ import { useEffect, useRef, type RefObject } from 'react'
  *   background, so the slide plays when the deck cycles back to it;
  * - a slide whose media errors (it cannot decode) is skipped at once;
  * - a READY slide that never reaches its end is skipped VIDEO_END_MARGIN_MS
- *   after its known duration (a stalled stream with a finite duration —
- *   a healthy video ends at its duration, so the margin is pure slack);
+ *   after its known duration (a stalled or trickling stream with a finite
+ *   duration — a healthy video ends at its duration, so the margin is
+ *   pure slack);
  * - a READY slide whose play position has not advanced for VIDEO_STALL_MS
  *   (a stuck stream — the bound that applies when the duration is
  *   unknown or infinite, where the duration net cannot apply) is skipped.
@@ -188,16 +189,10 @@ export function useSlideshowAdvance({
         lastTime = v.currentTime
       }
       if (v.ended) return
-      if (v.currentTime > lastTime) {
-        // The stream is moving (a buffer that refills within the bound
-        // is not a stall): the stall watch resets.
-        lastTime = v.currentTime
-        stalledSince = null
-        return
-      }
-      if (stalledSince === null) stalledSince = now
-      // A stalled stream with a known duration: its end plus the margin
-      // has passed (the ended event never came — the stream is dead).
+      // The hard deadline, every ready tick (a stream that trickles
+      // forward below real time keeps the stall watch resetting — the
+      // duration is what bounds it): its end plus the margin has passed,
+      // and the ended event never came — the stream is dead.
       if (
         Number.isFinite(v.duration) &&
         v.duration > 0 &&
@@ -206,6 +201,14 @@ export function useSlideshowAdvance({
         advance()
         return
       }
+      if (v.currentTime > lastTime) {
+        // The stream is moving (a buffer that refills within the bound
+        // is not a stall): the stall watch resets.
+        lastTime = v.currentTime
+        stalledSince = null
+        return
+      }
+      if (stalledSince === null) stalledSince = now
       // A stalled stream, any duration (an unknown or infinite duration
       // cannot carry the duration net — the stillness bound applies): the
       // play position has not moved for the stall bound.

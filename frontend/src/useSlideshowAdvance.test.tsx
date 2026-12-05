@@ -402,6 +402,36 @@ describe('useSlideshowAdvance', () => {
       expect(n).toBe(1)
     })
 
+    it('skips a ready video whose stream trickles below real time (the position creeps on every tick, the end never comes)', async () => {
+      vi.useFakeTimers()
+      let n = 0
+      render(
+        <Probe kind="video" intervalMs={2_000} onAdvance={() => (n += 1)} />,
+      )
+      const v = slide()!
+      // A 5s clip whose stream trickles: it can play, and the play
+      // position creeps forward a little on EVERY tick (0.2x real time)
+      // — the stall watch (stillness) resets on every creep, but the end
+      // never comes (the stream never finalizes).
+      Object.defineProperty(v, 'duration', { value: 5, configurable: true })
+      fireEvent(v, new Event('canplay'))
+      for (let t = 1; t <= 15; t += 1) {
+        v.currentTime = 0.2 * t
+        await tick(1_000)
+        expect(n).toBe(0)
+      }
+      // The hard deadline — the known duration plus the margin, from the
+      // first ready tick (5s + 10s = 15s) — skips the slide even though
+      // the position is still creeping (the stall watch never accumulated
+      // — it is reset on every creep).
+      v.currentTime = 0.2 * 16
+      await tick(1_000)
+      expect(n).toBe(1)
+      // The skip fires exactly once.
+      await tick(10_000)
+      expect(n).toBe(1)
+    })
+
     it('advances a slide at most once (its end and its nets agree in the same beat)', async () => {
       vi.useFakeTimers()
       let n = 0
