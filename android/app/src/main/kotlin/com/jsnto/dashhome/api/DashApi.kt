@@ -16,6 +16,13 @@ import java.util.concurrent.TimeUnit
  * requests run on Dispatchers.IO via [safe]; every typed call throws
  * [ApiException] (status -1 for network failures), so callers branch on
  * one exception type.
+ *
+ * The app speaks the same API the web dashboard does (the module
+ * dashboard's board config and settings routes, plus the Immich routes):
+ * no secret value ever crosses the boundary - the secret fields are
+ * set/keep/clear statements (a value sets, an empty string clears, an
+ * omitted/null field keeps the stored one), and the board answers carry
+ * only the masked <field>_set booleans.
  */
 object DashApi {
 
@@ -56,7 +63,15 @@ object DashApi {
         }
 
     private fun apiPath(path: String): String =
-        baseUrl.trimEnd('/') + if (path.startsWith("/")) path else "/$path"
+        if (path.startsWith("http://") || path.startsWith("https://")) path
+        else baseUrl.trimEnd('/') + if (path.startsWith("/")) path else "/$path"
+
+    /** [path] as an absolute URL against [baseUrl] (an already-absolute
+     *  URL passes through - the media routes are the dashboard's own
+     *  relative ones, but a slide's url may carry a full one). The
+     *  media calls (the deck's fetches, the VideoView's uri) need the
+     *  absolute form. */
+    fun absoluteUrl(path: String): String = apiPath(path)
 
     /** 2xx GET as a parsed JSON object. */
     suspend fun get(path: String): JSONObject =
@@ -128,59 +143,20 @@ object DashApi {
         Parsers.board(put("/api/config/refresh", JSONObject().put("refresh_seconds", seconds)).toString())
 
     /**
-     * Persist the board's tile grid dimensions (board.grid, cols x rows
-     * units) server-side → the updated board.
-     */
-    suspend fun setGrid(cols: Int, rows: Int): Board =
-        Parsers.board(
-            put(
-                "/api/config/grid",
-                JSONObject().put("cols", cols).put("rows", rows),
-            ).toString(),
-        )
-
-    /**
-     * Persist part of the tile layout (board.views) server-side:
-     * [order] the board order of the tiles, [hidden] which are hidden,
-     * [calendarMode] how the Calendar tile renders, [sizes] the per-tile
-     * size steps (tiles omitted keep their current size), [geometry] the
-     * per-tile grid placements (a null entry clears that tile's
-     * placement, restoring automatic placement), and [haTiles] the Home
-     * Assistant tiles (the full list, a replacement). Omitted (null)
+     * Persist part of the board's views section (board.views) server-side
+     * - the module dashboard's half of it: [calendarMode] how the
+     * Calendar module's page renders, and [haTiles] the Home Assistant
+     * module's tile list (a full-list replacement). Omitted (null)
      * fields keep their current server-side value. Returns the updated
      * board (adopt it).
      */
     suspend fun setViews(
-        order: List<String>? = null,
-        hidden: List<String>? = null,
         calendarMode: String? = null,
-        sizes: Map<String, String>? = null,
-        geometry: Map<String, TileGeometry?>? = null,
         haTiles: List<HABoardTile>? = null,
     ): Board {
         val body = JSONObject()
-        if (order != null) {
-            body.put("order", JSONArray().apply { order.forEach { put(it) } })
-        }
-        if (hidden != null) {
-            body.put("hidden", JSONArray().apply { hidden.forEach { put(it) } })
-        }
         if (calendarMode != null) {
             body.put("calendar_mode", calendarMode)
-        }
-        if (sizes != null) {
-            body.put("sizes", JSONObject().apply { sizes.forEach { (k, v) -> put(k, v) } })
-        }
-        if (geometry != null) {
-            body.put("geometry", JSONObject().apply {
-                geometry.forEach { (k, v) ->
-                    put(
-                        k,
-                        v?.let { JSONObject().put("x", it.x).put("y", it.y).put("w", it.w).put("h", it.h) }
-                            ?: JSONObject.NULL,
-                    )
-                }
-            })
         }
         if (haTiles != null) {
             body.put("ha_tiles", JSONArray().apply {
@@ -194,14 +170,143 @@ object DashApi {
         return Parsers.board(put("/api/config/views", body).toString())
     }
 
-    /** Home Assistant entities (GET /api/ha/entities). */
+    /**
+     * Persist the dashboard's module state (board.modules) server-side.
+     * The section is owned by the client (which modules are enabled and
+     * which widgets are on); the backend stores the JSON object verbatim
+     * and preserves it across every other board-file write. [payload] is
+     * the complete section (Modules.modulesPayload). Returns the updated
+     * board (adopt it).
+     */
+    suspend fun setModules(payload: JSONObject): Board =
+        Parsers.board(put("/api/config/modules", payload).toString())
+
+    /**
+     * Replace the configured calendar list (board.calendars)
+     * server-side. An empty list restores "show every calendar visible
+     * to the credentials". Returns the updated board (adopt it).
+     */
+    suspend fun setCalendars(calendars: List<CalendarRef>): Board {
+        val arr = JSONArray()
+        calendars.forEach { arr.put(JSONObject().put("id", it.id).put("label", it.label)) }
+        return Parsers.board(
+            put("/api/config/calendars", JSONObject().put("calendars", arr)).toString(),
+        )
+    }
+
+    /**
+     * Persist the full-dashboard embed settings (board.ha_embed)
+     * server-side: which HA dashboard the Home Assistant module embeds
+     * (url_path, null = the default dashboard) and whether the token
+     * rides in the embed URL (assembled server-side, so it never lands
+     * in the board file). Returns the updated board (adopt it).
+     */
+    suspend fun setHAAEmbed(urlPath: String?, tokenUrl: Boolean): Board =
+        Parsers.board(
+            put(
+                "/api/config/ha-embed",
+                JSONObject()
+                    .put("url_path", urlPath ?: JSONObject.NULL)
+                    .put("token_url", tokenUrl),
+            ).toString(),
+        )
+
+    /**
+     * Persist the Home Assistant module's connection settings
+     * (board.home_assistant) server-side: the server URL ("" clears it
+     * back to the environment fallback) and the access token (a
+     * set/keep/clear field: [token] null/omitted keeps it, "" clears it,
+     * a value sets it - the stored token never reaches the client). A
+     * save is a complete statement of the section, the token excepted.
+     * The answer carries the saved board (masked) and the integration
+     * status (adopt both).
+     */
+    suspend fun setHomeAssistant(settings: HomeAssistantSettingsUpdate): ConfigSave =
+        Parsers.configSave(
+            put(
+                "/api/config/home-assistant",
+                settings.token
+                    ?.let { JSONObject().put("url", settings.url).put("token", it) }
+                    ?: JSONObject().put("url", settings.url),
+            ).toString(),
+        )
+
+    /**
+     * Persist the Calendar module's Google credential settings
+     * (board.google) server-side: every credential field ("" clears it
+     * back to the environment fallback), the client secret and the
+     * static access token as set/keep/clear fields (null/omitted keeps,
+     * "" clears, a value sets - the stored secrets never reach the
+     * client). A save is a complete statement of the section, the
+     * secrets excepted. The answer carries the saved board (masked) and
+     * the integration status (adopt both).
+     */
+    suspend fun setGoogle(settings: GoogleSettingsUpdate): ConfigSave {
+        val body = JSONObject()
+            .put("service_account_file", settings.serviceAccountFile)
+            .put("domain", settings.domain)
+            .put("client_id", settings.clientId)
+            .put("redirect_uri", settings.redirectUri)
+            .put("token_cache", settings.tokenCache)
+            .put("endpoint", settings.endpoint)
+        settings.clientSecret?.let { body.put("client_secret", it) }
+        settings.accessToken?.let { body.put("access_token", it) }
+        return Parsers.configSave(put("/api/config/google", body).toString())
+    }
+
+    /**
+     * Persist the Hermes module's connection settings (board.hermes)
+     * server-side: the chat connection fields ("" clears them back to
+     * the environment fallbacks) and the auth value and push token as
+     * set/keep/clear fields (null/omitted keeps, "" clears, a value
+     * sets - the stored secrets never reach the client). A save is a
+     * complete statement of the section, the secrets excepted. The
+     * answer carries the saved board (masked) and the integration
+     * status (adopt both).
+     */
+    suspend fun setHermes(settings: HermesSettingsUpdate): ConfigSave {
+        val body = JSONObject()
+            .put("base_url", settings.baseUrl)
+            .put("chat_path", settings.chatPath)
+            .put("auth_header", settings.authHeader)
+        settings.authValue?.let { body.put("auth_value", it) }
+        settings.pushToken?.let { body.put("push_token", it) }
+        return Parsers.configSave(put("/api/config/hermes", body).toString())
+    }
+
+    /**
+     * Persist the Immich module's settings (board.immich) server-side:
+     * the server address (an empty address resolves to the home-lab
+     * default), the API key (a set/keep/clear field: [apiKey]
+     * null/omitted keeps it, "" clears it, a value sets it - the
+     * stored key never reaches the client), the source, the album, the
+     * media source, the interval, the shuffle, and the videos mix. A
+     * save is a complete statement of the section, the key excepted.
+     * The answer carries the saved board (masked) and the integration
+     * status (adopt both).
+     */
+    suspend fun setImmich(settings: ImmichSettingsUpdate): ConfigSave {
+        val body = JSONObject()
+            .put("url", settings.url)
+            .put("source", settings.source)
+            .put("album_id", settings.albumId)
+            .put("media_source", settings.mediaSource)
+            .put("interval_seconds", settings.intervalSeconds)
+            .put("shuffle", settings.shuffle)
+            .put("videos", settings.videos)
+        settings.apiKey?.let { body.put("api_key", it) }
+        return Parsers.configSave(put("/api/config/immich", body).toString())
+    }
+
+    /** Home Assistant entities (GET /api/ha/entities). 503 = not
+     *  configured, 502 = HA unreachable. */
     suspend fun getHAEntities(): List<HAEntity> =
         Parsers.haEntities(get("/api/ha/entities").toString())
 
     /**
-     * Fire an allowlisted service action on one entity (the board's
-     * button tiles). The backend accepts only the fixed
-     * toggle/turn_on/turn_off actions - never a free-form service.
+     * Fire an allowlisted service action on one entity (the button
+     * tiles). The backend accepts only the fixed toggle/turn_on/turn_off
+     * actions - never a free-form service.
      */
     suspend fun callHAService(entityId: String, action: String): HAServiceResult =
         Parsers.haService(
@@ -210,6 +315,89 @@ object DashApi {
                 JSONObject().put("entity_id", entityId).put("action", action),
             ).toString(),
         )
+
+    /** The HA instance's dashboards (metadata only, read-only proxy). */
+    suspend fun getHADashboards(): List<HADashboard> =
+        Parsers.haDashboards(get("/api/ha/dashboards").toString())
+
+    /** The Immich module's albums (the settings' album picker). 503 =
+     *  the module is not configured, 502 = the server unreachable. */
+    suspend fun getImmichAlbums(): List<ImmichAlbum> =
+        Parsers.immichAlbums(get("/api/immich/albums").toString())
+
+    /**
+     * The configured Immich slideshow's slide list (the deck the module
+     * cycles under its settings). Each slide's URL is the dashboard's
+     * own image or video route (the slides stream through the backend,
+     * where the API key rides). 503 = the module is not configured,
+     * 502 = the Immich server unreachable.
+     */
+    suspend fun getImmichSlides(): List<ImmichSlide> =
+        Parsers.immichSlides(get("/api/immich/slideshow").toString())
+
+    /**
+     * The raw bytes of a 2xx GET (a slide's media through the
+     * dashboard's own route). [url] is a fully-formed absolute URL
+     * (the slide's route).
+     */
+    suspend fun getBytes(url: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            try {
+                client.newCall(Request.Builder().url(absoluteUrl(url)).header("Accept", "*/*").build())
+                    .execute().use { resp ->
+                        if (resp.code < 200 || resp.code >= 300) {
+                            throw ApiException(resp.code, "request_failed", "HTTP ${resp.code}")
+                        }
+                        resp.body?.bytes() ?: ByteArray(0)
+                    }
+            } catch (e: ApiException) {
+                throw e
+            } catch (e: Exception) {
+                throw ApiException(-1, "network", e.message ?: "connection failed")
+            }
+        }
+
+    /**
+     * A bounded head fetch of a media URL (the slideshow's video
+     * preload: [maxBytes] at most, a Range request the backend serves
+     * from the pre-generated or transcoded file). Never throws for a
+     * server refusal (null = degrade to the on-demand fetch); a
+     * network failure throws like every other call.
+     */
+    suspend fun headFetch(url: String, maxBytes: Int): ByteArray? =
+        withContext(Dispatchers.IO) {
+            try {
+                client.newCall(
+                    Request.Builder()
+                        .url(absoluteUrl(url))
+                        .header("Range", "bytes=0-${maxBytes - 1}")
+                        .header("Accept", "*/*")
+                        .build(),
+                ).execute().use { resp ->
+                    if (resp.code == 200 || resp.code == 206) {
+                        // Bounded read: at most [maxBytes] off the wire
+                        // (a 200 with no Range support still never blocks
+                        // the deck - the rest of the body is not read).
+                        val stream = resp.body?.byteStream() ?: return@withContext null
+                        val buf = ByteArray(maxBytes)
+                        var n = 0
+                        while (n < maxBytes) {
+                            val r = stream.read(buf, n, maxBytes - n)
+                            if (r == -1) break
+                            n += r
+                        }
+                        buf.copyOf(n)
+                    } else {
+                        resp.body?.close()
+                        null
+                    }
+                }
+            } catch (e: ApiException) {
+                throw e
+            } catch (e: Exception) {
+                throw ApiException(-1, "network", e.message ?: "connection failed")
+            }
+        }
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 }

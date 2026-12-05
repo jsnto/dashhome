@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,45 +39,72 @@ import com.jsnto.dashhome.api.DashApi
 import com.jsnto.dashhome.ui.state.MonthGrid
 import com.jsnto.dashhome.ui.state.Palette
 import com.jsnto.dashhome.ui.state.Schedule
-import com.jsnto.dashhome.ui.state.SUMMARY
-import com.jsnto.dashhome.ui.state.TabletSectionState
 import com.jsnto.dashhome.ui.state.shortLabel
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/** The dashboard's Summary calendar tab id (every configured calendar). */
+internal const val SUMMARY = "__summary__"
+
+/**
+ * The calendar page's own saveable state: the visible month, the active
+ * calendar tab, and the selected day (the month grid's detail pane).
+ */
+private class CalendarSectionState(
+    year: Int,
+    month: Int,
+    calendarTab: String,
+    selectedDay: String?,
+) {
+    var year: Int = year
+    var month: Int = month
+    var calendarTab: String = calendarTab
+    var selectedDay: String? = selectedDay
+
+    companion object {
+        val Saver: Saver<CalendarSectionState, Array<Any?>> = Saver(
+            save = { arrayOf<Any?>(it.year, it.month, it.calendarTab, it.selectedDay) },
+            restore = { a ->
+                CalendarSectionState(
+                    year = a[0] as Int,
+                    month = a[1] as Int,
+                    calendarTab = a[2] as String,
+                    selectedDay = a[3] as? String,
+                )
+            },
+        )
+    }
+}
 
 private const val MAX_CHIPS = 3
 
 private const val WEEKS = 6
 
 /**
- * The Calendar section: the same tabs/summary the web dashboard shows -
- * a Summary tab combining every calendar plus one tab per calendar, over
- * the render the board's `calendar_mode` picks: the month grid with day
- * detail ("month", the default), or the schedule summary ("schedule") -
- * a chronological list of the loaded range's upcoming events.
- * On wide displays the month grid and the selected day's events sit
- * side by side instead of stacked.
+ * The Calendar module's page: the same tabs/summary the web dashboard
+ * shows - a Summary tab combining every calendar plus one tab per
+ * calendar, over the render the board's `calendar_mode` picks: the month
+ * grid with day detail ("month", the default), or the schedule summary
+ * ("schedule") - a chronological list of the loaded range's upcoming
+ * events. On wide displays the month grid and the selected day's events
+ * sit side by side instead of stacked.
  *
- * [shared] is the tablet's shared section state: the board window and the
- * full-screen drill-down both read and write it, so the drill-down opens
- * on exactly the state the board's window was showing. When absent the
- * screen owns its own saveable state.
- * [calendarMode], when the tablet board supplies it, is the board's live
- * server value (adopted after every board write) and is used directly -
- * the tile then renders exactly the mode the board's views carry.
+ * [calendarMode], when the caller supplies the board's live value
+ * (adopted after every board write), is used directly - the page then
+ * renders exactly the mode the board's views carry; otherwise it is
+ * fetched from the config.
  */
 @Composable
 fun CalendarScreen(
     wide: Boolean = false,
-    shared: TabletSectionState? = null,
     calendarMode: String? = null,
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
 
-    val section = shared ?: rememberSaveable(saver = TabletSectionState.Saver) {
-        TabletSectionState(
+    val section = rememberSaveable(saver = CalendarSectionState.Saver) {
+        CalendarSectionState(
             year = today.year,
             month = today.monthValue,
             calendarTab = SUMMARY,

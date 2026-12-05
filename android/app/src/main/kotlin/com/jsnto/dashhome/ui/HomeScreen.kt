@@ -34,28 +34,37 @@ import com.jsnto.dashhome.api.ApiException
 import com.jsnto.dashhome.api.DashApi
 
 /**
- * The Home section: the real Home Assistant dashboard, same embed as the
- * web's Home card. The URL comes from GET /api/ha/embed-url (assembled
- * server-side, token only when the board enables token_url) and is shown
- * in a WebView - a top-level page, so HA's X-Frame-Options header does
- * not block it the way it can block the web's cross-origin iframe.
+ * The Home Assistant dashboard embed (the web's HAPage embed section, the
+ * app's HA WebView surface): the real Home Assistant dashboard, same
+ * embed as the web's HA page. The URL comes from GET /api/ha/embed-url
+ * (assembled server-side, token only when the board enables token_url) and
+ * is shown in a WebView - a top-level view, so HA's X-Frame-Options
+ * header does not block it the way it can block the web's cross-origin
+ * iframe.
  *
- * [showTitle] hides the in-content "Home" title; the tablet shows the
- * title in the board window's title bar or the drill-down's back app bar
- * instead, so it does not appear twice. Phones use the default (the
- * title stays in the content).
+ * [showTitle] hides the in-content "Home" title; the HA module's page
+ * carries the title in its card head instead, so it does not appear
+ * twice.
+ *
+ * [refreshKey] re-fetches the embed URL when it changes: the server
+ * assembles the URL from the saved HA connection settings, so a settings
+ * save that changes them (without changing the integration status) must
+ * re-fetch in place (the web's configSaves re-fetch).
  */
 @Composable
-fun HomeScreen(showTitle: Boolean = true) {
+fun HomeScreen(
+    showTitle: Boolean = true,
+    refreshKey: Int = 0,
+) {
     val context = LocalContext.current
 
     // Embed URL lifecycle: fetching / loaded / error; [embedKey] remounts
     // the WebView so Reload re-fetches the URL and reloads the frame.
     var embedKey by rememberSaveable { mutableIntStateOf(0) }
-    var url by remember(embedKey) { mutableStateOf<String?>(null) }
-    var err by remember(embedKey) { mutableStateOf<ApiException?>(null) }
-    var loading by remember(embedKey) { mutableStateOf(true) }
-    LaunchedEffect(DashApi.baseUrl, embedKey) {
+    var url by remember(embedKey, refreshKey) { mutableStateOf<String?>(null) }
+    var err by remember(embedKey, refreshKey) { mutableStateOf<ApiException?>(null) }
+    var loading by remember(embedKey, refreshKey) { mutableStateOf(true) }
+    LaunchedEffect(DashApi.baseUrl, embedKey, refreshKey) {
         loading = true
         err = null
         url = null

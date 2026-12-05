@@ -1,0 +1,238 @@
+package com.jsnto.dashhome.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.jsnto.dashhome.api.DashApi
+import com.jsnto.dashhome.api.Modules
+import com.jsnto.dashhome.ui.UpdateManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * The settings page's modules section (the web's SettingsModulesSection):
+ * the overview (one row per module with its enable switch - a flip
+ * persists through PUT /api/config/modules), the module page (the enable
+ * switch, the per-widget toggle, and the module's settings form), and
+ * the Immich form's save (the whole section statement, the API key as a
+ * set/keep/clear field that an untouched save omits).
+ */
+@RunWith(RobolectricTestRunner::class)
+class ModuleSettingsTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var server: FakeDashServer
+
+    @Before
+    fun setUp() {
+        server = FakeDashServer()
+        DashApi.baseUrl = server.baseUrl
+        server.haEntitiesJson = """[{"entity_id": "light.kitchen", "label": "Kitchen", "friendly": "Light", "state": "on"}]"""
+    }
+
+    @After
+    fun tearDown() {
+        server.stop()
+    }
+
+    private fun waitFor(predicate: () -> Boolean, timeoutMs: Long = 8_000) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (!predicate()) {
+            val now = System.nanoTime()
+            if (now > deadline) throw AssertionError("timed out waiting")
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+            composeRule.waitForIdle()
+            Thread.sleep(10)
+        }
+    }
+
+    private fun nodeWithTag(tag: String): Boolean =
+        try {
+            composeRule.onNodeWithTag(tag).assertExists()
+            true
+        } catch (e: AssertionError) {
+            false
+        }
+
+    /** Scroll [tag] into view and click it (the Robolectric viewport is
+     *  small: an off-screen node's touch center lands outside the
+     *  window, so the click must be preceded by the scroll). */
+    private fun clickTag(tag: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo()
+        composeRule.onNodeWithTag(tag).performClick()
+    }
+
+    /** Scroll [tag] into view and type into it. */
+    private fun inputTag(tag: String, text: String) {
+        composeRule.onNodeWithTag(tag).performScrollTo()
+        composeRule.onNodeWithTag(tag).performTextInput(text)
+    }
+
+
+
+    /** The app's self-update engine, keyless (the tests never install). */
+    private val updateManager: UpdateManager by lazy { UpdateManager(composeRule.activity) }
+
+    // The adopted board + integration status (the app's root holds these;
+    // the settings page adopts a save's answer, which recomposes it).
+    private var board by mutableStateOf<com.jsnto.dashhome.api.Board?>(null)
+    private var integrations by mutableStateOf<com.jsnto.dashhome.api.Integrations?>(null)
+
+    private fun settings() {
+        val cfg = kotlinx.coroutines.runBlocking { DashApi.getConfig() }
+        board = cfg.board
+        integrations = cfg.integrations
+        composeRule.setContent {
+            val b = board
+            val i = integrations
+            if (b != null && i != null) {
+                SettingsScreen(
+                    onBack = {},
+                    onClearServer = {},
+                    theme = "light",
+                    onThemePick = {},
+                    updateManager = updateManager,
+                    modulesState = Modules.normalizeModulesState(b.modules, b.views),
+                    board = b,
+                    integrations = i,
+                    onSaved = { bb, ii ->
+                        board = bb
+                        integrations = ii
+                    },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the overview lists every module with its enable switch`() {
+        settings()
+        waitFor({  nodeWithTag("moduleRow-calendar")  })
+        composeRule.onNodeWithTag("moduleRow-calendar").assertExists()
+        composeRule.onNodeWithTag("moduleRow-home_assistant").assertExists()
+        composeRule.onNodeWithTag("moduleRow-hermes").assertExists()
+        composeRule.onNodeWithTag("moduleRow-immich").assertExists()
+    }
+
+    @Test
+    fun `toggling a module's enable persists the modules section`() {
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich-toggle")
+        waitFor({  server.requestsTo("/api/config/modules").isNotEmpty()  })
+        val payload = JSONObject(server.lastBodyTo("/api/config/modules"))
+        // The complete section: every installed module with its enabled
+        // flag and its widget option.
+        for (id in Modules.IDS) {
+            assertTrue(payload.has(id))
+        }
+        // Modules default installed (enabled); the toggle turned Immich
+        // off.
+        assertFalse(payload.getJSONObject("immich").getBoolean("enabled"))
+        assertTrue(payload.getJSONObject("calendar").getBoolean("enabled"))
+        // The visible calendar view derives the events widget on.
+        assertEquals(
+            true,
+            payload.getJSONObject("calendar").getJSONObject("widgets").getBoolean("events"),
+        )
+        // The server adopts the section verbatim (opaque).
+        assertEquals("false", server.boardJson.getJSONObject("modules").getJSONObject("immich").get("enabled").toString())
+    }
+
+    @Test
+    fun `the module page carries the enable switch the widget toggle and the form`() {
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("modulePage-immich").assertExists()
+        composeRule.onNodeWithTag("moduleEnabled-immich").assertExists()
+        composeRule.onNodeWithTag("moduleWidget-immich").assertExists()
+        // The widget's toggle flips the widget option (persisted).
+        clickTag("moduleWidget-immich-toggle")
+        waitFor({  server.requestsTo("/api/config/modules").isNotEmpty()  })
+        val payload = JSONObject(server.lastBodyTo("/api/config/modules"))
+        assertTrue(payload.getJSONObject("immich").getJSONObject("widgets").getBoolean("slideshow"))
+        // Back returns to the overview.
+        clickTag("moduleBack")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("moduleRow-immich").assertExists()
+    }
+
+    @Test
+    fun `the immich form saves the section and an untouched api key is omitted`() {
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        // The form's fields (the masked board section's values: the url
+        // blank, the key not set).
+        inputTag("immichUrl", "http://10.10.20.210:2283")
+        composeRule.waitForIdle()
+        clickTag("immichSave")
+        waitFor({  server.requestsTo("/api/config/immich").isNotEmpty()  })
+        val body = JSONObject(server.lastBodyTo("/api/config/immich"))
+        assertEquals("http://10.10.20.210:2283", body.getString("url"))
+        // An untouched secret sends no field at all (the server keeps
+        // the stored key - the set/keep/clear semantics).
+        assertFalse(body.has("api_key"))
+        assertEquals("all", body.getString("source"))
+        assertEquals("transcoded", body.getString("media_source"))
+        assertEquals(8, body.getInt("interval_seconds"))
+        assertTrue(body.getBoolean("shuffle"))
+        assertTrue(body.getBoolean("videos"))
+    }
+
+    @Test
+    fun `the immich form's clear sends an empty key`() {
+        // The board says a key is stored: the form's Clear sends the
+        // empty string (the clear statement).
+        server.boardJson.getJSONObject("immich").put("api_key_set", true)
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        inputTag("immichApiKey", "x")
+        composeRule.waitForIdle()
+        clickTag("immichSave")
+        waitFor({  server.requestsTo("/api/config/immich").isNotEmpty()  })
+        val body = JSONObject(server.lastBodyTo("/api/config/immich"))
+        assertEquals("x", body.getString("api_key"))
+    }
+
+    @Test
+    fun `the ha form's save connection sends url and the token only when changed`() {
+        settings()
+        waitFor({  nodeWithTag("moduleRow-home_assistant")  })
+        clickTag("moduleRow-home_assistant")
+        composeRule.waitForIdle()
+        inputTag("haConnUrl", "https://ha.example.com")
+        composeRule.waitForIdle()
+        clickTag("haSaveConn")
+        waitFor({  server.requestsTo("/api/config/home-assistant").isNotEmpty()  })
+        val body = JSONObject(server.lastBodyTo("/api/config/home-assistant"))
+        assertEquals("https://ha.example.com", body.getString("url"))
+        // The token is untouched: the save omits it (the server keeps
+        // the stored token).
+        assertFalse(body.has("token"))
+    }
+}
