@@ -2,6 +2,8 @@ package com.jsnto.dashhome.ui.state
 
 import com.jsnto.dashhome.api.HABoardTile
 import com.jsnto.dashhome.api.HAEntity
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,9 +12,30 @@ import org.junit.Test
 /**
  * The Home Assistant board-tile rules (board.views.ha_tiles): the id
  * shape, the list repair (invalid entries dropped, duplicates deduped),
- * the display-name fallback chain, and the next-free-id rule.
+ * the display-name fallback chain, and the next-free-id rule. The
+ * repair and next-free-id groups read the shared golden vectors
+ * (frontend/test-fixtures/board-layout/ha-tiles.json, on the unit-test
+ * classpath - the same file the Go suite asserts against).
  */
 class HABoardTilesTest {
+
+    private fun fixture(name: String): String =
+        javaClass.classLoader.getResourceAsStream("board-layout/$name")
+            ?.bufferedReader()?.readText()
+            ?: error("missing fixture board-layout/$name")
+
+    /** A fixture tile (label and kind optional: a missing kind is the
+     *  parse-level drop, the same empty kind the server sees). */
+    private fun tile(o: JSONObject): HABoardTile =
+        HABoardTile(
+            id = o.optString("id", ""),
+            entity = o.optString("entity", ""),
+            label = o.opt("label") as? String,
+            kind = o.optString("kind", ""),
+        )
+
+    private fun tiles(a: JSONArray): List<HABoardTile> =
+        (0 until a.length()).map { tile(a.getJSONObject(it)) }
 
     @Test
     fun `the tile id shape is ha- plus one to sixteen alphanumerics`() {
@@ -27,21 +50,24 @@ class HABoardTilesTest {
     }
 
     @Test
-    fun `the list repair drops invalid entries and dedupes duplicate ids`() {
-        val raw = listOf(
-            HABoardTile("ha-1", "light.kitchen", "Kitchen", "button"),
-            HABoardTile("ha-1", "light.living", null, "visual"), // duplicate id: the first wins
-            HABoardTile("nope", "light.bad", null, "button"), // bad id shape
-            HABoardTile("ha-2", "  ", null, "button"), // blank entity
-            HABoardTile("ha-3", "light.x", null, "garbled"), // bad kind
-            HABoardTile("ha-4", "light.hall", "  ", "visual"), // blank label: the entity's own label stands in
+    fun `the list repair follows the shared vectors`() {
+        val vectors = JSONObject(fixture("ha-tiles.json")).getJSONArray("normalize")
+        for (i in 0 until vectors.length()) {
+            val v = vectors.getJSONObject(i)
+            assertEquals(
+                v.getString("name"),
+                tiles(v.getJSONArray("expected")),
+                normalizeHATiles(tiles(v.getJSONArray("input"))),
+            )
+        }
+    }
+
+    @Test
+    fun `a whitespace-only entity is kept like the server's repair (only the empty entity is rejected)`() {
+        assertEquals(
+            listOf(HABoardTile("ha-1", "  ", null, "button")),
+            normalizeHATiles(listOf(HABoardTile("ha-1", "  ", null, "button"))),
         )
-        val repaired = normalizeHATiles(raw)
-        assertEquals(listOf("ha-1", "ha-4"), repaired.map { it.id })
-        assertEquals("light.kitchen", repaired[0].entity)
-        assertEquals("Kitchen", repaired[0].label)
-        assertEquals(null, repaired[1].label)
-        assertEquals("visual", repaired[1].kind)
     }
 
     @Test
@@ -60,31 +86,26 @@ class HABoardTilesTest {
     }
 
     @Test
-    fun `the next free tile id counts up past the used ones`() {
-        assertEquals("ha-1", nextHATileId(emptyList()))
-        assertEquals("ha-2", nextHATileId(listOf(HABoardTile("ha-1", "light.x", null, "button"))))
-        assertEquals(
-            "ha-4",
-            nextHATileId(
-                listOf(
-                    HABoardTile("ha-1", "light.x", null, "button"),
-                    HABoardTile("ha-3", "light.y", null, "button"),
-                ),
-            ),
-        )
-        // A non-sequential id does not fill the gap it does not hold.
-        assertEquals("ha-2", nextHATileId(listOf(HABoardTile("ha-5", "light.x", null, "button"))))
+    fun `the next free tile id follows the shared vectors`() {
+        val vectors = JSONObject(fixture("ha-tiles.json")).getJSONArray("next_id")
+        for (i in 0 until vectors.length()) {
+            val v = vectors.getJSONObject(i)
+            assertEquals(
+                v.getString("name"),
+                v.getString("expected"),
+                nextHATileId(tiles(v.getJSONArray("tiles"))),
+            )
+        }
     }
 
     @Test
-    fun `the tile name is the stored label else the entity id`() {
-        val tiles = listOf(HABoardTile("ha-1", "light.kitchen", "Kitchen", "button"))
-        assertEquals("Kitchen", tileName("ha-1", tiles))
-        assertEquals(
-            "light.hall",
-            tileName("ha-2", listOf(HABoardTile("ha-2", "light.hall", null, "visual"))),
-        )
-        // An unknown id is its own name (the caller's display fallback).
-        assertEquals("ha-9", tileName("ha-9", tiles))
+    fun `the tile name follows the shared vectors`() {
+        val vectors = JSONObject(fixture("ha-tiles.json")).getJSONArray("display_names")
+        for (i in 0 until vectors.length()) {
+            val v = vectors.getJSONObject(i)
+            val t = v.optJSONObject("tile")
+            val tiles = if (t == null) emptyList() else listOf(tile(t))
+            assertEquals(v.getString("name"), v.getString("expected"), tileName(v.getString("id"), tiles))
+        }
     }
 }

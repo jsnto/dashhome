@@ -94,8 +94,8 @@ android {
         getByName("test") {
             // The shared board-layout golden vectors
             // (frontend/test-fixtures/board-layout) ride the unit-test
-            // classpath: BoardVectorTest reads the very files the Go and
-            // web suites assert against.
+            // classpath: HABoardTilesTest reads the very files the Go
+            // suite asserts against.
             resources.srcDir("../../frontend/test-fixtures")
         }
     }

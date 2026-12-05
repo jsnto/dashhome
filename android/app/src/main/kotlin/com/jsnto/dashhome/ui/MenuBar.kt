@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -40,6 +41,7 @@ import com.jsnto.dashhome.api.ModulesState
 private fun menuIcon(id: String): ImageVector = when (id) {
     "home" -> Icons.Filled.Home
     "calendar" -> Icons.Filled.CalendarMonth
+    "home_assistant" -> Icons.Filled.Lightbulb
     "hermes" -> Icons.Filled.SmartToy
     "immich" -> Icons.Filled.Photo
     "settings" -> Icons.Filled.Settings

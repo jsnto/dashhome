@@ -89,8 +89,9 @@ language, not here.
 - `normalize`: `normalizeHATiles` — valid entries only (id shape,
   non-empty entity, one of the two kinds), duplicate IDs deduped (first
   wins). `entity` values are non-empty strings; a whitespace-only
-  entity is a per-language divergence (the server keeps it, the clients
-  drop it) and is deliberately not a shared vector.
+  entity is kept (only the empty entity is rejected - the Android
+  repair converges on the server's rule) and is deliberately not a
+  shared vector.
 - `next_id`: `nextHATileId` — the next free `ha-<n>` ID (the
   first-free rule the clients use when adding a tile; the server side
   is `config.nextHATileID`).

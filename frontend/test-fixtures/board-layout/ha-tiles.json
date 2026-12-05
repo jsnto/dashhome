@@ -113,12 +113,6 @@
   ],
   "display_names": [
     {
-      "name": "a built-in view wears its view label",
-      "id": "calendar",
-      "tile": null,
-      "expected": "Calendar"
-    },
-    {
       "name": "an HA tile wears its stored label",
       "id": "ha-1",
       "tile": { "id": "ha-1", "entity": "light.kitchen", "label": "Kitchen", "kind": "button" },

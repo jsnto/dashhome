@@ -44,14 +44,13 @@ import com.jsnto.dashhome.api.HABoardTile
 import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModulesState
 import com.jsnto.dashhome.ui.state.ChatState
+import com.jsnto.dashhome.ui.state.Schedule
 import com.jsnto.dashhome.ui.state.haTileLabel
 import com.jsnto.dashhome.ui.state.haTileState
 import com.jsnto.dashhome.ui.state.normalizeHATiles
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -291,17 +290,22 @@ private fun WidgetCard(
 @Composable
 private fun CalendarWidgetBody(refreshSeconds: Int) {
     val zone = remember { ZoneId.systemDefault() }
-    val today = remember { LocalDate.now(zone) }
-    val start = today.format(DateTimeFormatter.ISO_DATE)
-    val end = today.plusDays(14).format(DateTimeFormatter.ISO_DATE)
     var events by remember { mutableStateOf<List<ApiEvent>?>(null) }
     var err by remember { mutableStateOf<ApiException?>(null) }
     var loading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(start, end, refreshSeconds) {
+    LaunchedEffect(refreshSeconds) {
         while (true) {
+            // The window is recomputed on every poll (the web recomputes
+            // its range on every load): a wall display that stays on the
+            // dashboard home across midnight picks up the new day on its
+            // next poll.
+            val today = LocalDate.now(zone)
             try {
-                events = DashApi.getEvents(start, end)
+                events = DashApi.getEvents(
+                    today.format(DateTimeFormatter.ISO_DATE),
+                    today.plusDays(14).format(DateTimeFormatter.ISO_DATE),
+                )
                 err = null
             } catch (e: ApiException) {
                 err = e
@@ -312,10 +316,11 @@ private fun CalendarWidgetBody(refreshSeconds: Int) {
     }
 
     val next = remember(events) {
-        (events ?: emptyList())
-            // Upcoming: the event has not fully passed (all-day events
-            // cover their whole day; timed events run to their end).
-            .filter { it.isUpcoming(zone) }
+        val today = LocalDate.now(zone)
+        // Upcoming: the shared rule (the web's upcomingEvents, the same
+        // filter the module's schedule list uses) - the widget's window
+        // always includes today, so the range guard never skips.
+        Schedule.upcoming(events ?: emptyList(), today, today.plusDays(14), today, zone)
             .sortedBy { it.start }
             .take(5)
     }
@@ -347,20 +352,6 @@ private fun CalendarWidgetBody(refreshSeconds: Int) {
             }
         }
     }
-}
-
-/** The event is upcoming: not fully in the past (all-day events cover
- *  their whole day - the backend emits the day at local midnight - and
- *  timed events run to their RFC3339 end). */
-private fun ApiEvent.isUpcoming(zone: ZoneId): Boolean {
-    return runCatching {
-        val now = java.time.Instant.now()
-        if (allDay) {
-            LocalDate.parse(start.take(10)).plusDays(1).atStartOfDay(zone).toInstant() > now
-        } else {
-            java.time.OffsetDateTime.parse(end).toInstant() > now
-        }
-    }.getOrDefault(true)
 }
 
 /** The event's when, compactly (the web's fmtWhen: the all-day date, or

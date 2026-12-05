@@ -162,7 +162,7 @@ object DashApi {
             body.put("ha_tiles", JSONArray().apply {
                 haTiles.forEach { t ->
                     val o = JSONObject().put("id", t.id).put("entity", t.entity).put("kind", t.kind)
-                    if (!t.label.isNullOrBlank()) o.put("label", t.label)
+                    if (!t.label.isNullOrEmpty()) o.put("label", t.label)
                     put(o)
                 }
             })

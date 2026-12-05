@@ -203,9 +203,10 @@ class ModuleSettingsTest {
     }
 
     @Test
-    fun `the immich form's clear sends an empty key`() {
-        // The board says a key is stored: the form's Clear sends the
-        // empty string (the clear statement).
+    fun `the immich form's key draft is sent as the api_key set statement`() {
+        // The board says a key is stored: the form shows the Set pill
+        // and the Clear button. A typed draft is sent as the set
+        // statement (it replaces the stored key).
         server.boardJson.getJSONObject("immich").put("api_key_set", true)
         settings()
         waitFor({  nodeWithTag("moduleRow-immich")  })
@@ -217,6 +218,36 @@ class ModuleSettingsTest {
         waitFor({  server.requestsTo("/api/config/immich").isNotEmpty()  })
         val body = JSONObject(server.lastBodyTo("/api/config/immich"))
         assertEquals("x", body.getString("api_key"))
+    }
+
+    @Test
+    fun `the immich form's clear button sends the empty key that removes the stored key`() {
+        // The board says a key is stored: the form shows the Set pill
+        // and the Clear button.
+        server.boardJson.getJSONObject("immich").put("api_key_set", true)
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        waitFor({
+            try {
+                composeRule.onNodeWithText("Set").assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        })
+        composeRule.onNodeWithText("Clear").performScrollTo()
+        composeRule.onNodeWithText("Clear").performClick()
+        composeRule.waitForIdle()
+        clickTag("immichSave")
+        waitFor({  server.requestsTo("/api/config/immich").isNotEmpty()  })
+        val body = JSONObject(server.lastBodyTo("/api/config/immich"))
+        // The clear statement: the empty string removes the stored key.
+        assertTrue(body.has("api_key"))
+        assertEquals("", body.getString("api_key"))
+        // The server drops the key: the answer reports it unset.
+        assertEquals(false, server.boardJson.getJSONObject("immich").get("api_key_set"))
     }
 
     @Test
