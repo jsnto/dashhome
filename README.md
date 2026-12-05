@@ -485,11 +485,13 @@ dashboard, no token in the URL):
   on, a stored `false` is a deliberate off). Hand-edited values are
   repaired to the documented defaults, not rejected.
 - `views` — the legacy tile-layout section. The web module dashboard reads
-  two of its fields — `calendar_mode` (how the Calendar module's page
-  renders) and `ha_tiles` (the Home Assistant module's tiles) — and writes
-  only those two (Settings → Modules); the rest of the section is legacy
-  board data, preserved for board files and the Android app (which keeps
-  the full board-layout port) and no longer rendered by the web board:
+  three of its fields — `calendar_mode` (how the Calendar module's page
+  renders), `ha_tiles` (the Home Assistant module's tiles), and `hidden`
+  (only for the first-load widget derivation when no `modules` section
+  exists yet) — and writes only the first two (Settings → Modules); the
+  rest of the section is legacy board data, preserved for board files and
+  the Android app (which keeps the full board-layout port) and no longer
+  rendered by the web board:
   - `order` — the board tile IDs (the four view IDs `calendar`, `chat`,
     `home`, `push` plus every `views.ha_tiles` id) in the tile grid's
     reading order (row by row, left to right); the API always returns it
