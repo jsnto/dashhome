@@ -13,8 +13,9 @@ import { DEFAULT_IMMICH_URL, effectiveImmichSettings } from '../../utils'
  * the browser), the slideshow's source (all of the library's photos and
  * videos, or one of the server's albums), the media source (the
  * full-size originals or the server's pre-generated versions — the
- * default, streamed directly for near-instant first views), the
- * interval between slides, the shuffle, and the videos mix (photos and
+ * default, streamed directly for near-instant first views), the interval
+ * between photo slides (a video slide rides its natural duration), the
+ * shuffle, and the videos mix (photos and
  * videos together — the default; off shows photos only). Saved as a
  * complete section through PUT /api/config/immich.
  */

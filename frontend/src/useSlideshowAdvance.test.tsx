@@ -528,7 +528,7 @@ describe('useSlideshowAdvance', () => {
     })
   })
 
-  describe('a re-arm (the page\'s reload) re-arms the progression for the showing slide', () => {
+  describe("a re-arm (the page's reload) re-arms the progression for the showing slide", () => {
     it('gives a reloaded photo slide a fresh interval (the clock and the bar restart together)', async () => {
       vi.useFakeTimers()
       let n = 0
@@ -558,7 +558,7 @@ describe('useSlideshowAdvance', () => {
       expect(n).toBe(1)
     })
 
-    it('gives a reloaded video slide a fresh ready grace (not the first activation\'s)', async () => {
+    it("gives a reloaded video slide a fresh ready grace (not the first activation's)", async () => {
       vi.useFakeTimers()
       let n = 0
       const rearm: { current: (() => void) | null } = { current: null }
