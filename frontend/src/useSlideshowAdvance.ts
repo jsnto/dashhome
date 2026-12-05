@@ -78,6 +78,11 @@ export interface SlideshowAdvanceOptions {
   /** The active slide's video element (null while a photo shows — the
    *  safety net reads the element's duration and play position from it). */
   videoRef: RefObject<HTMLVideoElement | null>
+  /** The re-arm signal (the page's reload counter): a change re-arms the
+   *  progression for the showing slide — a fresh interval for a photo,
+   *  a fresh safety-net window for a video — as the progress bar re-arms
+   *  with it (the widget passes a constant; it has no reload control). */
+  rearm: number
   /** Advance to the next slide (the component's forward step — called at
    *  most once per slide, by whichever of the end and the nets fires
    *  first). */
@@ -91,6 +96,7 @@ export function useSlideshowAdvance({
   kind,
   mediaReady,
   videoRef,
+  rearm,
   onAdvance,
 }: SlideshowAdvanceOptions) {
   // The latest advance, called through the ref (the element's listeners
@@ -98,23 +104,37 @@ export function useSlideshowAdvance({
   // with a stale count).
   const advanceRef = useRef(onAdvance)
   advanceRef.current = onAdvance
-  // The active slide's activation time (the ready grace counts from the
-  // slide becoming active, not from its media becoming ready): kept across
-  // the effect's re-runs for the SAME slide (a mediaReady flip re-runs it
-  // — the grace must not restart) and reset with a new slide.
-  const startedRef = useRef<{ id: string | null; at: number }>({
+  // The last activation this effect ran for (the slide's id and the re-arm
+  // signal at it). A change to either is a NEW activation: the deck cycled
+  // back to a slide (or a manual step landed on it) — the grace counts from
+  // this activation, so a revisit gets the full grace again, not the first
+  // visit's — or a re-arm kept the showing slide (the page's reload), which
+  // re-arms the safety net as the progress bar re-arms with it. Kept across
+  // the effect's re-runs for the same activation (a mediaReady flip re-runs
+  // it — the grace must not restart when the media becomes ready).
+  const lastActivationRef = useRef<{ id: string | null; rearm: number }>({
     id: null,
-    at: 0,
+    rearm: 0,
   })
+  // The active slide's activation time (the ready grace counts from the
+  // slide becoming active, not from its media becoming ready).
+  const startedAtRef = useRef(0)
 
   useEffect(() => {
     if (count < 2 || !slideId) return
+
+    const last = lastActivationRef.current
+    if (last.id !== slideId || last.rearm !== rearm) {
+      lastActivationRef.current = { id: slideId, rearm }
+      startedAtRef.current = Date.now()
+    }
 
     if (kind !== 'video') {
       // A photo (or an unknown kind, rendered as one): the configured
       // interval, held until the media has decoded — the interval counts
       // the slide's time on screen, exactly as before this change (a
-      // slide that cannot play yet is not on screen).
+      // slide that cannot play yet is not on screen). A re-arm re-runs
+      // the effect and so restarts the interval, as the bar restarts.
       if (!mediaReady) return
       const iv = window.setInterval(() => advanceRef.current(), intervalMs)
       return () => window.clearInterval(iv)
@@ -122,10 +142,7 @@ export function useSlideshowAdvance({
 
     // A video: its natural end advances the deck (the interval clock never
     // does), with the bounded safety net for a video that never ends.
-    if (startedRef.current.id !== slideId) {
-      startedRef.current = { id: slideId, at: Date.now() }
-    }
-    const startedAt = startedRef.current.at
+    const startedAt = startedAtRef.current
     let fired = false
     const advance = () => {
       if (fired) return
@@ -200,5 +217,5 @@ export function useSlideshowAdvance({
       el?.removeEventListener('error', onError)
       window.clearInterval(tick)
     }
-  }, [count, intervalMs, slideId, kind, mediaReady, videoRef])
+  }, [count, intervalMs, slideId, kind, mediaReady, videoRef, rearm])
 }

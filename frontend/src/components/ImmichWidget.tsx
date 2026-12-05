@@ -105,6 +105,9 @@ export default function ImmichWidget({
     kind: current?.kind ?? null,
     mediaReady,
     videoRef,
+    // The page's reload re-arm signal — the widget has no reload control,
+    // so a constant (its progression re-arms only with the slide).
+    rearm: 0,
     onAdvance: () => setIndex((i) => (i + 1) % deck.length),
   })
 

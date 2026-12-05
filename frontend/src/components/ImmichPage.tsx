@@ -162,6 +162,7 @@ export default function ImmichPage({
     kind: current?.kind ?? null,
     mediaReady,
     videoRef,
+    rearm: reloads,
     onAdvance: () => setIndex((i) => (i + 1) % count),
   })
 

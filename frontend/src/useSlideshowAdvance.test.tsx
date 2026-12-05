@@ -16,25 +16,38 @@ import {
  * position for the safety net. A step (automatic or otherwise) moves the
  * deck forward, as the components' onAdvance does; the optional step
  * control drives a MANUAL step (the arrows' and keys' action) exactly as
- * the components' step() does.
+ * the components' step() does; the optional re-arm control drives the
+ * page's Reload (a re-fetch that keeps the showing slide) exactly as the
+ * page's reload counter re-arms the progression.
  */
 function Probe({
   count = 3,
   intervalMs = 2_000,
   kind = 'video',
+  kinds,
   onAdvance,
   step,
+  rearm,
 }: {
   count?: number
   intervalMs?: number
-  kind: 'photo' | 'video'
+  kind?: 'photo' | 'video'
+  /** Per-slide kinds (a mixed deck, as the components serve — a photo
+   *  rides the interval, a video its natural end); the kind prop applies
+   *  to every slide when this is not given. */
+  kinds?: Array<'photo' | 'video'>
   onAdvance: () => void
   /** The manual step control (the test drives a manual navigation
    *  through it, as the components' arrows and keys do). */
   step?: { current: (() => void) | null }
+  /** The re-arm control (the test drives the page's Reload through it —
+   *  the counter the page passes as the progression's re-arm signal). */
+  rearm?: { current: (() => void) | null }
 }) {
   const [index, setIndex] = useState(0)
+  const [rearmSignal, setRearmSignal] = useState(0)
   const slideId = `s${index}`
+  const slideKind = kinds ? kinds[index % count] : kind
   const videoRef = useRef<HTMLVideoElement>(null)
   const [mediaReady, setMediaReady] = useState(false)
   // A new slide's media has not decoded yet (the hold resets with the
@@ -45,19 +58,23 @@ function Probe({
   if (step) {
     step.current = () => setIndex((i) => (i + 1) % count)
   }
+  if (rearm) {
+    rearm.current = () => setRearmSignal((n) => n + 1)
+  }
   useSlideshowAdvance({
     count,
     intervalMs,
     slideId,
-    kind,
+    kind: slideKind,
     mediaReady,
     videoRef,
+    rearm: rearmSignal,
     onAdvance: () => {
       onAdvance()
       setIndex((i) => (i + 1) % count)
     },
   })
-  return kind === 'video' ? (
+  return slideKind === 'video' ? (
     <video
       key={slideId}
       ref={videoRef}
@@ -221,6 +238,89 @@ describe('useSlideshowAdvance', () => {
       expect(n).toBe(0)
       await tick(2_000)
       expect(n).toBe(1)
+    })
+
+    it('gives a revisit to a once-dead video a fresh ready grace (the deck cycled back to it)', async () => {
+      vi.useFakeTimers()
+      let n = 0
+      render(
+        <Probe
+          intervalMs={2_000}
+          kinds={['video', 'photo', 'photo']}
+          onAdvance={() => (n += 1)}
+        />,
+      )
+      // The first visit: the video's stream is dead (no can-play), and
+      // the deck is skipped at the end of the grace …
+      await tick(VIDEO_READY_GRACE_MS + 1_000)
+      expect(n).toBe(1)
+
+      // …the deck cycles on (the photos ride the interval) and back to
+      // the same video slide …
+      fireEvent.load(slide()!)
+      await tick(2_000)
+      expect(n).toBe(2)
+      fireEvent.load(slide()!)
+      await tick(2_000)
+      expect(n).toBe(3)
+
+      // …a fresh element for the revisit, the media still loading: the
+      // ready grace is fresh (it counts from this activation) — the
+      // first ticks hold the slide, not the first visit's (long-elapsed)
+      // grace …
+      await tick(5_000)
+      expect(n).toBe(3)
+
+      // …and a stream that can now play (the background preparation
+      // finished while the deck cycled) plays: the slide advances on its
+      // natural end.
+      const v = slide()!
+      Object.defineProperty(v, 'duration', { value: 5, configurable: true })
+      fireEvent(v, new Event('canplay'))
+      await tick(1_000)
+      fireEvent(v, new Event('ended'))
+      expect(n).toBe(4)
+    })
+
+    it('gives a manually-stepped-back video a fresh ready grace (manual navigation re-activates the slide)', async () => {
+      vi.useFakeTimers()
+      let n = 0
+      const step: { current: (() => void) | null } = { current: null }
+      render(
+        <Probe
+          intervalMs={2_000}
+          kinds={['video', 'photo', 'photo']}
+          onAdvance={() => (n += 1)}
+          step={step}
+        />,
+      )
+      // The first visit: the video's stream is dead, and the deck is
+      // skipped at the end of the grace (to the next slide) …
+      await tick(VIDEO_READY_GRACE_MS + 1_000)
+      expect(n).toBe(1)
+
+      // …and manual navigation (the arrows' action) cycles the deck back
+      // to the same slide (past the photos, which never loaded) …
+      act(() => {
+        step.current!()
+      })
+      act(() => {
+        step.current!()
+      })
+      // …a fresh element, the media still loading: the grace is fresh —
+      // the first ticks hold the slide, not the first visit's (long-
+      // elapsed) grace …
+      await tick(5_000)
+      expect(n).toBe(1)
+
+      // …and a stream that can now play plays (a healed slide is not
+      // skipped unplayed for the lifetime of the page).
+      const v = slide()!
+      Object.defineProperty(v, 'duration', { value: 5, configurable: true })
+      fireEvent(v, new Event('canplay'))
+      await tick(1_000)
+      fireEvent(v, new Event('ended'))
+      expect(n).toBe(2)
     })
 
     it('skips a video whose media errors at once (an undecodable slide — the deck moves on)', async () => {
@@ -395,6 +495,64 @@ describe('useSlideshowAdvance', () => {
       fireEvent(v, new Event('ended'))
       await tick(VIDEO_READY_GRACE_MS + 1_000)
       expect(n).toBe(0)
+    })
+  })
+
+  describe('a re-arm (the page\'s reload) re-arms the progression for the showing slide', () => {
+    it('gives a reloaded photo slide a fresh interval (the clock and the bar restart together)', async () => {
+      vi.useFakeTimers()
+      let n = 0
+      const rearm: { current: (() => void) | null } = { current: null }
+      render(
+        <Probe
+          kind="photo"
+          intervalMs={2_000}
+          onAdvance={() => (n += 1)}
+          rearm={rearm}
+        />,
+      )
+      const img = slide()
+      fireEvent.load(img!)
+      // Partway through the interval, a reload (the caption\'s Reload —
+      // the same slide stays showing): the clock re-arms with it …
+      await tick(1_500)
+      act(() => {
+        rearm.current!()
+      })
+      // …the first interval elapses without advancing (the original clock
+      // would have fired at the interval) …
+      await tick(1_500)
+      expect(n).toBe(0)
+      // …and the slide advances at the end of its fresh interval.
+      await tick(1_000)
+      expect(n).toBe(1)
+    })
+
+    it('gives a reloaded video slide a fresh ready grace (not the first activation\'s)', async () => {
+      vi.useFakeTimers()
+      let n = 0
+      const rearm: { current: (() => void) | null } = { current: null }
+      render(
+        <Probe
+          kind="video"
+          intervalMs={2_000}
+          onAdvance={() => (n += 1)}
+          rearm={rearm}
+        />,
+      )
+      // The stream is dead (no can-play). Partway through the grace, a
+      // reload (the same slide stays showing): the grace re-arms with it …
+      await tick(VIDEO_READY_GRACE_MS - 1_000)
+      act(() => {
+        rearm.current!()
+      })
+      // …the first activation\'s grace is long past (the original schedule
+      // would have skipped the slide now) — the deck holds …
+      await tick(1_000)
+      expect(n).toBe(0)
+      // …and the slide is skipped only at the end of its fresh grace.
+      await tick(VIDEO_READY_GRACE_MS + 1_000)
+      expect(n).toBe(1)
     })
   })
 
