@@ -9,16 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { ApiBoard } from './types'
 
-// How many times the settings page's chunk fetch (the module import) was
-// attempted: observed from the hoisted mock below.
-const chunkFetches = vi.hoisted(() => ({ settings: 0 }))
+// The settings page's chunk fetch (its module import) under test: the
+// flag decides whether the fetch fails (a network blip).
+const chunk = vi.hoisted(() => ({ fail: true }))
 
-// Simulate a page chunk that fails to fetch (a transient network blip, or
-// a deploy in progress, on the live board's first open of the page): the
-// chunk's import rejects, on every attempt.
 vi.mock('./components/SettingsPage', () => {
-  chunkFetches.settings++
-  throw new Error('chunk fetch failed')
+  if (chunk.fail) throw new Error('chunk fetch failed')
+  // The recovered chunk: a stand-in page with its own marker.
+  return { default: () => <div>settings-page-recovered</div> }
 })
 
 /**
@@ -77,6 +75,7 @@ beforeEach(() => {
     },
   } as unknown as MediaQueryList
   vi.stubGlobal('matchMedia', () => mql)
+  chunk.fail = true
 })
 
 afterEach(() => {
@@ -87,41 +86,31 @@ afterEach(() => {
 })
 
 describe('a page chunk that fails to fetch', () => {
-  it('does not unmount the app: the page keeps its loading note, the app keeps working, and the chunk is re-fetched', async () => {
+  it('retries the fetch and renders the page once the chunk is back (a transient blip heals without a reload)', async () => {
     stubServer()
     render(<App />)
     await waitFor(() =>
       expect(document.querySelector('.home-time')).toBeTruthy(),
     )
 
-    // The first open of the settings page: the chunk fetch fails.
+    // The first open of the settings page: the chunk fetch fails (the
+    // blip). The app stays mounted, the page holds on the loading note,
+    // the bottom bar is still on screen…
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-
-    // Let the failed fetch settle: before the fix it rejected the app's
-    // render and unmounted the whole tree (a white screen that only a
-    // reload recovers).
     await new Promise((resolve) => setTimeout(resolve, 100))
-
-    // The app is still mounted: the page shows the loading note…
     expect(document.querySelector('.app')).toBeTruthy()
     expect(screen.getByText('Loading…')).toBeTruthy()
-    // …the bottom bar is still on screen…
     expect(
       screen.getByRole('navigation', { name: 'Dashboard navigation' }),
     ).toBeTruthy()
-    // …and the rest of the app still works: back on the dashboard home.
-    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
-    await waitFor(() =>
-      expect(document.querySelector('.home-time')).toBeTruthy(),
-    )
 
-    // The failed chunk is re-fetched (the transient blip heals without a
-    // reload): a second attempt happens after the pause.
-    await waitFor(
-      () => expect(chunkFetches.settings).toBeGreaterThanOrEqual(2),
-      {
-        timeout: 3000,
-      },
-    )
+    // The chunk is back: the retried fetch succeeds and the page
+    // renders (a retry that never settled the page's promise would sit
+    // on the loading note forever).
+    chunk.fail = false
+    await screen.findByText('settings-page-recovered', undefined, {
+      timeout: 3000,
+    })
+    expect(screen.queryByText('Loading…')).toBeNull()
   })
 })

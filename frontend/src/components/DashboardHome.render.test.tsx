@@ -209,19 +209,6 @@ describe('the dashboard home across the clock ticks', () => {
     // The clock visibly ticked (the test actually observed the ticks).
     expect(t1).not.toBe(t0)
 
-    console.log(
-      JSON.stringify({
-        before,
-        after: { ...renders },
-        deltas: {
-          calendar: renders.calendar - before.calendar,
-          ha: renders.ha - before.ha,
-          hermes: renders.hermes - before.hermes,
-          immich: renders.immich - before.immich,
-        },
-      }),
-    )
-
     // The clock ticks re-render the clock alone: the home's widget
     // cards stand (a tick is not a re-render of the cards they live in).
     expect(renders.calendar - before.calendar, 'calendar').toBe(0)

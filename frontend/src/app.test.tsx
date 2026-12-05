@@ -403,7 +403,7 @@ describe('Hermes: the chat button (the voice overlay)', () => {
 
     // Remove the Hermes module (Settings → Modules is the default section).
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Hermes module installed' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Hermes module installed' }))
     await waitFor(() =>
       expect(
         (board.modules as Record<string, { enabled: boolean }> | null)?.hermes?.enabled,
@@ -925,7 +925,7 @@ describe('Settings: the Modules page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     // The settings page (its own view in the bar, like the module pages).
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
+    await screen.findByRole('heading', { name: 'Settings' })
     // The Modules section is the default.
     expect(screen.getByRole('checkbox', { name: 'Calendar module installed' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Home Assistant Entity tiles widget' })).toBeTruthy()
@@ -938,7 +938,7 @@ describe('Settings: the Modules page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar module installed' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Calendar module installed' }))
 
     // The complete modules section is persisted verbatim.
     await waitFor(() =>
@@ -965,7 +965,7 @@ describe('Settings: the Modules page', () => {
     await screen.findByText('Upcoming events')
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar Upcoming events widget' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Calendar Upcoming events widget' }))
     await waitFor(() =>
       expect(
         (board.modules as Record<string, { widgets: Record<string, boolean> }>).calendar.widgets
@@ -990,7 +990,7 @@ describe('Settings: the Modules page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
     await screen.findByRole('heading', { name: 'Calendar' })
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Calendar module installed' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Calendar module installed' }))
     await waitFor(() =>
       expect(
         (board.modules as Record<string, { enabled: boolean }>).calendar.enabled,
@@ -1026,6 +1026,7 @@ describe('Settings: the Modules page', () => {
     // heading): switch its page view to the schedule summary
     // (board.views.calendar_mode).
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    await screen.findByRole('heading', { name: 'Settings' })
     const settingsNav = document.querySelector('.settings-nav') as HTMLElement
     expect(settingsNav).toBeTruthy()
     fireEvent.click(
