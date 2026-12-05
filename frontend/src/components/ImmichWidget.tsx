@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
 import { slideshowOrder } from '../utils'
+import { useSlideshowAdvance } from '../useSlideshowAdvance'
 import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
 import Widget from './Widget'
@@ -9,13 +10,16 @@ import Widget from './Widget'
 /**
  * The Immich module's dashboard-home widget: the slideshow under the same
  * settings as the module's page (the configured source, interval,
- * shuffle, and videos) in a quick-view card — a video slide plays inline
- * where a photo shows (muted, inline; the card holds on a slide until
- * its media can play, a first-time video transcode among them in the
- * original media source; the
- * module's page's forward preload runs here too — the next window of
- * slides fetches in the background while the current one shows). The
- * whole card is the shortcut to the module's page.
+ * shuffle, and videos) in a quick-view card — a photo slide cycles at
+ * the configured interval, and a video slide plays inline where a photo
+ * shows (muted, inline, riding its natural duration: the card advances
+ * when the video finishes playing, with the progression's safety net
+ * skipping a video that cannot play or stalls — see useSlideshowAdvance;
+ * the card holds on a slide until its media can play, a first-time video
+ * transcode among them in the original media source; the module's page's
+ * forward preload runs here too — the next window of slides fetches in
+ * the background while the current one shows). The whole card is the
+ * shortcut to the module's page.
  */
 export default function ImmichWidget({
   configured,
@@ -36,6 +40,9 @@ export default function ImmichWidget({
   // video reached can-play): the card holds a slide until it is
   // actually showing (see the module's page for the why).
   const [mediaReady, setMediaReady] = useState(false)
+  // The active video slide's element (the progression's safety net reads
+  // its duration and play position from it — null while a photo shows).
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   // The source's identity: a change (address or album) re-fetches the
   // deck (the interval and shuffle do not change which images load).
@@ -83,17 +90,26 @@ export default function ImmichWidget({
     setMediaReady(false)
   }, [current?.id])
 
-  // Cycle a slide at the configured interval (a single-slide deck has
-  // nothing to cycle to), re-arming on every slide once its media has
-  // decoded — the interval counts the slide's time on screen.
-  useEffect(() => {
-    if (deck.length < 2 || !mediaReady) return
-    const iv = setInterval(
-      () => setIndex((i) => (i + 1) % deck.length),
-      Math.max(1, settings.interval_seconds) * 1000,
-    )
-    return () => clearInterval(iv)
-  }, [deck.length, settings.interval_seconds, index, mediaReady])
+  // The slide's progression (the module's page's shared clock, see
+  // useSlideshowAdvance): a photo cycles at the configured interval
+  // (held until its media decodes — exactly as before this change);
+  // a video rides its natural duration — the card advances when the
+  // video finishes playing (its ended event; a short video does not
+  // wait out the interval, a long one is not cut off at it), with the
+  // bounded safety net that skips a video that cannot play or stalls,
+  // so a broken stream never freezes the deck.
+  useSlideshowAdvance({
+    count: deck.length,
+    intervalMs: Math.max(1, settings.interval_seconds) * 1000,
+    slideId: current?.id ?? null,
+    kind: current?.kind ?? null,
+    mediaReady,
+    videoRef,
+    // The page's reload re-arm signal — the widget has no reload control,
+    // so a constant (its progression re-arms only with the slide).
+    rearm: 0,
+    onAdvance: () => setIndex((i) => (i + 1) % deck.length),
+  })
 
   const sourceName = settings.source === 'album' ? 'selected album' : 'library'
 
@@ -119,6 +135,7 @@ export default function ImmichWidget({
           {current.kind === 'video' ? (
             <video
               key={current.id}
+              ref={videoRef}
               className="widget-slideshow-img"
               src={preloadedSrc ?? current.url}
               muted

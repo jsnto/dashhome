@@ -343,7 +343,8 @@ type ImmichSettings struct {
 	// streamed directly, no board-side prep). Empty or unknown repairs
 	// to the default (transcoded) in normalizeImmich.
 	MediaSource string `json:"media_source"`
-	// IntervalSeconds is the slideshow's interval between slides.
+	// IntervalSeconds is the slideshow's interval between photo slides (a
+	// video slide rides its natural duration and advances at its end).
 	IntervalSeconds int `json:"interval_seconds"`
 	// Shuffle randomizes the slide order on every load.
 	Shuffle bool `json:"shuffle"`

@@ -13,8 +13,9 @@ import { DEFAULT_IMMICH_URL, effectiveImmichSettings } from '../../utils'
  * the browser), the slideshow's source (all of the library's photos and
  * videos, or one of the server's albums), the media source (the
  * full-size originals or the server's pre-generated versions — the
- * default, streamed directly for near-instant first views), the
- * interval between slides, the shuffle, and the videos mix (photos and
+ * default, streamed directly for near-instant first views), the interval
+ * between photo slides (a video slide rides its natural duration), the
+ * shuffle, and the videos mix (photos and
  * videos together — the default; off shows photos only). Saved as a
  * complete section through PUT /api/config/immich.
  */
@@ -303,7 +304,8 @@ export default function ImmichModuleConfig({
           <div>
             <div className="settings-row-label">Interval</div>
             <div className="settings-row-desc">
-              Seconds between slides (2–600, default 8).
+              Seconds a photo slide is shown (2–600, default 8). Video slides
+              play to their natural end.
             </div>
           </div>
           <input
@@ -343,9 +345,10 @@ export default function ImmichModuleConfig({
             <div className="settings-row-label">Videos</div>
             <div className="settings-row-desc">
               Mix the source's videos into the slideshow (a video slide plays
-              inline at the slideshow's interval; in the original media source a
-              video the browser cannot play natively is transcoded once and
-              cached by the backend). Off shows photos only.
+              inline to its natural end — a stalled or broken video is skipped
+              after its bounded hold; in the original media source a video the
+              browser cannot play natively is transcoded once and cached by the
+              backend). Off shows photos only.
             </div>
           </div>
           <label className="view-toggle">

@@ -22,8 +22,10 @@ dashhome is a single Go process (Gin) on port **3000** that integrates with
   and push views);
 - **Immich** — the Immich module's page and dashboard-home widget: a
   slideshow of the Immich library's photos and videos (all of them, or
-  one album; the videos mix is on by default), cycled at the configured
-  interval with optional shuffle. The backend reaches the server and
+  one album; the videos mix is on by default), photos cycled at the
+  configured interval and videos played to their natural end (a video
+  slide advances when its video finishes), with optional shuffle. The
+  backend reaches the server and
   streams each slide to the browser through the dashboard's own image
   and video routes, so the optional API key — held server-side — never
   reaches the browser.
@@ -366,7 +368,7 @@ without a restart.
 | `source` | The slideshow's photos and videos: `"all"` (the library's most recent) or `"album"` (one album) |
 | `album_id` | The album's ID (required when `source` is `"album"`; the settings' album picker lists `GET /api/immich/albums`) |
 | `media_source` | The versions of the photos and videos the slideshow serves: `"transcoded"` (default — the server's pre-generated versions, streamed directly for near-instant first views) or `"original"` (the full-size originals, with the board-side HEIC-to-JPEG and one-time video transcodes) |
-| `interval_seconds` | Seconds between slides (2–600, default 8) |
+| `interval_seconds` | Seconds a photo slide is shown (2–600, default 8); a video slide plays to its natural end — the interval never cuts a video off |
 | `shuffle` | Randomize the slide order on every load (default on) |
 | `videos` | Mix the source's videos into the slideshow deck (default on — the deck carries photos and videos alike; a stored `false` is a deliberate off) |
 
