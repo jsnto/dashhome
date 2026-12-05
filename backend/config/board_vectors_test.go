@@ -247,9 +247,10 @@ func TestBoardVectorServerLabelFallback(t *testing.T) {
 }
 
 // TestBoardVectorStepVocabulary pins the server's side of the size-step
-// vocabulary: the accepted step set is exactly the fixture's steps (the
-// Android suite asserts the labels, fractions, and the stepWidth
-// widths from the same file).
+// vocabulary: the accepted step set is exactly the fixture's steps, and
+// the rejects are outside it (the fixture's labels, fractions, and
+// stepWidth widths stay as pinned references for the client rendering
+// rules - no suite asserts them).
 func TestBoardVectorStepVocabulary(t *testing.T) {
 	var f struct {
 		Steps []struct {

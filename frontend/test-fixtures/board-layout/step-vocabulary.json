@@ -1,5 +1,5 @@
 {
-  "description": "The size-step vocabulary (the step IDs, their documented fraction of the grid width, and the human label) and the step width: the column span an auto-placed tile takes at each step on a cols-column grid (the fraction rounded to whole units, clamped into the grid). The Go suite asserts the server's accepted step set; the web and Android suites assert the labels and the widths (the server does not compute step widths - client rendering rules).",
+  "description": "The size-step vocabulary (the step IDs, their documented fraction of the grid width, and the human label) and the step width: the column span an auto-placed tile takes at each step on a cols-column grid (the fraction rounded to whole units, clamped into the grid). The Go suite asserts the step IDs (the server's accepted step set) and the rejected step IDs; the labels, fractions, and widths stay as pinned references for the client rendering rules (the server does not compute step widths) - no suite asserts them.",
   "steps": [
     { "step": "s", "label": "Small tile", "fraction": { "num": 1, "den": 3 } },
     { "step": "m", "label": "Medium tile", "fraction": { "num": 1, "den": 2 } },

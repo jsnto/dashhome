@@ -2,6 +2,8 @@ package com.jsnto.dashhome.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -248,6 +250,82 @@ class ModuleSettingsTest {
         assertEquals("", body.getString("api_key"))
         // The server drops the key: the answer reports it unset.
         assertEquals(false, server.boardJson.getJSONObject("immich").get("api_key_set"))
+    }
+
+    @Test
+    fun `the immich save blocks an out-of-range interval with the web's bad_interval error`() {
+        // The web's save validation (the parity reference): an interval
+        // that is not a whole number in 2..600 is rejected with a visible
+        // error and no save issued - the app no longer silently rewrites
+        // it to the 8-second default (which left the save button disabled
+        // with the typed input dropped and no feedback).
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        inputTag("immichInterval", "999")
+        composeRule.waitForIdle()
+        // The invalid input is a change to save: the button stays
+        // enabled so the error can be surfaced on the attempt.
+        composeRule.onNodeWithTag("immichSave").assertIsEnabled()
+        clickTag("immichSave")
+        composeRule.waitForIdle()
+        assertEquals(0, server.requestsTo("/api/config/immich").size)
+        composeRule.onNodeWithText("Enter a whole number of seconds between 2 and 600.", substring = true)
+            .assertExists()
+    }
+
+    @Test
+    fun `the immich save blocks an album source with a blank album id`() {
+        // The web's bad_album: source=album with no id is rejected with
+        // a visible error - the app no longer silently persists
+        // source="all" (dropping the user's explicit album pick).
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        clickTag("immichSource-album")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("immichSave").assertIsEnabled()
+        clickTag("immichSave")
+        composeRule.waitForIdle()
+        assertEquals(0, server.requestsTo("/api/config/immich").size)
+        composeRule.onNodeWithText("Pick (or type) an album.", substring = true)
+            .assertExists()
+    }
+
+    @Test
+    fun `the album picker re-loads when the saved address changes and guards an unsaved one`() {
+        // The web's picker loads the SAVED server's albums and re-loads
+        // on savedUrl change; while a typed address is unsaved the manual
+        // refresh is disabled with the save-first note.
+        server.integrationsJson =
+            """{"homeassistant": false, "google": {"configured": true, "mode": "service_account", "login_required": false, "login_url": ""}, "hermes_chat": true, "hermes_push": true, "immich": true}"""
+        server.immichAlbumsJson = """[{"id": "alb-1", "name": "Vacation"}]"""
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        clickTag("immichSource-album")
+        composeRule.waitForIdle()
+        // The module is configured: the picker loads the saved server's
+        // albums on entry.
+        waitFor({  server.requestsTo("/api/immich/albums").isNotEmpty()  })
+        inputTag("immichAlbum", "alb-1")
+        composeRule.waitForIdle()
+        // A typed-but-unsaved address: the refresh is disabled and the
+        // save-first note is shown (the list still shows the saved
+        // server's albums).
+        inputTag("immichUrl", "http://immich-b:2283")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("immichRefreshAlbums").assertIsNotEnabled()
+        composeRule.onNodeWithText("Save the address first", substring = true).assertExists()
+        // The save persists the address; the adopted board re-keys the
+        // picker's load, which re-lists the now-saved server's albums.
+        clickTag("immichSave")
+        waitFor({  server.requestsTo("/api/immich/albums").size >= 2  })
+        val save = JSONObject(server.lastBodyTo("/api/config/immich"))
+        assertEquals("http://immich-b:2283", save.getString("url"))
     }
 
     @Test

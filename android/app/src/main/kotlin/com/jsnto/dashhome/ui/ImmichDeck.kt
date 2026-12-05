@@ -64,6 +64,7 @@ import com.jsnto.dashhome.ui.state.PRELOAD_VIDEO_HEAD_BYTES
 import com.jsnto.dashhome.ui.state.SlideshowAdvance
 import com.jsnto.dashhome.ui.state.SlideshowBounds
 import com.jsnto.dashhome.ui.state.preloadTargets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -378,11 +379,12 @@ private fun DeckPhotoMedia(
             val bytes = cache.get(slide.id)
                 ?: DashApi.getBytes(slide.url).also { cache.put(slide.id, it, slide.id) }
             bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             bitmap = null
-        } finally {
-            advance.setMediaReady(true)
         }
+        advance.setMediaReady(true)
     }
     Box(
         modifier = Modifier

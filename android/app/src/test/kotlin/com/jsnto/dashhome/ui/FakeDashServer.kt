@@ -398,7 +398,6 @@ class FakeDashServer {
                     .put("url", "")
                     .put("source", "all")
                     .put("api_key_set", false)
-                    .put("album_id", JSONObject.NULL)
                     .put("media_source", "transcoded")
                     .put("interval_seconds", JSONObject.NULL)
                     .put("shuffle", JSONObject.NULL)

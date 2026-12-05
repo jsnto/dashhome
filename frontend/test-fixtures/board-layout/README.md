@@ -96,8 +96,9 @@ here.
 
 ### `ha-tiles.json` — Home Assistant tile-ID rules
 
-Asserted by the Go suite (every group) and the Android suite (the
-`normalize`, `next_id`, and `display_names` groups):
+Asserted by the Go suite (the `id_shape`, `normalize`, `next_id`, and
+`server_label_fallback` groups) and the Android suite (the `normalize`,
+`next_id`, and `display_names` groups):
 
 - `id_shape`: `isHATileID` — `"ha-"` + 1–16 lowercase alphanumerics.
 - `normalize`: `normalizeHATiles` — valid entries only (id shape,
@@ -117,14 +118,15 @@ Asserted by the Go suite (every group) and the Android suite (the
 
 ### `step-vocabulary.json` — the size-step vocabulary and `stepWidth`
 
-Asserted by the Go suite. `steps` pins the vocabulary every language
-agrees on: the step IDs, their documented fraction of the grid width,
-and the human label (`TILE_SIZE_LABELS`). `rejects` pins the
-out-of-vocabulary step IDs: the Go suite asserts the server rejects
-each one (`isViewSize` over the `viewSizes` set — the accepted step set
-`checkViewSizes` validates against). `widths` pins `stepWidth` (the
-column span an auto-placed tile takes at each step on a `cols`-column
-grid, rounded to whole units and clamped into the grid) — the legacy
-tile board's client rendering rule (the server does not compute step
-widths or auto placement); no suite asserts the group, it stays as the
-pinned reference for the documented computation.
+Asserted by the Go suite: the `steps` step IDs (the accepted step set is
+exactly the fixture's steps — `isViewSize` over the `viewSizes` set,
+which `checkViewSizes` validates against) and the `rejects` step IDs
+(each rejected as outside the vocabulary). The `steps` human label and
+documented fraction of the grid width (`TILE_SIZE_LABELS`), and `widths`
+(the `stepWidth`: the column span an auto-placed tile takes at each step
+on a `cols`-column grid, rounded to whole units and clamped into the
+grid — the legacy tile board's client rendering rule, the server does
+not compute step widths or auto placement), stay as pinned references
+for the documented computation; no suite asserts them (the web never
+reads the fixture, and the Android board-vector test that asserted the
+labels and widths was deleted with the legacy tile board).

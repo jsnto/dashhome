@@ -48,6 +48,7 @@ import com.jsnto.dashhome.api.GoogleStatus
 import com.jsnto.dashhome.api.ImmichAlbum
 import com.jsnto.dashhome.api.ImmichSettingsUpdate
 import com.jsnto.dashhome.api.Integrations
+import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.ui.state.normalizeHATiles
 import com.jsnto.dashhome.ui.state.nextHATileId
 import com.jsnto.dashhome.ui.state.tileName
@@ -1039,6 +1040,12 @@ fun ImmichModuleSettings(
     var shuffle by remember(stored) { mutableStateOf(stored?.shuffle != false) }
     var videos by remember(stored) { mutableStateOf(stored?.videos != false) }
 
+    // The picker lists the SAVED server's albums (the backend resolves
+    // the address from the saved settings): a typed-but-unsaved address
+    // cannot be listed until it is saved.
+    val savedUrl = Modules.effectiveImmichSettings(board).url
+    val addressDirty = url.trim().ifEmpty { Modules.DEFAULT_IMMICH_URL } != savedUrl
+
     // The album picker's list (the server's albums; a failure or an
     // unconfigured module leaves the freehand field usable).
     var albums by remember { mutableStateOf<List<ImmichAlbum>?>(null) }
@@ -1056,20 +1063,21 @@ fun ImmichModuleSettings(
             }
         }
     }
-    LaunchedEffect(immichConfigured) {
+    LaunchedEffect(immichConfigured, savedUrl) {
         if (immichConfigured) loadAlbums()
     }
 
+    val typedSeconds = interval.trim().toIntOrNull()
     val dirty =
         url.trim() != (stored?.url ?: "") ||
             apiKey.dirty ||
-            (if (stored?.source == "album" && !stored.albumId.isNullOrBlank()) "album" else "all") !=
-                (if (source == "album" && albumId.isNotBlank()) "album" else "all") ||
-            (if (source == "album" && albumId.isNotBlank()) albumId.trim() else "") !=
-                (stored?.albumId?.trim() ?: "") ||
+            source != (if (stored?.source == "album" && !stored.albumId.isNullOrBlank()) "album" else "all") ||
+            (if (source == "album") albumId.trim() else "") !=
+                (if (stored?.source == "album") stored?.albumId?.trim().orEmpty() else "") ||
             mediaSource != (stored?.mediaSource ?: "transcoded") ||
-            (if (interval.trim().toIntOrNull()?.let { it in 2..600 } == true) interval.trim().toInt() else 8) !=
-                (if (stored?.intervalSeconds?.let { it in 2..600 } == true) stored.intervalSeconds else 8) ||
+            typedSeconds == null ||
+            typedSeconds !in 2..600 ||
+            typedSeconds != (if (stored?.intervalSeconds?.let { it in 2..600 } == true) stored.intervalSeconds else 8) ||
             shuffle != (stored?.shuffle != false) ||
             videos != (stored?.videos != false)
 
@@ -1162,10 +1170,16 @@ fun ImmichModuleSettings(
         }
         TextButton(
             onClick = { loadAlbums() },
-            enabled = !busy && !saving,
+            enabled = !busy && !saving && !addressDirty,
             modifier = Modifier.testTag("immichRefreshAlbums"),
         ) {
             Text("Refresh albums")
+        }
+        if (addressDirty) {
+            Note(
+                text = "Save the address first — the picker lists the saved server's albums.",
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
     SettingRow(label = "Interval", desc = "Seconds between photo slides (2–600).") {
@@ -1217,19 +1231,27 @@ fun ImmichModuleSettings(
     Button(
         onClick = {
             if (busy || saving || !dirty) return@Button
+            val n = interval.trim().toIntOrNull()
+            if (n == null || n !in 2..600) {
+                err = ApiException(0, "bad_interval", "Enter a whole number of seconds between 2 and 600.")
+                return@Button
+            }
+            if (source == "album" && albumId.isBlank()) {
+                err = ApiException(0, "bad_album", "Pick (or type) an album.")
+                return@Button
+            }
             err = null
             saving = true
             scope.launch {
                 try {
-                    val effectiveSource = if (source == "album" && albumId.isNotBlank()) "album" else "all"
                     val res = DashApi.setImmich(
                         ImmichSettingsUpdate(
                             url = url.trim(),
                             apiKey = if (apiKey.dirty) apiKey.value else null,
-                            source = effectiveSource,
-                            albumId = if (effectiveSource == "album") albumId.trim() else "",
+                            source = source,
+                            albumId = if (source == "album") albumId.trim() else "",
                             mediaSource = mediaSource,
-                            intervalSeconds = if (interval.trim().toIntOrNull()?.let { it in 2..600 } == true) interval.trim().toInt() else 8,
+                            intervalSeconds = n,
                             shuffle = shuffle,
                             videos = videos,
                         ),
