@@ -177,7 +177,12 @@ fun ImmichDeck(
     // advance or a manual one - and the progress bar keys off the same
     // controller, so the two stay in step.
     val advance = remember(bounds) { SlideshowAdvance(bounds) }
-    LaunchedEffect(current?.id, reloads) {
+    // The showing slide's clock (a new slide id or a re-arm is a fresh
+    // activation; a new interval re-binds the showing photo's clock and
+    // the bar's fill without re-arming - begin updates its stored fields
+    // before the non-activation early return, and does not detach the
+    // video on a same-slide re-run).
+    LaunchedEffect(current?.id, intervalMs, reloads) {
         advance.onAdvance = { index = (index + 1) % count }
         advance.begin(count, intervalMs, current?.id, current?.kind, reloads)
     }
@@ -208,6 +213,9 @@ fun ImmichDeck(
     // delays, or corrupts the current slide; a stalled one degrades to
     // the on-demand fetch at activation).
     val deckKey = deck.joinToString("|") { it.id }
+    // The head-fetched videos (the web's videosRef: the head fetch runs
+    // once per slide; a failed head is retried on the next window).
+    val videoHeads = remember { mutableSetOf<String>() }
     LaunchedEffect(deckKey, index) {
         if (count < 2) return@LaunchedEffect
         val activeId = current?.id
@@ -220,8 +228,9 @@ fun ImmichDeck(
                                 val bytes = DashApi.getBytes(t.url)
                                 cache.put(t.id, bytes, activeId)
                             }
-                        } else {
+                        } else if (t.id !in videoHeads) {
                             DashApi.headFetch(t.url, PRELOAD_VIDEO_HEAD_BYTES)
+                            videoHeads.add(t.id)
                         }
                     }
                 } catch (e: Exception) {

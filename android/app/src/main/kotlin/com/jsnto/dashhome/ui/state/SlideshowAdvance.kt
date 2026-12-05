@@ -302,7 +302,7 @@ class SlideshowAdvance(
                 stalledSince = null
                 return
             }
-            if (stalledSince == null) stalledSince = readySince ?: t
+            if (stalledSince == null) stalledSince = t
             // A stalled stream, any duration (an unknown or infinite
             // duration cannot carry the duration net - the stillness
             // bound applies): the play position has not moved for the

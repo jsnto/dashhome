@@ -430,6 +430,7 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
                                     }
                                 }
                             },
+                            enabled = entity != null,
                             modifier = Modifier.testTag("widgetHaToggle-${tile.id}"),
                         ) {
                             Text("Toggle")

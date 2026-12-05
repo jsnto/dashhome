@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -16,6 +19,7 @@ import com.jsnto.dashhome.ui.state.DeckMediaEvent
 import com.jsnto.dashhome.ui.state.DeckVideo
 import com.jsnto.dashhome.ui.state.SlideshowBounds
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -202,6 +206,25 @@ class ImmichDeckTest {
                 if (it.startsWith("[") && it.endsWith("]")) it.drop(1).dropLast(1) else it
             }
 
+    /** The deck's position caption ("n / m"). */
+    private fun positionText(): String =
+        composeRule
+            .onNodeWithTag("deckCount")
+            .fetchSemanticsNode()
+            .config
+            .get(SemanticsProperties.Text)!!
+            .toString()
+
+    /** Pump the virtual frame clock and real time for ~[ms] ms. */
+    private fun settle(ms: Long) {
+        val deadline = System.nanoTime() + ms * 1_000_000L
+        while (System.nanoTime() < deadline) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            Thread.sleep(50)
+        }
+    }
+
     @Test
     fun `the deck shows the served slides and fetches the current one on demand`() {
         slides("img-1" to "photo", "img-2" to "photo", "img-3" to "photo")
@@ -291,6 +314,50 @@ class ImmichDeckTest {
         composeRule.onNodeWithTag("deckPhoto").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2 / 3").assertExists()
+    }
+
+    @Test
+    fun `saving a new interval re-binds the showing photo's clock`() {
+        slides("img-1" to "photo", "img-2" to "photo", "img-3" to "photo")
+        var intervalSeconds by mutableStateOf(1)
+        composeRule.setContent {
+            ImmichDeck(
+                configured = true,
+                settings = settings(intervalSeconds = intervalSeconds),
+                videoFactory = { ScriptedVideo(readyAfterMs = 100, endedAfterMs = 400) },
+                bounds = bounds,
+                modifier = Modifier,
+            )
+        }
+        waitFor({  nodeWithText("1 / 3")  })
+        // Save a longer interval while the slide is showing (the module
+        // settings' adopt: a new settings object recomposes the deck).
+        intervalSeconds = 30
+        composeRule.waitForIdle()
+        val before = positionText()
+        // The showing photo must not advance on the old interval's
+        // remainder: it holds for the new 30 s interval (2.5 s later the
+        // deck is still on the same slide; the old 1 s clock would have
+        // stepped it by now).
+        settle(2_500)
+        assertEquals(before, positionText())
+    }
+
+    @Test
+    fun `the video head fetch runs once per slide across steps`() {
+        slides("img-1" to "photo", "img-2" to "photo", "vid-1" to "video")
+        deck(intervalSeconds = 30) // the photos do not advance on their own during the test
+        // The window (the next slides - img-2 and vid-1) preloads while
+        // img-1 shows: the video's head fetch is the first one.
+        waitFor({  server.mediaRequests.count { it == "vid-1" } >= 1  })
+        // Step to the next photo: the preload effect restarts for the
+        // new window (vid-1 is still in it). The head fetch must not
+        // re-run - it runs once per slide.
+        composeRule.onNodeWithTag("deckPhoto").performClick()
+        composeRule.waitForIdle()
+        // Settle (any in-flight fetches land), then count: exactly once.
+        settle(1_500)
+        assertEquals(1, server.mediaRequests.count { it == "vid-1" })
     }
 
     @Test

@@ -202,11 +202,18 @@ class SlideshowAdvanceTest {
         adv.attachVideo(video)
         video.fire(DeckMediaEvent.READY)
         clock.advance(4_999)
-        adv.tick()
+        adv.tick() // the first still tick: the stall window starts here
         assertTrue(advances.isEmpty())
+        // Not at the media-ready instant (the window is the stillness
+        // bound, not the time since ready): a stream that stalls 5 s
+        // into a long video still gets the full bound to recover.
         clock.advance(1)
         adv.tick()
+        assertTrue(advances.isEmpty())
+        clock.advance(4_999)
+        adv.tick() // the stillness bound is up (5 s after the first still tick)
         assertEquals(1, advances.size)
+        assertEquals("advance at 9999", advances[0])
     }
 
     @Test
