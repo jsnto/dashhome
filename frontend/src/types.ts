@@ -10,41 +10,21 @@ export interface HAEmbed {
 /** How the Calendar module's page renders: the month grid or a schedule. */
 export type CalendarMode = 'month' | 'schedule'
 
-/** The board's tile grid dimensions (a legacy tile-board setting; the
- *  new module dashboard has no tile grid, so the app never edits it —
- *  the backend keeps the value for the board file's backward
- *  compatibility). */
-export interface GridDims {
-  cols: number
-  rows: number
-}
-
-/** A legacy tile placement (board.views.geometry); kept so the board
- *  file's stored placements parse. The new app never renders or edits
- *  them. */
-export interface TileGeometry {
-  x: number
-  y: number
-  w: number
-  h: number
-}
-
-/** The board file's `views` section: the legacy tile-board layout. The
- *  new module dashboard reads three things out of it:
+/** The board file's `views` section (the legacy tile-board layout). The
+ *  module dashboard reads three things out of it:
  *  - `calendar_mode`: the Calendar module's render mode (carried over);
  *  - `ha_tiles`: the Home Assistant module's entity tiles (carried over);
  *  - `hidden`: the first-load widget derivation when no `modules`
  *    section exists yet (a hidden legacy tile ⇒ that module's widget
  *    starts off).
- *  The rest (`order`, `sizes`, `geometry`) is legacy tile-board data the
- *  app no longer renders; the backend preserves it, and the app never
+ *  The section's remaining legacy tile-board data (the tile order, the
+ *  per-tile size steps, the stored placements) is preserved by the
+ *  backend for the board file's backward compatibility (the Android app
+ *  still drives the legacy tile board); the web app never reads or
  *  writes it. */
 export interface LegacyViews {
-  order?: string[]
   hidden?: string[]
   calendar_mode?: CalendarMode
-  sizes?: Record<string, string>
-  geometry?: Record<string, TileGeometry>
   ha_tiles?: HABoardTile[]
 }
 
@@ -130,8 +110,6 @@ export interface ApiBoard {
   calendars: { id: string; label: string }[]
   refresh_seconds: number
   ha_embed?: HAEmbed | null
-  /** Legacy tile grid dimensions; absent when the board file sets none. */
-  grid?: GridDims | null
   /** The legacy views section; the backend always sends a complete one. */
   views?: LegacyViews | null
   /** The dashboard's module state (opaque JSON, owned by the web

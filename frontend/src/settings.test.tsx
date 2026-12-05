@@ -18,7 +18,7 @@ const fixtureConfig: ApiConfig = {
     ha_labels: {},
     calendars: [{ id: 'c1@example.com', label: 'Family' }],
     refresh_seconds: 30,
-    views: { order: [], hidden: [], calendar_mode: 'month', sizes: {}, ha_tiles: [] },
+    views: { hidden: [], calendar_mode: 'month', ha_tiles: [] },
     modules: null,
     ha_embed: null,
     home_assistant: { url: 'https://ha.example.com', token_set: true },
@@ -170,10 +170,8 @@ function stubModuleApis(initial: ApiBoard) {
       if (url === '/api/config/modules') board.modules = body
       if (url === '/api/config/views') {
         const cur = (board.views ?? {
-          order: [],
           hidden: [],
           calendar_mode: 'month',
-          sizes: {},
           ha_tiles: [],
         }) as Record<string, unknown>
         if (body.calendar_mode !== undefined) cur.calendar_mode = body.calendar_mode

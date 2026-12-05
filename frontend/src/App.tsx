@@ -1,20 +1,104 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type LazyExoticComponent,
+  type ReactNode,
+} from 'react'
 import { api } from './api'
 import type { ApiBoard, ApiConfig, HABoardTile } from './types'
 import { normalizeModulesState, type ModuleId, type ModulesState } from './modules'
 import { useTheme } from './useTheme'
 import { useHAEntities } from './useHAEntities'
 import BottomBar, { type MenuView } from './components/BottomBar'
-import CalendarPage from './components/CalendarPage'
 import ChatOverlay from './components/ChatOverlay'
 import DashboardHome from './components/DashboardHome'
 import FullscreenButton from './components/FullscreenButton'
-import HAPage from './components/HAPage'
-import HermesPage from './components/HermesPage'
-import ImmichPage from './components/ImmichPage'
-import SettingsPage from './components/SettingsPage'
 import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
+
+/** The chunk fetch's retry budget: a failed chunk fetch retries once per
+ *  second, this many times, before the page gives up (its terminal
+ *  state) — a bounded window that gets through a network blip or a
+ *  deploy in progress, and stops a permanently gone chunk (a deploy
+ *  replaced its hash while the board was open) from fetching in the
+ *  background forever. */
+const CHUNK_FETCH_RETRIES = 3
+const CHUNK_FETCH_RETRY_DELAY_MS = 1000
+
+/**
+ * A page chunk's dynamic import that survives failed fetches: while the
+ * chunk cannot be fetched (a network blip, a deploy in progress on the
+ * always-on live board), the import is retried after a short pause
+ * instead of rejecting — a rejected lazy chunk would unmount the whole
+ * app, and a blank screen there costs a manual reload. While a retry is
+ * pending, the page's suspense fallback (the loading note) stays on
+ * screen. When the budget above is exhausted the promise rejects into
+ * the page area's error boundary (PageBoundary) — its terminal state —
+ * whose Reload re-attempts the chunk fetch fresh. The promise is
+ * cached: a page's first open starts exactly one in-flight fetch.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyChunk<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+): LazyExoticComponent<T> {
+  let pending: Promise<{ default: T }> | null = null
+  const load = (retriesLeft: number): Promise<{ default: T }> => {
+    if (pending !== null) return pending
+    pending = factory().catch((error) => {
+      pending = null
+      if (retriesLeft === 0) throw error
+      return new Promise<{ default: T }>((resolve, reject) => {
+        setTimeout(() => {
+          load(retriesLeft - 1).then(resolve, reject)
+        }, CHUNK_FETCH_RETRY_DELAY_MS)
+      })
+    })
+    return pending
+  }
+  return lazy(() => load(CHUNK_FETCH_RETRIES))
+}
+
+/**
+ * The page area's error boundary: a lazy page chunk that exhausts its
+ * retry budget rejects the page's render into here — without the
+ * boundary the rejected render would unmount the whole app (a blank
+ * board). It shows the terminal state: the note with a Reload that
+ * re-attempts the chunk fetch fresh (the app regenerates the lazy
+ * definitions — a fresh fetch with a fresh budget), while the bottom
+ * bar stays live, so the board is never left blank.
+ */
+class PageBoundary extends Component<{ onRetry: () => void; children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  private handleRetry = () => {
+    this.setState({ failed: false })
+    this.props.onRetry()
+  }
+  render() {
+    if (this.state.failed) {
+      return (
+        <p className="note warn">
+          This page didn't load. Click Reload to try again.
+          <button type="button" className="btn ghost small" onClick={this.handleRetry}>
+            Reload
+          </button>
+        </p>
+      )
+    }
+    return this.props.children
+  }
+}
+
+/** The page-loading note (the lazy chunks' suspense fallback). */
+const pageFallback: ReactNode = <p className="note">Loading…</p>
 
 /**
  * The module-based dashboard: the main page is the dashboard home (date
@@ -44,6 +128,27 @@ export default function App() {
   // every settings save (the booleans in the integration status may not
   // change, and the secrets never reach the browser).
   const [configSaves, setConfigSaves] = useState(0)
+
+  // The module pages and the settings page are lazy chunks: the dashboard
+  // home (the initial view) loads without carrying every module's page and
+  // the settings tree up front — a page fetches its own chunk on first
+  // open (the fallback is the app's loading note; the bottom bar stays
+  // live the whole time). The dashboard home, its widgets, and the bottom
+  // bar are the entry chunk. The terminal state's Reload regenerates the
+  // lazy definitions (a fresh fetch with a fresh budget): a lazy
+  // component's first promise is its only one, so a re-attempt needs a
+  // fresh component.
+  const [chunkEpoch, setChunkEpoch] = useState(0)
+  const pages = useMemo(
+    () => ({
+      calendar: lazyChunk(() => import('./components/CalendarPage')),
+      homeAssistant: lazyChunk(() => import('./components/HAPage')),
+      hermes: lazyChunk(() => import('./components/HermesPage')),
+      immich: lazyChunk(() => import('./components/ImmichPage')),
+      settings: lazyChunk(() => import('./components/SettingsPage')),
+    }),
+    [chunkEpoch], // eslint-disable-line react-hooks/exhaustive-deps
+  )
 
   // The Hermes chat transcript lives here rather than in any view: the
   // backend is stateless (the client sends the whole history on every
@@ -152,51 +257,63 @@ export default function App() {
       )}
 
       <main className="content">
-        {cfg === null ? (
-          <p className="note">Loading…</p>
-        ) : currentView === 'home' ? (
-          <DashboardHome
-            cfg={cfg}
-            modules={modules}
-            chatMsgs={chatMsgs}
-            tiles={haTiles}
-            entities={entities}
-            haOff={haOff}
-            onHAService={refreshHA}
-            onOpenModule={(id) => setView(id)}
-            onOpenChat={() => setChatOverlayOpen(true)}
-          />
-        ) : currentView === 'settings' ? (
-          <SettingsPage
-            cfg={cfg}
-            theme={theme}
-            onThemeChange={setTheme}
-            modules={modules}
-            onBoard={onBoard}
-            onIntegrations={onIntegrations}
-            onClearChat={() => setChatMsgs([])}
-          />
-        ) : currentView === 'calendar' ? (
-          <CalendarPage mode={calendarMode} />
-        ) : currentView === 'home_assistant' ? (
-          <HAPage
-            tiles={haTiles}
-            entities={entities}
-            haOff={haOff}
-            onService={refreshHA}
-            haConfigured={cfg.integrations.homeassistant}
-            haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
-            haEmbedToken={cfg.board.ha_embed?.token_url === true}
-            configSaves={configSaves}
-          />
-        ) : currentView === 'immich' ? (
-          <ImmichPage
-            configured={cfg.integrations.immich === true}
-            settings={effectiveImmichSettings(cfg.board)}
-          />
-        ) : (
-          <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />
-        )}
+        <PageBoundary key={currentView} onRetry={() => setChunkEpoch((e) => e + 1)}>
+          {cfg === null ? (
+            <p className="note">Loading…</p>
+          ) : currentView === 'home' ? (
+            <DashboardHome
+              cfg={cfg}
+              modules={modules}
+              chatMsgs={chatMsgs}
+              tiles={haTiles}
+              entities={entities}
+              haOff={haOff}
+              onHAService={refreshHA}
+              onOpenModule={(id) => setView(id)}
+              onOpenChat={() => setChatOverlayOpen(true)}
+            />
+          ) : currentView === 'settings' ? (
+            <Suspense fallback={pageFallback}>
+              <pages.settings
+                cfg={cfg}
+                theme={theme}
+                onThemeChange={setTheme}
+                modules={modules}
+                onBoard={onBoard}
+                onIntegrations={onIntegrations}
+                onClearChat={() => setChatMsgs([])}
+              />
+            </Suspense>
+          ) : currentView === 'calendar' ? (
+            <Suspense fallback={pageFallback}>
+              <pages.calendar mode={calendarMode} />
+            </Suspense>
+          ) : currentView === 'home_assistant' ? (
+            <Suspense fallback={pageFallback}>
+              <pages.homeAssistant
+                tiles={haTiles}
+                entities={entities}
+                haOff={haOff}
+                onService={refreshHA}
+                haConfigured={cfg.integrations.homeassistant}
+                haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
+                haEmbedToken={cfg.board.ha_embed?.token_url === true}
+                configSaves={configSaves}
+              />
+            </Suspense>
+          ) : currentView === 'immich' ? (
+            <Suspense fallback={pageFallback}>
+              <pages.immich
+                configured={cfg.integrations.immich === true}
+                settings={effectiveImmichSettings(cfg.board)}
+              />
+            </Suspense>
+          ) : (
+            <Suspense fallback={pageFallback}>
+              <pages.hermes msgs={chatMsgs} onAppend={appendChatMsg} />
+            </Suspense>
+          )}
+        </PageBoundary>
       </main>
 
       <BottomBar
