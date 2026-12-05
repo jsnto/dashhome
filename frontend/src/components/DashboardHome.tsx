@@ -1,4 +1,3 @@
-import { useClock } from '../useClock'
 import type { ApiConfig } from '../types'
 import {
   MODULE_IDS,
@@ -7,6 +6,7 @@ import {
   widgetOn,
 } from '../modules'
 import { effectiveImmichSettings } from '../utils'
+import { useClock } from '../useClock'
 import type { HAEntity } from '../api'
 import type { UiMsg } from './ChatPanel'
 import CalendarWidget from './CalendarWidget'
@@ -14,6 +14,39 @@ import FullscreenButton from './FullscreenButton'
 import HAWidget from './HAWidget'
 import HermesWidget from './HermesWidget'
 import ImmichWidget from './ImmichWidget'
+
+/**
+ * The wall header's date + clock: the 1 Hz tick is confined to this
+ * component — the home re-renders only when its own inputs change, and
+ * a tick re-renders the clock alone, not the home's widget cards.
+ */
+function HomeClock() {
+  const now = useClock()
+  const time = now.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const seconds = String(now.getSeconds()).padStart(2, '0')
+  // The wall clock's date: the day, without the year (the reference's
+  // "Saturday 28 November").
+  const date = now.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
+
+  return (
+    <section className="home-clock" aria-label="Date and time">
+      <div className="home-date">{date}</div>
+      <div className="home-time">
+        {time}
+        <span className="home-seconds" aria-hidden="true">
+          :{seconds}
+        </span>
+      </div>
+    </section>
+  )
+}
 
 /**
  * The dashboard home (the main page): the wall header - the brand at the
@@ -47,20 +80,6 @@ export default function DashboardHome({
   onOpenModule: (id: ModuleId) => void
   onOpenChat: () => void
 }) {
-  const now = useClock()
-  const time = now.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-  const seconds = String(now.getSeconds()).padStart(2, '0')
-  // The wall clock's date: the day, without the year (the reference's
-  // "Saturday 28 November").
-  const date = now.toLocaleDateString(undefined, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  })
-
   const calOk = cfg.integrations.google.configured
   const haOk = cfg.integrations.homeassistant
   const hermesOk = cfg.integrations.hermes_chat
@@ -99,15 +118,7 @@ export default function DashboardHome({
           <FullscreenButton />
         </div>
 
-        <section className="home-clock" aria-label="Date and time">
-          <div className="home-date">{date}</div>
-          <div className="home-time">
-            {time}
-            <span className="home-seconds" aria-hidden="true">
-              :{seconds}
-            </span>
-          </div>
-        </section>
+        <HomeClock />
       </header>
 
       <section className="home-widgets" aria-label="Widgets">

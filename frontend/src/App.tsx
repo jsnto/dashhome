@@ -1,20 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from './api'
 import type { ApiBoard, ApiConfig, HABoardTile } from './types'
 import { normalizeModulesState, type ModuleId, type ModulesState } from './modules'
 import { useTheme } from './useTheme'
 import { useHAEntities } from './useHAEntities'
 import BottomBar, { type MenuView } from './components/BottomBar'
-import CalendarPage from './components/CalendarPage'
 import ChatOverlay from './components/ChatOverlay'
 import DashboardHome from './components/DashboardHome'
 import FullscreenButton from './components/FullscreenButton'
-import HAPage from './components/HAPage'
-import HermesPage from './components/HermesPage'
-import ImmichPage from './components/ImmichPage'
-import SettingsPage from './components/SettingsPage'
 import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
+
+// The module pages and the settings page are lazy chunks: the dashboard
+// home (the initial view) loads without carrying every module's page and
+// the settings tree up front — a page fetches its own chunk on first open
+// (the fallback is the app's loading note; the bottom bar stays live the
+// whole time). The dashboard home, its widgets, and the bottom bar are
+// the entry chunk.
+const CalendarPage = lazy(() => import('./components/CalendarPage'))
+const HAPage = lazy(() => import('./components/HAPage'))
+const HermesPage = lazy(() => import('./components/HermesPage'))
+const ImmichPage = lazy(() => import('./components/ImmichPage'))
+const SettingsPage = lazy(() => import('./components/SettingsPage'))
+
+/** The page-loading note (the lazy chunks' suspense fallback). */
+const pageFallback: ReactNode = <p className="note">Loading…</p>
 
 /**
  * The module-based dashboard: the main page is the dashboard home (date
@@ -167,35 +177,45 @@ export default function App() {
             onOpenChat={() => setChatOverlayOpen(true)}
           />
         ) : currentView === 'settings' ? (
-          <SettingsPage
-            cfg={cfg}
-            theme={theme}
-            onThemeChange={setTheme}
-            modules={modules}
-            onBoard={onBoard}
-            onIntegrations={onIntegrations}
-            onClearChat={() => setChatMsgs([])}
-          />
+          <Suspense fallback={pageFallback}>
+            <SettingsPage
+              cfg={cfg}
+              theme={theme}
+              onThemeChange={setTheme}
+              modules={modules}
+              onBoard={onBoard}
+              onIntegrations={onIntegrations}
+              onClearChat={() => setChatMsgs([])}
+            />
+          </Suspense>
         ) : currentView === 'calendar' ? (
-          <CalendarPage mode={calendarMode} />
+          <Suspense fallback={pageFallback}>
+            <CalendarPage mode={calendarMode} />
+          </Suspense>
         ) : currentView === 'home_assistant' ? (
-          <HAPage
-            tiles={haTiles}
-            entities={entities}
-            haOff={haOff}
-            onService={refreshHA}
-            haConfigured={cfg.integrations.homeassistant}
-            haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
-            haEmbedToken={cfg.board.ha_embed?.token_url === true}
-            configSaves={configSaves}
-          />
+          <Suspense fallback={pageFallback}>
+            <HAPage
+              tiles={haTiles}
+              entities={entities}
+              haOff={haOff}
+              onService={refreshHA}
+              haConfigured={cfg.integrations.homeassistant}
+              haEmbedPath={cfg.board.ha_embed?.url_path ?? ''}
+              haEmbedToken={cfg.board.ha_embed?.token_url === true}
+              configSaves={configSaves}
+            />
+          </Suspense>
         ) : currentView === 'immich' ? (
-          <ImmichPage
-            configured={cfg.integrations.immich === true}
-            settings={effectiveImmichSettings(cfg.board)}
-          />
+          <Suspense fallback={pageFallback}>
+            <ImmichPage
+              configured={cfg.integrations.immich === true}
+              settings={effectiveImmichSettings(cfg.board)}
+            />
+          </Suspense>
         ) : (
-          <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />
+          <Suspense fallback={pageFallback}>
+            <HermesPage msgs={chatMsgs} onAppend={appendChatMsg} />
+          </Suspense>
         )}
       </main>
 
