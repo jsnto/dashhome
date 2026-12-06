@@ -29,7 +29,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +47,7 @@ import com.jsnto.dashhome.ui.state.Schedule
 import com.jsnto.dashhome.ui.state.haTileLabel
 import com.jsnto.dashhome.ui.state.haTileState
 import com.jsnto.dashhome.ui.state.normalizeHATiles
+import com.jsnto.dashhome.ui.theme.CardInk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -235,15 +235,19 @@ private fun StatusDot(label: String, ok: Boolean) {
                 .padding(end = 4.dp)
                 .size(8.dp)
                 .background(
-                    if (ok) Color(0xFF4C9F70) else MaterialTheme.colorScheme.surfaceVariant,
+                    // The web's .dot.ok: the theme's --good tone.
+                    if (ok) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.surfaceVariant,
                     shape = androidx.compose.foundation.shape.CircleShape,
                 ),
         )
         Text(
             text = if (ok) label else "$label — not configured",
             style = MaterialTheme.typography.labelSmall,
+            // The dots sit on the page ground: the ground's own text
+            // tone (the web's home-status labels).
             color = if (ok) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
 }
@@ -474,8 +478,10 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
                 Text(
                     text = m.content,
                     style = MaterialTheme.typography.bodyMedium,
+                    // The widget's card is a cream card: the card's ink
+                    // (the web's card text), not the ground's text tone.
                     color = if (m.error) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
+                    else CardInk,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )

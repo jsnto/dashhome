@@ -124,8 +124,20 @@ fun HermesScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
         ) {
-            TabChip(label = "Chat", selected = tab == 0, onClick = { tab = 0 })
-            TabChip(label = "Push feed", selected = tab == 1, onClick = { tab = 1 })
+            TabChip(
+                label = "Chat",
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                // The tabs sit on the page ground: the ground's own text
+                // tone dimmed (the web's ground-mut).
+                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            )
+            TabChip(
+                label = "Push feed",
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            )
         }
         when (tab) {
             0 -> ChatPane(state = chat, scope = chatScope, configured = hermesChat)

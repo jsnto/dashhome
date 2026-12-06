@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.util.Collections
 
 /**
@@ -17,16 +18,19 @@ import java.util.Collections
  * set/keep/clear save semantics: a secret key present in the body sets
  * it - "" clears it back to the environment fallback - and an absent or
  * null key keeps the stored one) - and it records every request (method,
- * path, body) so tests can assert on what the app sent. The Immich media
- * routes stream the configured bytes and count their fetches, so tests
- * can assert on the deck's on-demand and preloaded fetches.
+ * path, body, query), so tests can assert on what the app sent. The
+ * Immich media routes stream the configured bytes and count their
+ * fetches, so tests can assert on the deck's on-demand and preloaded
+ * fetches, and the events route records the calendar query parameter
+ * each fetch requested (null when the fetch was the unfiltered
+ * summary).
  *
  * Single-threaded accept, one thread per connection (a held /api/config
  * must not block the writes it records), Connection: close per request.
  */
 class FakeDashServer {
 
-    data class Request(val method: String, val path: String, val body: String)
+    data class Request(val method: String, val path: String, val body: String, val query: String = "")
 
     /** The board object the server holds (the wire shape of GET /api/config .board). */
     @Volatile
@@ -81,6 +85,11 @@ class FakeDashServer {
      *  slide's id) - the deck's on-demand and preloaded fetches. */
     val mediaRequests = Collections.synchronizedList(mutableListOf<String>())
 
+    /** The calendar query parameter each GET /api/events fetch
+     *  requested (null when the fetch omitted it, i.e. the summary's
+     *  unfiltered load). */
+    val eventCalendars = Collections.synchronizedList(mutableListOf<String?>())
+
     /** When true, a GET /api/config connection is accepted but never
      *  answered (the config stays pre-load) until stop(). */
     @Volatile
@@ -100,6 +109,23 @@ class FakeDashServer {
     /** The requests recorded for [path] (path without query string). */
     fun requestsTo(path: String): List<Request> =
         requests.filter { it.path == path }
+
+    /** The [events] array narrowed to [calendar] by calendar_id (the
+     *  real GET /api/events behavior for a non-blank calendar param). */
+    private fun filterEvents(events: String, calendar: String): String {
+        val arr = org.json.JSONArray(events)
+        val kept = StringBuilder()
+        var first = true
+        for (i in 0 until arr.length()) {
+            val ev = arr.getJSONObject(i)
+            if (ev.optString("calendar_id") == calendar) {
+                if (!first) kept.append(", ")
+                kept.append(ev.toString())
+                first = false
+            }
+        }
+        return kept.toString()
+    }
 
     /** The last request body for [path], if any. */
     fun lastBodyTo(path: String): String? =
@@ -157,6 +183,7 @@ class FakeDashServer {
         val method = parts[0]
         val fullPath = parts[1]
         val path = fullPath.substringBefore('?')
+        val query = fullPath.substringAfter('?', "")
         var contentLength = 0
         var header = readLine(inStream)
         while (header != null && header.isNotEmpty()) {
@@ -175,7 +202,7 @@ class FakeDashServer {
             }
             buf.decodeToString()
         } else ""
-        requests.add(Request(method, path, body))
+        requests.add(Request(method, path, body, query))
         if (method == "GET" && path == "/api/config" && holdConfig) {
             while (running) {
                 try {
@@ -186,7 +213,7 @@ class FakeDashServer {
             }
             return
         }
-        val resp = route(method, path, body)
+        val resp = route(method, path, body, query)
         val out = s.getOutputStream()
         out.write(
             "HTTP/1.1 ${resp.status}\r\nContent-Type: ${resp.contentType}\r\nContent-Length: ${resp.bytes.size}\r\nConnection: close\r\n\r\n"
@@ -201,7 +228,7 @@ class FakeDashServer {
     private fun json(status: Int, payload: String): Resp =
         Resp(status, "application/json", payload.toByteArray())
 
-    private fun route(method: String, path: String, body: String): Resp {
+    private fun route(method: String, path: String, body: String, query: String = ""): Resp {
         val b = boardJson
         return when {
             method == "GET" && path == "/api/config" ->
@@ -210,8 +237,16 @@ class FakeDashServer {
             method == "GET" && path == "/api/calendars" ->
                 json(200, """{"calendars": $calendarsJson}""")
 
-            method == "GET" && path.startsWith("/api/events") ->
-                json(200, """{"events": $eventsJson}""")
+            method == "GET" && path.startsWith("/api/events") -> {
+                val cal = queryValue(query, "calendar")
+                eventCalendars.add(cal)
+                // The real endpoint narrows the list to the requested
+                // calendar: mirror it, so a client's filtered refetch
+                // actually receives the filtered events (a filtered tab
+                // must not keep showing another calendar's events).
+                val list = if (cal.isNullOrEmpty()) eventsJson else filterEvents(eventsJson, cal)
+                json(200, """{"events": $list}""")
+            }
 
             method == "GET" && path.startsWith("/api/hermes/pushes") ->
                 if (path.endsWith("/latest")) json(404, """{"error": "not_found"}""")
@@ -338,6 +373,21 @@ class FakeDashServer {
             }
 
             else -> json(404, """{"error": "not_found"}""")
+        }
+    }
+
+    /**
+     * The value of the [name] query parameter of [query] (URL-decoded),
+     * or null when the parameter is absent.
+     */
+    private fun queryValue(query: String, name: String): String? {
+        if (query.isEmpty()) return null
+        val pair = query.split('&').firstOrNull { it.substringBefore('=') == name } ?: return null
+        val raw = pair.substringAfter('=', "")
+        return try {
+            URLDecoder.decode(raw, Charsets.UTF_8)
+        } catch (e: Exception) {
+            raw
         }
     }
 

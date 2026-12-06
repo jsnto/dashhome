@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.jsnto.dashhome.api.ApiException
+import com.jsnto.dashhome.ui.theme.ChipInk
 
 /**
  * The web's `<Note>`: a one-line setup/error note with an optional code
@@ -56,14 +57,19 @@ fun TabChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    unselectedColor: Color? = null,
 ) {
     val isSel = selected
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
+        // The muted tone for the unselected chip: the muted card ink by
+        // default (the chips on the cards), or the caller's ground tone
+        // when the chips sit on the page ground instead (the web's
+        // ground-mut vs card-mut).
         contentColor = if (isSel) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        else unselectedColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.semantics { this[SemanticsProperties.Selected] = isSel },
     ) {
         Text(
@@ -89,7 +95,7 @@ fun EventChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF0B1220),
+            color = ChipInk,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier
@@ -110,7 +116,7 @@ fun CalendarLabelChip(label: String, background: Color, modifier: Modifier = Mod
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF0B1220),
+            color = ChipInk,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }

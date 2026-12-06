@@ -191,6 +191,7 @@ fun SettingsScreen(
                                 section = s
                                 modulePage = null
                             },
+                            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                         )
                     }
                 }
@@ -204,7 +205,7 @@ fun SettingsScreen(
                                     "page to the menu bar, and toggle its widget to show it on " +
                                     "the dashboard home.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
                             modulesErr?.let {
@@ -427,7 +428,7 @@ private fun ModuleRowContent(
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 )
             }
         }

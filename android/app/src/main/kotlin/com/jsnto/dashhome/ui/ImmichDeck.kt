@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -77,9 +76,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
 import kotlin.math.sin
-
-/** The gold accent of the web's slideshow progress bar. */
-private val PROGRESS_GOLD = Color(0xFFD4A24E)
 
 /**
  * The Immich module's deck (the web's ImmichPage/ImmichWidget, one
@@ -410,7 +406,9 @@ private fun DeckPhotoMedia(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF101623))
+            // The web's stage: the media letterboxes on the page ground
+            // (the wall's own ground, the theme's background).
+            .background(MaterialTheme.colorScheme.background)
             .then(
                 if (interactive) {
                     Modifier
@@ -455,7 +453,9 @@ private fun DeckVideoMedia(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF101623))
+            // The web's stage: the media letterboxes on the page ground
+            // (the wall's own ground, the theme's background).
+            .background(MaterialTheme.colorScheme.background)
             .then(
                 if (interactive) {
                     Modifier
@@ -524,7 +524,11 @@ private fun SlideshowProgressBar(advance: SlideshowAdvance, modifier: Modifier =
         modifier = modifier
             .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(
+                // The web's track: the accent at 18% (color-mix in srgb,
+                // var(--accent) 18%, transparent).
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+            )
             // A semantics boundary of its own: the deck's clickable box
             // would otherwise merge the bar's progress description into
             // its own ("Advance to the next slide").
@@ -538,7 +542,8 @@ private fun SlideshowProgressBar(advance: SlideshowAdvance, modifier: Modifier =
             modifier = Modifier
                 .fillMaxWidth(sweep.coerceIn(0f, 1f))
                 .fillMaxSize()
-                .background(PROGRESS_GOLD),
+                // The web's fill: var(--accent).
+                .background(MaterialTheme.colorScheme.primary),
         )
     }
 }
@@ -583,7 +588,8 @@ private fun DeckCaption(
                 text = "Video",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = PROGRESS_GOLD,
+                // The web's accent tone (var(--accent)).
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(end = 8.dp),
             )
         }

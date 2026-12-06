@@ -26,7 +26,7 @@ internal fun AppearanceSection(theme: String, onThemePick: (String) -> Unit) {
     Text(
         text = "Follows your OS preference until you pick one here.",
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
     )
     Row(modifier = Modifier.padding(top = 8.dp)) {
         TabChip(
@@ -34,12 +34,14 @@ internal fun AppearanceSection(theme: String, onThemePick: (String) -> Unit) {
             selected = theme == "light",
             onClick = { onThemePick("light") },
             modifier = Modifier.testTag("themeTab-light"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         TabChip(
             label = "Dark",
             selected = theme == "dark",
             onClick = { onThemePick("dark") },
             modifier = Modifier.testTag("themeTab-dark"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
 }

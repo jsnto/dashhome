@@ -55,7 +55,7 @@ internal fun AppUpdateSection(
             Text(
                 text = "dashhome v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
+                color = scheme.onBackground.copy(alpha = 0.7f),
             )
         }
         UpdateStatus(state = state, progress = progress)

@@ -79,7 +79,7 @@ private fun SettingRow(
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 )
             }
         }
@@ -112,7 +112,7 @@ private fun SecretField(
             text = if (set) "Set" else "Not set",
             style = MaterialTheme.typography.labelMedium,
             color = if (set) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         OutlinedTextField(
             value = draft.value,
@@ -147,7 +147,7 @@ private fun FormNote(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         modifier = Modifier.padding(bottom = 6.dp),
     )
 }
@@ -319,7 +319,7 @@ fun HAModuleSettings(
                         Text(
                             text = "${t.entity} · ${t.kind}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                         )
                     }
                     OutlinedButton(
@@ -389,12 +389,14 @@ fun HAModuleSettings(
                 selected = kind == "button",
                 onClick = { kind = "button" },
                 modifier = Modifier.testTag("haAddKind-button"),
+                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
             TabChip(
                 label = "Visual",
                 selected = kind == "visual",
                 onClick = { kind = "visual" },
                 modifier = Modifier.testTag("haAddKind-visual"),
+                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
         }
         SettingRow(label = "Label (optional)", desc = "Shown on the tile instead of the entity's own label.") {
@@ -550,7 +552,7 @@ fun CalendarModuleSettings(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (google.configured && !google.loginRequired)
                     MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 modifier = Modifier.testTag("googleStatus"),
             )
             google.loginUrl?.let { loginUrl ->
@@ -712,6 +714,7 @@ fun CalendarModuleSettings(
                 }
             },
             modifier = Modifier.testTag("calRender-month"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         TabChip(
             label = "Schedule",
@@ -731,6 +734,7 @@ fun CalendarModuleSettings(
                 }
             },
             modifier = Modifier.testTag("calRender-schedule"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
     Text(
@@ -758,7 +762,7 @@ fun CalendarModuleSettings(
                     Text(
                         text = c.id,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                     )
                 }
                 OutlinedButton(
@@ -787,7 +791,7 @@ fun CalendarModuleSettings(
             Text(
                 text = "Every calendar visible to the credentials.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
         }
     }
@@ -883,7 +887,7 @@ fun HermesModuleSettings(
             text = if (hermesChat) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
             color = if (hermesChat) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.testTag("hermesChatStatus"),
         )
     }
@@ -951,7 +955,7 @@ fun HermesModuleSettings(
             text = if (hermesPush) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
             color = if (hermesPush) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.testTag("hermesPushStatus"),
         )
     }
@@ -1125,12 +1129,14 @@ fun ImmichModuleSettings(
             selected = source == "all",
             onClick = { source = "all" },
             modifier = Modifier.testTag("immichSource-all"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         TabChip(
             label = "Album",
             selected = source == "album",
             onClick = { source = "album" },
             modifier = Modifier.testTag("immichSource-album"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
     if (source == "album") {
@@ -1244,12 +1250,14 @@ fun ImmichModuleSettings(
             selected = mediaSource == "transcoded",
             onClick = { mediaSource = "transcoded" },
             modifier = Modifier.testTag("immichMedia-transcoded"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         TabChip(
             label = "Original",
             selected = mediaSource == "original",
             onClick = { mediaSource = "original" },
             modifier = Modifier.testTag("immichMedia-original"),
+            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
     FormNote(

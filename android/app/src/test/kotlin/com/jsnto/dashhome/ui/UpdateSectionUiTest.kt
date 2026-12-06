@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.semantics.SemanticsProperties
+import com.jsnto.dashhome.BuildConfig
 import com.jsnto.dashhome.api.DashApi
 import com.jsnto.dashhome.data.Prefs
 import java.io.File
@@ -115,13 +116,13 @@ class UpdateSectionUiTest {
         val activity = compose.activity
 
         // The section renders the running build and the unchecked state.
-        compose.onNodeWithText("dashhome v0.3.2").assertExists()
+        compose.onNodeWithText("dashhome v${BuildConfig.VERSION_NAME}").assertExists()
         waitForText("Check the releases page to see if a newer version is out.", "the unchecked state")
 
         // The check fetches the (stand-in) releases page and settles to an
-        // available update: the published v0.4.0 against the running 0.3.2.
+        // available update: the published v0.4.0 against the running version.
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
 
         // The download streams the asset (the throttled transfer keeps the
         // Downloading state + progress observable), then settles ready.
@@ -228,7 +229,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -273,7 +274,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -312,7 +313,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -382,7 +383,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -447,7 +448,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -503,7 +504,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -592,7 +593,7 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
 
@@ -632,7 +633,7 @@ class UpdateSectionUiTest {
     // ------------------------------------------------------------------
     // The running build is AHEAD of the published release (the live
     // real-world state: the only published release is v0.1.0 while this
-    // build is 0.3.2): the check settles UpToDate and the copy names the
+    // build is the running version): the check settles UpToDate and the copy names the
     // RUNNING version - the release's version is never mislabeled as the
     // current one.
     // ------------------------------------------------------------------
@@ -651,9 +652,9 @@ class UpdateSectionUiTest {
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
 
-        // The published v0.1.0 is older than the running 0.3.2: UpToDate,
+        // The published v0.1.0 is older than the running version: UpToDate,
         // and the copy prints the RUNNING version (not the release's).
-        waitForText("You're up to date (current version v0.3.2).", "the up-to-date state")
+        waitForText("You're up to date (current version v${BuildConfig.VERSION_NAME}).", "the up-to-date state")
         // No update to take: the download and install actions stay
         // disabled (Compose marks a disabled button's node with the
         // Disabled semantics property - it keeps the click action on it).
@@ -699,7 +700,7 @@ class UpdateSectionUiTest {
         setContentWith(testManager(api.port, events))
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.5.0 (you have v0.3.2).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("That release has no APK to install.", "the refusal message")
     }

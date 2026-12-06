@@ -22,9 +22,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,36 +46,6 @@ import java.time.format.DateTimeFormatter
 
 /** The dashboard's Summary calendar tab id (every configured calendar). */
 internal const val SUMMARY = "__summary__"
-
-/**
- * The calendar page's own saveable state: the visible month, the active
- * calendar tab, and the selected day (the month grid's detail pane).
- */
-private class CalendarSectionState(
-    year: Int,
-    month: Int,
-    calendarTab: String,
-    selectedDay: String?,
-) {
-    var year: Int = year
-    var month: Int = month
-    var calendarTab: String = calendarTab
-    var selectedDay: String? = selectedDay
-
-    companion object {
-        val Saver: Saver<CalendarSectionState, Array<Any?>> = Saver(
-            save = { arrayOf<Any?>(it.year, it.month, it.calendarTab, it.selectedDay) },
-            restore = { a ->
-                CalendarSectionState(
-                    year = a[0] as Int,
-                    month = a[1] as Int,
-                    calendarTab = a[2] as String,
-                    selectedDay = a[3] as? String,
-                )
-            },
-        )
-    }
-}
 
 private const val MAX_CHIPS = 3
 
@@ -103,16 +73,20 @@ fun CalendarScreen(
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
 
-    val section = rememberSaveable(saver = CalendarSectionState.Saver) {
-        CalendarSectionState(
-            year = today.year,
-            month = today.monthValue,
-            calendarTab = SUMMARY,
-            // On wide displays the day detail lives in its own pane, so
-            // start with today selected for an immediately useful
-            // two-pane view.
-            selectedDay = if (wide) MonthGrid.dayKey(today) else null,
-        )
+    // The calendar page's own saveable state: the visible month, the
+    // active calendar tab, and the selected day (the month grid's detail
+    // pane). Individual rememberSaveable snapshot-state vars (each backed
+    // by a MutableState, the codebase's saveable delegated-state
+    // pattern) - a plain, non-snapshot field write never invalidates
+    // Compose composition, so it must be these (a snapshot write is what
+    // re-renders the grid and refires the effect keys below).
+    var year by rememberSaveable { mutableIntStateOf(today.year) }
+    var month by rememberSaveable { mutableIntStateOf(today.monthValue) }
+    var calendarTab by rememberSaveable { mutableStateOf(SUMMARY) }
+    // On wide displays the day detail lives in its own pane, so start
+    // with today selected for an immediately useful two-pane view.
+    var selectedDay by rememberSaveable {
+        mutableStateOf<String?>(if (wide) MonthGrid.dayKey(today) else null)
     }
 
     // Visible calendars (the tabs).
@@ -128,7 +102,7 @@ fun CalendarScreen(
     }
 
     // Events for the visible month (summary = all configured calendars).
-    val firstDay = LocalDate.of(section.year, section.month, 1)
+    val firstDay = LocalDate.of(year, month, 1)
     val startDay = MonthGrid.dayKey(firstDay)
     val endDay = MonthGrid.dayKey(firstDay.withDayOfMonth(firstDay.lengthOfMonth()))
 
@@ -158,14 +132,14 @@ fun CalendarScreen(
     var events by remember { mutableStateOf<List<ApiEvent>?>(null) }
     var eventsErr by remember { mutableStateOf<ApiException?>(null) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(DashApi.baseUrl, startDay, endDay, section.calendarTab) {
+    LaunchedEffect(DashApi.baseUrl, startDay, endDay, calendarTab) {
         if (calErr != null) return@LaunchedEffect
         loading = true
         try {
             events = DashApi.getEvents(
                 startDay,
                 endDay,
-                if (section.calendarTab == SUMMARY) null else section.calendarTab,
+                if (calendarTab == SUMMARY) null else calendarTab,
             )
             eventsErr = null
         } catch (e: ApiException) {
@@ -176,10 +150,10 @@ fun CalendarScreen(
     }
 
     val shift = { delta: Int ->
-        val (y, m) = shiftedMonth(section.year, section.month, delta)
-        section.year = y
-        section.month = m
-        section.selectedDay = null
+        val (y, m) = shiftedMonth(year, month, delta)
+        year = y
+        month = m
+        selectedDay = null
     }
 
     val eventList = events ?: emptyList()
@@ -203,11 +177,15 @@ fun CalendarScreen(
                 tabs.forEach { (id, label) ->
                     TabChip(
                         label = label,
-                        selected = section.calendarTab == id,
+                        selected = calendarTab == id,
                         onClick = {
-                            section.calendarTab = id
-                            section.selectedDay = null
+                            calendarTab = id
+                            selectedDay = null
                         },
+                        // The tabs sit on the page ground (the web's
+                        // section carries them on the card): the ground's
+                        // own text tone dimmed.
+                        unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                     )
                 }
             }
@@ -221,7 +199,7 @@ fun CalendarScreen(
         ) {
             TextButton(onClick = { shift(-1) }) { Text("‹") }
             Text(
-                text = monthTitle(section.year, section.month),
+                text = monthTitle(year, month),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f, fill = false),
@@ -229,9 +207,9 @@ fun CalendarScreen(
             TextButton(onClick = { shift(1) }) { Text("›") }
             TextButton(
                 onClick = {
-                    section.year = today.year
-                    section.month = today.monthValue
-                    section.selectedDay = null
+                    year = today.year
+                    month = today.monthValue
+                    selectedDay = null
                 },
             ) {
                 Text("Today")
@@ -279,23 +257,23 @@ fun CalendarScreen(
                         ErrorNote(eventsErr!!)
                     } else {
                         MonthGridBody(
-                            year = section.year,
-                            month = section.month,
+                            year = year,
+                            month = month,
                             zone = zone,
                             today = today,
                             byDay = byDay,
-                            multi = section.calendarTab == SUMMARY,
+                            multi = calendarTab == SUMMARY,
                             order = order,
-                            selectedDay = section.selectedDay,
-                            onDayClick = { key -> section.selectedDay = if (section.selectedDay == key) null else key },
+                            selectedDay = selectedDay,
+                            onDayClick = { key -> selectedDay = if (selectedDay == key) null else key },
                         )
                     }
                 }
                 CalendarDetailPane(
-                    key = section.selectedDay,
+                    key = selectedDay,
                     byDay = byDay,
                     eventsErr = eventsErr,
-                    multi = section.calendarTab == SUMMARY,
+                    multi = calendarTab == SUMMARY,
                     order = order,
                     zone = zone,
                     modifier = Modifier
@@ -308,16 +286,16 @@ fun CalendarScreen(
                 ErrorNote(eventsErr!!)
             }
             MonthGridBody(
-                year = section.year,
-                month = section.month,
+                year = year,
+                month = month,
                 zone = zone,
                 today = today,
                 byDay = byDay,
-                multi = section.calendarTab == SUMMARY,
+                multi = calendarTab == SUMMARY,
                 order = order,
-                selectedDay = section.selectedDay,
+                selectedDay = selectedDay,
                 withDetail = true,
-                onDayClick = { key -> section.selectedDay = if (section.selectedDay == key) null else key },
+                onDayClick = { key -> selectedDay = if (selectedDay == key) null else key },
             )
         }
     }
@@ -437,7 +415,9 @@ private fun DayOfWeekRow() {
             Text(
                 text = d,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // The header sits on the page ground (not a card): the
+                // ground's own text tone dimmed (the web's ground-mut).
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 modifier = Modifier
                     .weight(1f)
                     .padding(vertical = 4.dp),
@@ -460,7 +440,7 @@ private fun DayCell(
     onClick: () -> Unit,
 ) {
     val dayColor = if (inMonth) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
     Column(
         modifier = dayCellBackground(
             modifier,
@@ -486,7 +466,7 @@ private fun DayCell(
             Text(
                 text = "+${events.size - MAX_CHIPS} more",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
         }
     }
@@ -599,7 +579,7 @@ private fun ScheduleListBody(
                         Text(
                             text = Schedule.whenText(e, zone),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                             modifier = Modifier.widthIn(min = 108.dp),
                         )
                         Text(
@@ -612,7 +592,7 @@ private fun ScheduleListBody(
                             Text(
                                 text = e.calendarLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                                 modifier = Modifier.padding(start = 8.dp),
                             )
                         }

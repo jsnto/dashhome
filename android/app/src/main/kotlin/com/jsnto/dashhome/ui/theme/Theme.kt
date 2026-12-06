@@ -8,52 +8,82 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * The dashhome palettes, mirroring the web dashboard's CSS variables
- * (frontend/src/index.css): the dark scheme matches the default (dark)
- * variables and the light scheme the `data-theme='light'` override.
+ * (frontend/src/index.css) - the web's palette is the design of record.
+ * The dark scheme matches the default (dark) `:root` variables and the
+ * light scheme the `data-theme='light'` override.
+ *
+ * The web's structure: the page ground is the warm dark green (dark) or
+ * the warm parchment (light); the cards are cream in BOTH themes with
+ * dark ink (they are the look's anchor); the accent is bright gold on
+ * the green ground and bronze on the parchment, and the web pairs the
+ * accent with the ink for text on it. The app's roles map onto that:
+ * `surface` carries the web's page ground (`--bg`) - the page, the app
+ * bar, and the menu bar all paint from it; `surfaceVariant` carries the
+ * web's card (`--bg-card`) - the app's SectionCard paints its card from
+ * `surfaceVariant` and its default text from [CardInk] below.
  */
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF4CC2FF), // --accent
-    onPrimary = Color(0xFF04283C),
-    secondary = Color(0xFF8DE04C), // --good
-    onSecondary = Color(0xFF1D3307),
-    tertiary = Color(0xFFC792EA),
-    onTertiary = Color(0xFF2B1240),
-    background = Color(0xFF0B1220), // the app's window background (--bg: #0f1420)
-    onBackground = Color(0xFFE6EBF5), // --text
-    surface = Color(0xFF101A2C), // the cards' surface (the dark --bg-card family)
-    onSurface = Color(0xFFE6EBF5), // --text
-    surfaceVariant = Color(0xFF1B2A44), // --bg-card-2 family
-    onSurfaceVariant = Color(0xFF93A0B8), // --text-dim
-    outline = Color(0xFF31445F), // --border family
-    error = Color(0xFFFF6B81), // --err
-    onError = Color(0xFF3B0A12),
+    primary = Color(0xFFDFB54F), // --accent (the bright gold on the green ground)
+    onPrimary = Color(0xFF3A3222), // --ink (the web pairs accent with ink text)
+    secondary = Color(0xFF34603F), // --good
+    onSecondary = Color(0xFFF4ECD8), // the cream card ground on --good
+    tertiary = Color(0xFF7B5C20), // --accent-ink (the bronze inside the cream cards)
+    onTertiary = Color(0xFFF4ECD8),
+    background = Color(0xFF24423A), // --bg (the warm dark green wall ground)
+    onBackground = Color(0xFFF0E8D2), // --text (the cream text on the ground)
+    surface = Color(0xFF24423A), // --bg (the page/app-bar/menu-bar ground)
+    onSurface = Color(0xFFF0E8D2), // --text
+    surfaceVariant = Color(0xFFF4ECD8), // --bg-card (the cream cards - dark theme)
+    onSurfaceVariant = Color(0xFF6D5F3A), // --ink-dim (the muted card ink)
+    outline = Color(0xFFB39A63), // --border
+    error = Color(0xFF96382D), // --err
+    onError = Color(0xFFF4ECD8),
 )
 
 /**
- * The light palette, matching the web's light CSS variables
- * (`:root[data-theme='light']` in frontend/src/index.css): the same
- * roles, light values.
+ * The light palette: the web's `:root[data-theme='light']` override -
+ * the day-side variant of the family (a warm parchment ground, ivory
+ * cards, bronze accents; the same roles as the dark scheme).
  */
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF0A7DC2), // --accent
-    onPrimary = Color(0xFFF2F6FD),
-    secondary = Color(0xFF2E9E44), // --good
-    onSecondary = Color(0xFF0A2E12),
-    tertiary = Color(0xFFA8620A), // --warn
-    onTertiary = Color(0xFFFBEFE0),
-    background = Color(0xFFF2F5FA), // --bg
-    onBackground = Color(0xFF1D2537), // --text
-    surface = Color(0xFFFFFFFF), // --bg-card
-    onSurface = Color(0xFF1D2537), // --text
-    surfaceVariant = Color(0xFFEEF2F9), // --bg-card-2
-    onSurfaceVariant = Color(0xFF5B6A84), // --text-dim
-    outline = Color(0xFFD3DBE9), // --border
-    error = Color(0xFFD63B56), // --err
-    onError = Color(0xFF40101A),
+    primary = Color(0xFF9A7A28), // --accent (the bronze on the parchment)
+    onPrimary = Color(0xFF3A3222), // --ink
+    secondary = Color(0xFF32603E), // --good
+    onSecondary = Color(0xFFFBF6E7), // the ivory card ground on --good
+    tertiary = Color(0xFF705421), // --accent-ink
+    onTertiary = Color(0xFFFBF6E7),
+    background = Color(0xFFE7E3CF), // --bg (the warm parchment ground)
+    onBackground = Color(0xFF37452F), // --text
+    surface = Color(0xFFE7E3CF), // --bg (the page/app-bar/menu-bar ground)
+    onSurface = Color(0xFF37452F), // --text
+    surfaceVariant = Color(0xFFFBF6E7), // --bg-card (the ivory cards - light theme)
+    onSurfaceVariant = Color(0xFF6D5F3A), // --ink-dim
+    outline = Color(0xFFC1A96F), // --border
+    error = Color(0xFF96382D), // --err
+    onError = Color(0xFFFBF6E7),
 )
 
 /** The theme palettes by scheme (the web's two `data-theme` palettes). */
 fun dashhomeColorScheme(dark: Boolean) = if (dark) DarkColors else LightColors
+
+/**
+ * The ink the web's cream cards carry (`--ink`, the same value in both
+ * themes): the cards' default text (SectionCard) and the web's pair for
+ * text on the accent.
+ */
+val CardInk = Color(0xFF3A3222)
+
+/**
+ * The web's calendar-chip text color (`index.css .chip`, fixed in both
+ * themes): the dark ink the per-calendar chip colors carry.
+ */
+val ChipInk = Color(0xFF241D10)
+
+/**
+ * The web's card titles' tone (`index.css .card-head h2`, --card-head,
+ * the same value in both themes).
+ */
+val CardHead = Color(0xFF7D5F22)
 
 /**
  * The effective dark flag (the web's initialTheme): the user's explicit

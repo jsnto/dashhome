@@ -143,8 +143,11 @@ private fun MenuBarEntry(
         Icon(
             imageVector = icon,
             contentDescription = null,
+            // The entries sit on the menu bar's ground paint (the web's
+            // bottombar rides the page ground): the ground's own text
+            // tone dimmed.
             tint = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.height(2.dp))
@@ -153,14 +156,14 @@ private fun MenuBarEntry(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
             color = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             maxLines = 1,
         )
         if (wide && sub != null) {
             Text(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 maxLines = 1,
             )
         }

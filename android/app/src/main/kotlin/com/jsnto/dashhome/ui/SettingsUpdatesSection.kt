@@ -24,7 +24,7 @@ internal fun UpdatesSection(
     Text(
         text = "How often the calendar widget re-fetches from the backend, and the Hermes push feed re-polls (5–3600 seconds).",
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
     )
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(

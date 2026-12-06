@@ -157,14 +157,13 @@ private fun stamp(iso: String?, zone: ZoneId): String? {
     }
 }
 
-// The web's --ha-toggle pairs (frontend/src/index.css): the dark theme's
-// near-black ON / near-white OFF, and the light theme's navy ON / white
-// OFF. The ON state reads dark (it offers the turn-off); the OFF state
-// reads bright (it offers the turn-on).
+// The web's --ha-toggle pairs (frontend/src/index.css): the ON state
+// reads as the deep wall green (offering the turn-off) and the OFF
+// state as the cream card (offering the turn-on), the values differing
+// per theme.
 private fun HA_ON_BG(dark: Boolean) =
-    if (dark) Color(0xFF0A0F1A) else Color(0xFF101623)
-private fun HA_ON_FG(dark: Boolean) =
-    if (dark) Color(0xFFE6EBF5) else Color(0xFFF2F6FD)
+    if (dark) Color(0xFF24423A) else Color(0xFF2C4C41)
+private fun HA_ON_FG(dark: Boolean) = Color(0xFFF0E8D2)
 private fun HA_OFF_BG(dark: Boolean) =
-    if (dark) Color(0xFFF2F6FD) else Color(0xFFFFFFFF)
-private fun HA_OFF_FG(dark: Boolean) = Color(0xFF101623)
+    if (dark) Color(0xFFF4ECD8) else Color(0xFFFBF6E7)
+private fun HA_OFF_FG(dark: Boolean) = Color(0xFF3A3222)
