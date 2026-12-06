@@ -66,9 +66,11 @@ import com.jsnto.dashhome.ui.state.SlideshowAdvance
 import com.jsnto.dashhome.ui.state.SlideshowBounds
 import com.jsnto.dashhome.ui.state.preloadTargets
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
 import java.time.ZoneId
@@ -392,7 +394,9 @@ private fun DeckPhotoMedia(
         try {
             val bytes = cache.get(slide.id)
                 ?: DashApi.getBytes(slide.url).also { cache.put(slide.id, it, slide.id) }
-            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            bitmap = withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
