@@ -401,6 +401,9 @@ fun PushPane(configured: Boolean) {
                                 }
                             }
                         },
+                        // The tabs sit on the page ground: the ground's
+                        // own text tone dimmed (the web's ground-mut).
+                        unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                     )
                 }
             }

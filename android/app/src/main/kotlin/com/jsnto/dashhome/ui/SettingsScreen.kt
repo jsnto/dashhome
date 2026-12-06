@@ -47,6 +47,7 @@ import com.jsnto.dashhome.api.Integrations
 import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModuleState
 import com.jsnto.dashhome.api.ModulesState
+import com.jsnto.dashhome.ui.theme.CardInk
 import kotlinx.coroutines.launch
 
 private const val SECTION_MODULES = "Modules"
@@ -396,8 +397,11 @@ private fun ModuleRow(
     testTag: String,
 ) {
     Surface(
-        tonalElevation = 1.dp,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        tonalElevation = 0.dp,
+        // The web's .module row: its full card tint (the web's
+        // --bg-card-2, which the app carries as the card's
+        // surfaceVariant) with the card's ink.
+        color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -423,12 +427,18 @@ private fun ModuleRowContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            // The web's .module-name / .module-desc: the card's ink
+            // (the row's surface is the card's tint).
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = CardInk,
+            )
             if (desc != null) {
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

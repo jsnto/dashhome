@@ -110,7 +110,9 @@ fun HomeScreen(
 
         when {
             err != null -> ErrorNote(err!!)
-            loading -> LoadingRow()
+            // The embed rides the HA page's card: the muted card ink
+            // (Note's and LoadingRow's default is the page-ground tone).
+            loading -> LoadingRow(color = MaterialTheme.colorScheme.onSurfaceVariant)
             url != null -> {
                 val u = url!!
                 AndroidView(
@@ -154,7 +156,10 @@ fun HomeScreen(
                         .weight(1f),
                 )
             }
-            else -> Note("No Home Assistant configured on the server.")
+            else -> Note(
+                "No Home Assistant configured on the server.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

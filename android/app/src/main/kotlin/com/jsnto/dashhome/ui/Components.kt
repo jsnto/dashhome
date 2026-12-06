@@ -127,10 +127,15 @@ fun CalendarLabelChip(label: String, background: Color, modifier: Modifier = Mod
 
 /** Centered loading indicator row. */
 @Composable
-fun LoadingRow(modifier: Modifier = Modifier) {
+fun LoadingRow(
+    modifier: Modifier = Modifier,
+    // The default: the ground-dim tone (the web's ground-mut) - the
+    // row's instances sit on the page ground. Card-context rows pass
+    // their card tone explicitly.
+    color: Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+) {
     Box(modifier = modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        // The loading row rides the page ground: the ground-dim tone.
-        Text("Loading…", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+        Text("Loading…", color = color)
     }
 }
 

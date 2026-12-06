@@ -256,21 +256,33 @@ fun ImmichDeck(
 
     val sourceName = if (settings.source == "album") "selected album" else "library"
 
+    // The setup/loading/empty notes ride the surface the deck renders
+    // on: the dashboard's card in compact mode, the page ground on the
+    // full page.
+    val noteColor = if (compact) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             !configured -> Note(
                 text = "Immich is not configured. Set the Immich server address in " +
                     "Settings → Modules → Immich (the slideshow's source, interval, and " +
                     "shuffle are configured there too).",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
             err != null -> ErrorNote(err!!, modifier = Modifier.padding(16.dp))
             slides == null -> Note(
                 text = "Loading your photos…",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
             slides!!.isEmpty() -> Note(
                 text = "No ${if (settings.videos) "photos or videos" else "images"} in the $sourceName yet.",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
             else -> {
