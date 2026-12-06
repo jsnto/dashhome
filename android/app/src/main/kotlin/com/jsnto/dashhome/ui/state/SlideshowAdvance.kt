@@ -96,7 +96,8 @@ interface DeckVideo {
     /**
      * Build the slide's view for the deck to host (the production
      * element: the muted, inline, auto-playing VideoView - built before
-     * the progression attaches, so the auto-play starts on the attach).
+     * the progression attaches; the auto-play starts from the element's
+     * prepared event, the player's only legal start state).
      * A scripted (test) element builds no view: null renders the deck's
      * placeholder surface.
      */

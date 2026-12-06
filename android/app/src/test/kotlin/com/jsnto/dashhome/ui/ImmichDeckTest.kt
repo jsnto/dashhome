@@ -2,6 +2,7 @@ package com.jsnto.dashhome.ui
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
@@ -385,6 +386,33 @@ class ImmichDeckTest {
         adapter.onVideoPrepared(90_000)
         assertEquals(listOf(DeckMediaEvent.READY), events)
         assertEquals(90.0, adapter.durationSeconds, 0.001)
+    }
+
+    @Test
+    fun `a video's auto-play starts when its metadata loads, not at the attach`() {
+        // The production element's auto-play (the web's autoPlay): the
+        // network stream is still loading its metadata while the
+        // progression attaches (a network round-trip exceeds the few
+        // milliseconds between the view's build and the attach), so
+        // the attach does not start the view - the prepared event (the
+        // metadata load, the player's only legal start state) does.
+        val adapter = VideoViewAdapter("/api/immich/video/vid-1")
+        val view = adapter.createView(composeRule.activity) as VideoView
+        val events = mutableListOf<DeckMediaEvent>()
+        adapter.attach { events.add(it) }
+        // The stream is still loading: the view is not started, and
+        // the hold stays held (no READY before the metadata).
+        assertTrue(!view.isPlaying)
+        assertTrue(events.isEmpty())
+        // The metadata loads (the prepared event): the view starts,
+        // the hold's release is delivered, and the duration is
+        // recorded (the progress bar's mirror of the slide's real
+        // on-screen duration).
+        adapter.onVideoPrepared(90_000)
+        assertTrue(view.isPlaying)
+        assertEquals(listOf(DeckMediaEvent.READY), events)
+        assertEquals(90.0, adapter.durationSeconds, 0.001)
+        adapter.releaseView()
     }
 
     @Test

@@ -648,17 +648,20 @@ class VideoViewAdapter(private val url: String) : DeckVideo {
         // The slide's url is the dashboard's own relative route; the
         // VideoView needs the absolute form.
         v.setVideoURI(Uri.parse(DashApi.absoluteUrl(url)))
-        if (callback != null) v.start() // auto-play once the progression has attached
         return v
     }
 
     /** The element's metadata load (the VideoView's prepared event):
-     *  the hold's release - buffered as [prepared] when the progression
-     *  has not attached yet, and delivered by [attach]. */
+     *  the hold's release (READY - buffered as [prepared] when the
+     *  progression has not attached yet, and delivered by [attach])
+     *  and the auto-play: Prepared is the player's only legal start
+     *  state (a start before the prepare never takes effect, a repeat
+     *  start is a no-op). */
     fun onVideoPrepared(durationMs: Int) {
         preparedDuration = durationMs.toDouble() / 1000.0
         prepared = true
         callback?.invoke(DeckMediaEvent.READY)
+        view?.start()
     }
 
     override fun attach(onEvent: (DeckMediaEvent) -> Unit) {
@@ -668,8 +671,10 @@ class VideoViewAdapter(private val url: String) : DeckVideo {
         // release, and it must reach the progression whichever of the
         // attach and the prepare comes first.
         view?.setOnPreparedListener { mp -> onVideoPrepared(mp.duration) }
-        if (prepared) onEvent(DeckMediaEvent.READY)
-        view?.start()
+        if (prepared) {
+            onEvent(DeckMediaEvent.READY)
+            view?.start()
+        }
     }
 
     override fun detach() {
