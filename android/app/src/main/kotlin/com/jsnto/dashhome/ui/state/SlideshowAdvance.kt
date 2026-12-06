@@ -159,12 +159,6 @@ class SlideshowAdvance(
 
     private var video: DeckVideo? = null
 
-    /** The showing slide's video element (null while a photo shows). */
-    val activeVideo: DeckVideo? get() = video
-
-    /** The media-ready state (the hold), for the progress bar. */
-    val isMediaReady: Boolean get() = mediaReady
-
     /**
      * Arm the progression for the showing slide: a change of [slideId]
      * is a NEW slide (a fresh element - the hold resets, a fresh safety

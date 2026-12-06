@@ -1047,19 +1047,22 @@ fun ImmichModuleSettings(
     val addressDirty = url.trim().ifEmpty { Modules.DEFAULT_IMMICH_URL } != savedUrl
 
     // The album picker's list (the server's albums; a failure or an
-    // unconfigured module leaves the freehand field usable).
-    var albums by remember { mutableStateOf<List<ImmichAlbum>?>(null) }
-    var albumsLoading by remember { mutableStateOf(false) }
+    // unconfigured module leaves the freehand field usable). The load
+    // error is tracked separately (a failed fetch is not an empty
+    // library) - the web's albumsErr.
+    var albums by remember { mutableStateOf(emptyList<ImmichAlbum>()) }
+    var albumsLoaded by remember { mutableStateOf(false) }
+    var albumsErr by remember { mutableStateOf<ApiException?>(null) }
     var albumMenu by remember { mutableStateOf(false) }
     fun loadAlbums() {
-        albumsLoading = true
         scope.launch {
             try {
                 albums = DashApi.getImmichAlbums()
+                albumsErr = null
             } catch (e: ApiException) {
-                albums = null
+                albumsErr = e
             } finally {
-                albumsLoading = false
+                albumsLoaded = true
             }
         }
     }
@@ -1151,18 +1154,32 @@ fun ImmichModuleSettings(
                 Text("Pick")
             }
             DropdownMenu(expanded = albumMenu, onDismissRequest = { albumMenu = false }) {
-                (albums ?: emptyList()).take(100).forEach { a ->
+                albums.take(100).forEach { a ->
                     DropdownMenuItem(
-                        text = { Text(a.name?.ifEmpty { null } ?: a.id) },
+                        text = {
+                            val label = a.name?.ifEmpty { null } ?: a.id
+                            Text(if (a.assetCount != null) "$label (${a.assetCount})" else label)
+                        },
                         onClick = {
                             albumId = a.id
                             albumMenu = false
                         },
                     )
                 }
-                if ((albums ?: emptyList()).isEmpty()) {
+                if (albums.isEmpty()) {
                     DropdownMenuItem(
-                        text = { Text(if (albumsLoading) "Loading…" else "No albums") },
+                        text = {
+                            val err = albumsErr
+                            Text(
+                                if (err != null) {
+                                    "The album list could not be loaded (${err.code})."
+                                } else if (albumsLoaded) {
+                                    "No albums"
+                                } else {
+                                    "Loading…"
+                                },
+                            )
+                        },
                         onClick = { albumMenu = false },
                     )
                 }
@@ -1175,9 +1192,21 @@ fun ImmichModuleSettings(
         ) {
             Text("Refresh albums")
         }
+        val albumErr = albumsErr
         if (addressDirty) {
             Note(
                 text = "Save the address first — the picker lists the saved server's albums.",
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        } else if (albumErr != null) {
+            Note(
+                text = "The album list could not be loaded (${albumErr.code}).",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        } else if (albumsLoaded) {
+            Note(
+                text = "${albums.size} ${if (albums.size == 1) "album" else "albums"} on the server.",
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -327,6 +328,57 @@ class ModuleSettingsTest {
         waitFor({  server.requestsTo("/api/immich/albums").size >= 2  })
         val save = JSONObject(server.lastBodyTo("/api/config/immich"))
         assertEquals("http://immich-b:2283", save.getString("url"))
+    }
+
+    @Test
+    fun `a failed album list load shows the load error, not an empty library`() {
+        // The web's picker parity: a failed /api/immich/albums fetch
+        // (the 503 the backend answers for an unreachable Immich
+        // server) must not read as an empty library - the load error
+        // with the server's code is shown instead of "No albums".
+        server.integrationsJson =
+            """{"homeassistant": false, "google": {"configured": true, "mode": "service_account", "login_required": false, "login_url": ""}, "hermes_chat": true, "hermes_push": true, "immich": true}"""
+        // immichAlbumsJson stays null: the fake answers 503 like the
+        // backend for an unconfigured/unreachable module.
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        clickTag("immichSource-album")
+        composeRule.waitForIdle()
+        waitFor({  server.requestsTo("/api/immich/albums").isNotEmpty()  })
+        clickTag("immichAlbumPick")
+        composeRule.waitForIdle()
+        // The load error shows in the picker list (the empty-list row)
+        // and in the status note below the refresh button.
+        assertEquals(
+            2,
+            composeRule
+                .onAllNodesWithText("The album list could not be loaded (immich_not_configured).")
+                .fetchSemanticsNodes()
+                .size,
+        )
+    }
+
+    @Test
+    fun `the album options carry the server's asset count`() {
+        // The web's option labels: "name (asset_count)" when the
+        // server reports a count, and the list's status note below the
+        // refresh button.
+        server.integrationsJson =
+            """{"homeassistant": false, "google": {"configured": true, "mode": "service_account", "login_required": false, "login_url": ""}, "hermes_chat": true, "hermes_push": true, "immich": true}"""
+        server.immichAlbumsJson = """[{"id": "alb-1", "name": "Vacation", "asset_count": 12}]"""
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        clickTag("moduleRow-immich")
+        composeRule.waitForIdle()
+        clickTag("immichSource-album")
+        composeRule.waitForIdle()
+        waitFor({  server.requestsTo("/api/immich/albums").isNotEmpty()  })
+        clickTag("immichAlbumPick")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Vacation (12)").assertExists()
+        composeRule.onNodeWithText("1 album on the server.").assertExists()
     }
 
     @Test
