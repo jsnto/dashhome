@@ -57,6 +57,12 @@ class ChatState {
         _messages.add(Msg(Role.ASSISTANT, text, error))
     }
 
+    /** Forget the thread (the web's conversation clear; the backend
+     *  stores none - the in-memory copy is the only one). */
+    fun clear() {
+        _messages.clear()
+    }
+
     /**
      * The thread as sent in the `conversation` payload (oldest first,
      * including any error notes - the web sends its whole msg list).

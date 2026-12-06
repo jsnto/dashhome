@@ -82,12 +82,21 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    tasks.withType<Test> {
+        // A fresh JVM every few test classes: the Compose test
+        // environment's static registries leak composition state
+        // between Robolectric tests in one long-lived JVM (a late test
+        // then hangs on "Compose did not get idle").
+        forkEvery = 4
+    }
+
     sourceSets {
         getByName("test") {
             // The shared board-layout golden vectors
             // (frontend/test-fixtures/board-layout) ride the unit-test
-            // classpath: BoardVectorTest reads the very files the Go and
-            // web suites assert against.
+            // classpath: HABoardTilesTest reads ha-tiles.json — the file
+            // the Go suite also asserts (the fixtures' README owns the
+            // per-suite file split).
             resources.srcDir("../../frontend/test-fixtures")
         }
     }

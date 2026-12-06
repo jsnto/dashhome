@@ -1,23 +1,28 @@
 package com.jsnto.dashhome.ui
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
 
 /**
  * A tiny in-test HTTP server standing in for the dashhome backend: it
- * serves the API's JSON endpoints from an in-memory board state and
- * records every request (method, path, body) so tests can assert on
- * what the app sent. Single-threaded (one request at a time,
- * Connection: close per request) — the app's requests queue briefly,
- * which is fine for tests.
+ * serves the API's JSON endpoints from an in-memory board state - the
+ * module dashboard's wire shape: the board's `modules` section is stored
+ * verbatim (opaque to the backend, as in production), the `views`
+ * section (calendar_mode, ha_tiles) patches field-wise, and the module
+ * settings sections (home_assistant, google, hermes, immich) store their
+ * masked shape (the secrets ride only as *_set booleans, with the
+ * set/keep/clear save semantics: a secret key present in the body sets
+ * it - "" clears it back to the environment fallback - and an absent or
+ * null key keeps the stored one) - and it records every request (method,
+ * path, body) so tests can assert on what the app sent. The Immich media
+ * routes stream the configured bytes and count their fetches, so tests
+ * can assert on the deck's on-demand and preloaded fetches.
  *
- * The board state follows the real backend's merge semantics for
- * PUT /api/config/views: order/hidden/ha_tiles are full replacements,
- * sizes and geometry merge field-wise (a null geometry entry clears a
- * tile's placement), and calendar_mode replaces the stored mode. The
- * response is always `{"board": ...}` with the effective (normalized)
- * layout, which the app adopts.
+ * Single-threaded accept, one thread per connection (a held /api/config
+ * must not block the writes it records), Connection: close per request.
  */
 class FakeDashServer {
 
@@ -25,15 +30,27 @@ class FakeDashServer {
 
     /** The board object the server holds (the wire shape of GET /api/config .board). */
     @Volatile
-    var boardJson: org.json.JSONObject = defaultBoard()
+    var boardJson: JSONObject = defaultBoard()
 
-    /**
-     * If non-null, GET /api/ha/entities answers 200 with this entities
-     * JSON (the array content of "entities"); otherwise it answers 503
-     * like the backend when Home Assistant is not configured.
-     */
+    /** The integration status object GET /api/config answers (and the
+     *  module-settings save answers carry back). */
+    @Volatile
+    var integrationsJson: String = defaultIntegrations()
+
+    /** If non-null, GET /api/ha/entities answers 200 with this entities
+     *  JSON (the array content of "entities"); otherwise it answers 503
+     *  like the backend when Home Assistant is not configured. */
     @Volatile
     var haEntitiesJson: String? = null
+
+    /** The HA dashboard inventory (the array content of "dashboards"). */
+    @Volatile
+    var haDashboardsJson: String = "[]"
+
+    /** If non-null, GET /api/ha/embed-url answers 200 with this URL;
+     *  otherwise it answers 503 like the backend when unconfigured. */
+    @Volatile
+    var haEmbedUrl: String? = null
 
     /** The calendars list (the array content of "calendars"). */
     @Volatile
@@ -43,9 +60,29 @@ class FakeDashServer {
     @Volatile
     var eventsJson: String = "[]"
 
+    /** If non-null, GET /api/immich/albums answers 200 with this albums
+     *  JSON (the array content of "albums"); otherwise it answers 503
+     *  like the backend when the module is not configured. */
+    @Volatile
+    var immichAlbumsJson: String? = null
+
+    /** If non-null, GET /api/immich/slideshow answers 200 with this
+     *  slides JSON (the array content of "slides"); otherwise it answers
+     *  503 like the backend when the module is not configured. */
+    @Volatile
+    var immichSlidesJson: String? = null
+
+    /** The Immich media bytes, keyed by the slide id (the path suffix
+     *  of /api/immich/image/ and /api/immich/video/). */
+    @Volatile
+    var media: Map<String, ByteArray> = emptyMap()
+
+    /** The media fetches recorded (one entry per image/video GET, the
+     *  slide's id) - the deck's on-demand and preloaded fetches. */
+    val mediaRequests = Collections.synchronizedList(mutableListOf<String>())
+
     /** When true, a GET /api/config connection is accepted but never
-     *  answered (the board stays pre-load, apiConfig null) until stop().
-     *  Exercises the pre-load board-write window. */
+     *  answered (the config stays pre-load) until stop(). */
     @Volatile
     var holdConfig: Boolean = false
 
@@ -86,8 +123,9 @@ class FakeDashServer {
                 }
                 continue
             }
-            // One thread per connection: a held /api/config (see holdConfig)
-            // must not block the server from serving the writes it records.
+            // One thread per connection: a held /api/config (see
+            // holdConfig) must not block the server from serving the
+            // writes it records.
             Thread(
                 {
                     try {
@@ -117,7 +155,8 @@ class FakeDashServer {
         val parts = line.split(" ")
         if (parts.size < 2) return
         val method = parts[0]
-        val path = parts[1].substringBefore('?')
+        val fullPath = parts[1]
+        val path = fullPath.substringBefore('?')
         var contentLength = 0
         var header = readLine(inStream)
         while (header != null && header.isNotEmpty()) {
@@ -147,85 +186,159 @@ class FakeDashServer {
             }
             return
         }
-        val (status, payload) = route(method, path, body)
-        val payloadBytes = payload.toByteArray()
+        val resp = route(method, path, body)
         val out = s.getOutputStream()
         out.write(
-            "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${payloadBytes.size}\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 ${resp.status}\r\nContent-Type: ${resp.contentType}\r\nContent-Length: ${resp.bytes.size}\r\nConnection: close\r\n\r\n"
                 .toByteArray(),
         )
-        out.write(payloadBytes)
+        out.write(resp.bytes)
         out.flush()
     }
 
-    private fun route(method: String, path: String, body: String): Pair<Int, String> {
+    private class Resp(val status: Int, val contentType: String, val bytes: ByteArray)
+
+    private fun json(status: Int, payload: String): Resp =
+        Resp(status, "application/json", payload.toByteArray())
+
+    private fun route(method: String, path: String, body: String): Resp {
         val b = boardJson
         return when {
             method == "GET" && path == "/api/config" ->
-                200 to """{"board": ${b.toString()}, "integrations": {"homeassistant": false, "google": {"configured": true, "login_required": false}, "hermes_chat": true, "hermes_push": true}}"""
+                json(200, """{"board": ${b.toString()}, "integrations": $integrationsJson}""")
 
             method == "GET" && path == "/api/calendars" ->
-                200 to """{"calendars": $calendarsJson}"""
+                json(200, """{"calendars": $calendarsJson}""")
 
             method == "GET" && path.startsWith("/api/events") ->
-                200 to """{"events": $eventsJson}"""
+                json(200, """{"events": $eventsJson}""")
 
             method == "GET" && path.startsWith("/api/hermes/pushes") ->
-                if (path.endsWith("/latest")) 404 to """{"error": "not_found"}"""
-                else 200 to """{"pushes": []}"""
+                if (path.endsWith("/latest")) json(404, """{"error": "not_found"}""")
+                else json(200, """{"pushes": []}""")
 
             method == "POST" && path == "/api/hermes/chat" ->
-                200 to """{"reply": "ok"}"""
+                json(200, """{"reply": "ok"}""")
 
             method == "GET" && path == "/api/ha/embed-url" ->
-                503 to """{"error": "homeassistant_not_configured", "detail": "home assistant is not configured"}"""
+                haEmbedUrl?.let { json(200, """{"url": "$it"}""") }
+                    ?: json(503, """{"error": "homeassistant_not_configured", "detail": "home assistant is not configured"}""")
 
             method == "GET" && path == "/api/ha/entities" ->
-                haEntitiesJson?.let { 200 to """{"entities": $it}""" }
-                    ?: 503 to """{"error": "homeassistant_not_configured", "detail": "home assistant is not configured"}"""
+                haEntitiesJson?.let { json(200, """{"entities": $it}""") }
+                    ?: json(503, """{"error": "homeassistant_not_configured", "detail": "home assistant is not configured"}""")
+
+            method == "GET" && path == "/api/ha/dashboards" ->
+                json(200, """{"dashboards": $haDashboardsJson}""")
 
             method == "POST" && path == "/api/ha/service" ->
-                200 to """{"ok": true, "entity_id": "light.x", "action": "turn_on", "result": {}}"""
+                json(200, """{"ok": true, "entity_id": "light.x", "action": "turn_on", "result": {}}""")
 
-            method == "PUT" && path == "/api/config/refresh" -> {
-                b.put("refresh_seconds", org.json.JSONObject(body).optInt("refresh_seconds", 30))
-                200 to """{"board": ${b.toString()}}"""
+            method == "GET" && path == "/api/immich/albums" ->
+                immichAlbumsJson?.let { json(200, """{"albums": $it}""") }
+                    ?: json(503, """{"error": "immich_not_configured", "detail": "immich is not configured"}""")
+
+            method == "GET" && path == "/api/immich/slideshow" ->
+                immichSlidesJson?.let { json(200, """{"slides": $it}""") }
+                    ?: json(503, """{"error": "immich_not_configured", "detail": "immich is not configured"}""")
+
+            method == "GET" && (path.startsWith("/api/immich/image/") || path.startsWith("/api/immich/video/")) -> {
+                val id = path.substringAfterLast('/')
+                mediaRequests.add(id)
+                media[id]?.let {
+                    Resp(200, if (path.startsWith("/api/immich/video/")) "video/mp4" else "image/jpeg", it)
+                } ?: json(404, """{"error": "not_found"}""")
             }
 
-            method == "PUT" && path == "/api/config/grid" -> {
-                val req = org.json.JSONObject(body)
-                b.put("grid", org.json.JSONObject().put("cols", req.optInt("cols", 12)).put("rows", req.optInt("rows", 12)))
-                200 to """{"board": ${b.toString()}}"""
+            method == "PUT" && path == "/api/config/refresh" -> {
+                b.put("refresh_seconds", JSONObject(body).optInt("refresh_seconds", 30))
+                json(200, """{"board": ${b.toString()}}""")
+            }
+
+            method == "PUT" && path == "/api/config/modules" -> {
+                // The section is opaque: the backend stores it verbatim.
+                b.put("modules", JSONObject(body))
+                json(200, """{"board": ${b.toString()}}""")
+            }
+
+            method == "PUT" && path == "/api/config/calendars" -> {
+                b.put("calendars", JSONObject(body).getJSONArray("calendars"))
+                json(200, """{"board": ${b.toString()}}""")
             }
 
             method == "PUT" && path == "/api/config/views" -> {
-                applyViewsPatch(org.json.JSONObject(body))
-                200 to """{"board": ${b.toString()}}"""
+                val req = JSONObject(body)
+                val views = b.optJSONObject("views") ?: JSONObject().also { b.put("views", it) }
+                if (req.has("calendar_mode")) views.put("calendar_mode", req.getString("calendar_mode"))
+                if (req.has("ha_tiles")) views.put("ha_tiles", req.getJSONArray("ha_tiles"))
+                json(200, """{"board": ${b.toString()}}""")
             }
 
-            else -> 404 to """{"error": "not_found"}"""
-        }
-    }
-
-    /** The backend's views merge (see the class docs). */
-    private fun applyViewsPatch(patch: org.json.JSONObject) {
-        val b = boardJson
-        val views = b.optJSONObject("views") ?: org.json.JSONObject().also { b.put("views", it) }
-        if (patch.has("order")) views.put("order", patch.getJSONArray("order"))
-        if (patch.has("hidden")) views.put("hidden", patch.getJSONArray("hidden"))
-        if (patch.has("calendar_mode")) views.put("calendar_mode", patch.getString("calendar_mode"))
-        if (patch.has("sizes")) {
-            val sizes = views.optJSONObject("sizes") ?: org.json.JSONObject().also { views.put("sizes", it) }
-            for (k in patch.getJSONObject("sizes").keys()) sizes.put(k, patch.getJSONObject("sizes").get(k))
-        }
-        if (patch.has("geometry")) {
-            val geometry = views.optJSONObject("geometry") ?: org.json.JSONObject().also { views.put("geometry", it) }
-            for (k in patch.getJSONObject("geometry").keys()) {
-                val v = patch.getJSONObject("geometry").opt(k)
-                if (v == org.json.JSONObject.NULL) geometry.remove(k) else geometry.put(k, v)
+            method == "PUT" && path == "/api/config/ha-embed" -> {
+                val req = JSONObject(body)
+                val haEmbed = b.optJSONObject("ha_embed") ?: JSONObject().also { b.put("ha_embed", it) }
+                if (req.has("url_path")) haEmbed.put("url_path", req.opt("url_path"))
+                if (req.has("token_url")) haEmbed.put("token_url", req.getBoolean("token_url"))
+                json(200, """{"board": ${b.toString()}}""")
             }
+
+            method == "PUT" && path == "/api/config/home-assistant" -> {
+                val req = JSONObject(body)
+                val section = b.optJSONObject("home_assistant") ?: JSONObject().also { b.put("home_assistant", it) }
+                if (req.has("url")) section.put("url", req.getString("url"))
+                if (req.has("token")) section.put("token_set", req.getString("token").isNotEmpty())
+                json(200, """{"board": ${b.toString()}, "integrations": $integrationsJson}""")
+            }
+
+            method == "PUT" && path == "/api/config/google" -> {
+                val req = JSONObject(body)
+                val section = b.optJSONObject("google") ?: JSONObject().also { b.put("google", it) }
+                listOf(
+                    "service_account_file",
+                    "domain",
+                    "client_id",
+                    "redirect_uri",
+                    "token_cache",
+                    "endpoint",
+                ).forEach { k ->
+                    if (req.has(k)) section.put(k, req.getString(k))
+                }
+                if (req.has("client_secret")) section.put("client_secret_set", req.getString("client_secret").isNotEmpty())
+                if (req.has("access_token")) section.put("access_token_set", req.getString("access_token").isNotEmpty())
+                json(200, """{"board": ${b.toString()}, "integrations": $integrationsJson}""")
+            }
+
+            method == "PUT" && path == "/api/config/hermes" -> {
+                val req = JSONObject(body)
+                val section = b.optJSONObject("hermes") ?: JSONObject().also { b.put("hermes", it) }
+                listOf("base_url", "chat_path", "auth_header").forEach { k ->
+                    if (req.has(k)) section.put(k, req.getString(k))
+                }
+                if (req.has("auth_value")) section.put("auth_value_set", req.getString("auth_value").isNotEmpty())
+                if (req.has("push_token")) section.put("push_token_set", req.getString("push_token").isNotEmpty())
+                json(200, """{"board": ${b.toString()}, "integrations": $integrationsJson}""")
+            }
+
+            method == "PUT" && path == "/api/config/immich" -> {
+                val req = JSONObject(body)
+                val section = b.optJSONObject("immich") ?: JSONObject().also { b.put("immich", it) }
+                listOf(
+                    "url",
+                    "source",
+                    "album_id",
+                    "media_source",
+                    "interval_seconds",
+                    "shuffle",
+                    "videos",
+                ).forEach { k ->
+                    if (req.has(k)) section.put(k, req.opt(k))
+                }
+                if (req.has("api_key")) section.put("api_key_set", req.getString("api_key").isNotEmpty())
+                json(200, """{"board": ${b.toString()}, "integrations": $integrationsJson}""")
+            }
+
+            else -> json(404, """{"error": "not_found"}""")
         }
-        if (patch.has("ha_tiles")) views.put("ha_tiles", patch.getJSONArray("ha_tiles"))
     }
 
     private fun readLine(s: java.io.InputStream): String? {
@@ -240,25 +353,60 @@ class FakeDashServer {
     }
 
     /**
-     * A default board: the four views in the default order, all medium,
-     * no explicit geometry, a 12x8 grid (8 rows keeps the test tiles tall
-     * enough for the title plus the edit-mode row), 30s refresh.
+     * A default board: the module dashboard's wire shape - the legacy
+     * views section (calendar_mode, hidden, ha_tiles), no modules section
+     * yet (the first-load derivation applies), and the masked module
+     * settings sections, all at their stored defaults.
      */
-    private fun defaultBoard(): org.json.JSONObject {
-        val views = org.json.JSONObject()
-            .put("order", org.json.JSONArray().put("calendar").put("chat").put("home").put("push"))
-            .put("hidden", org.json.JSONArray())
+    private fun defaultBoard(): JSONObject {
+        val views = JSONObject()
             .put("calendar_mode", "month")
-            .put("sizes", org.json.JSONObject())
-            .put("geometry", org.json.JSONObject())
-            .put("ha_tiles", org.json.JSONArray())
-        return org.json.JSONObject()
-            .put("ha_entities", org.json.JSONArray())
-            .put("ha_labels", org.json.JSONObject())
-            .put("calendars", org.json.JSONArray())
+            .put("hidden", JSONArray())
+            .put("ha_tiles", JSONArray())
+        return JSONObject()
+            .put("ha_entities", JSONArray())
+            .put("ha_labels", JSONObject())
+            .put("calendars", JSONArray())
             .put("refresh_seconds", 30)
-            .put("ha_embed", org.json.JSONObject().put("url_path", org.json.JSONObject.NULL).put("token_url", false))
-            .put("grid", org.json.JSONObject().put("cols", 12).put("rows", 8))
+            .put("ha_embed", JSONObject().put("url_path", JSONObject.NULL).put("token_url", false))
             .put("views", views)
+            .put("home_assistant", JSONObject().put("url", "").put("token_set", false))
+            .put(
+                "google",
+                JSONObject()
+                    .put("service_account_file", "")
+                    .put("domain", "")
+                    .put("client_id", "")
+                    .put("client_secret_set", false)
+                    .put("redirect_uri", "")
+                    .put("token_cache", "")
+                    .put("access_token_set", false)
+                    .put("endpoint", ""),
+            )
+            .put(
+                "hermes",
+                JSONObject()
+                    .put("base_url", "")
+                    .put("chat_path", "")
+                    .put("auth_header", "")
+                    .put("auth_value_set", false)
+                    .put("push_token_set", false),
+            )
+            .put(
+                "immich",
+                JSONObject()
+                    .put("url", "")
+                    .put("source", "all")
+                    .put("api_key_set", false)
+                    .put("media_source", "transcoded")
+                    .put("interval_seconds", JSONObject.NULL)
+                    .put("shuffle", JSONObject.NULL)
+                    .put("videos", JSONObject.NULL),
+            )
     }
+
+    /** The default integration status (matches the old fake's defaults:
+     *  Google and Hermes up, Home Assistant and Immich not configured). */
+    private fun defaultIntegrations(): String =
+        """{"homeassistant": false, "google": {"configured": true, "mode": "service_account", "login_required": false, "login_url": ""}, "hermes_chat": true, "hermes_push": true, "immich": false}"""
 }

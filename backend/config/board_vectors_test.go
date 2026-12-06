@@ -10,12 +10,13 @@ import (
 
 // The shared board-layout golden vectors
 // (frontend/test-fixtures/board-layout/): the same
-// input/expected-output pairs the Android (BoardVectorTest.kt) suite
-// asserts against its port of the board-layout domain. The Go server is
-// the source of truth for the board-file rules: every expected output
-// is what this package's normalization produces (see the directory's
-// README for the per-file contract and which suite asserts which
-// group).
+// input/expected-output pairs the Android suite asserts against its
+// port of the board-layout domain (HABoardTilesTest.kt reads the
+// ha-tiles.json groups; the remaining files are asserted here only).
+// The Go server is the source of truth for the board-file rules: every
+// expected output is what this package's normalization produces (see
+// the directory's README for the per-file contract and which suite
+// asserts which group).
 
 // boardVectorsDir locates the shared fixture directory: go test runs
 // from the package directory, so walk up to the repository root.
@@ -247,9 +248,10 @@ func TestBoardVectorServerLabelFallback(t *testing.T) {
 }
 
 // TestBoardVectorStepVocabulary pins the server's side of the size-step
-// vocabulary: the accepted step set is exactly the fixture's steps (the
-// Android suite asserts the labels, fractions, and the stepWidth
-// widths from the same file).
+// vocabulary: the accepted step set is exactly the fixture's steps, and
+// the rejects are outside it (the fixture's labels, fractions, and
+// stepWidth widths stay as pinned references for the client rendering
+// rules - no suite asserts them).
 func TestBoardVectorStepVocabulary(t *testing.T) {
 	var f struct {
 		Steps []struct {

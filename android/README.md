@@ -3,37 +3,39 @@
 A mobile client for the dashhome backend: the same data and sections the
 web dashboard shows, usable from a phone or a tablet.
 
-The layout adapts to the display: phones use a bottom navigation bar and
-stacked panes; wide displays (screen width ≥ 600 dp, e.g. tablets) get
-the one-page tile board (the legacy board layout stored in the board
-file, which the web's module dashboard no longer renders): the four
-dashboard views (and any Home Assistant tiles) are tiles on a cols ×
-rows unit grid (12 × 12 by default), laid out from the board file —
-`board.grid` and `board.views` from `GET /api/config` — each tile either
-at its stored placement or auto-flowed (the pure math in
-`ui/state/BoardLayout`, the port of the web's former tileGrid.ts). The
-board's Edit tiles mode, the per-tile settings modal, and the Home
-Assistant tiles (drag/resize with grid snapping and a refusal snap-back,
-the tile's size step / Calendar view mode / HA entity·kind·label, the
-remove control, and the editable grid dimensions in Settings) — see the
-board description in the [main README](../README.md). Every tile shows its
-real section content inline and carries a title bar; a built-in view's
-title opens that section's existing full-screen view (drill down, back
-returns to the board) — inside those views the Calendar's month grid and
-selected day sit side by side, and the Hermes chat and push feed sit
-side by side — while a Home Assistant tile's title fills the board with
-that tile. Long content scrolls inside its own tile; the board itself
-fits the display. Settings is reachable from the board's top bar.
+The app is the web's module dashboard, adapted to the display. The home
+view is the dashboard home: the wall header (the brand, the quick-view
+integration status, and the date + clock) over one widget card per
+enabled module widget, each card the shortcut to the module's page. The
+bottom menu bar is the app's only view navigation: the dashboard home,
+one entry per installed (enabled) module, and Settings — the views are
+full pages, not board tiles. The module pages and the settings carry
+the same module state and settings as the web's surface (the board
+file's `modules` section is opaque to the backend and normalized
+client-side; the [main README](../README.md) owns the board-file and
+module description). On wide displays (screen width ≥ 600 dp, e.g.
+tablets) the same pages read in their wide layouts (the Calendar's
+month grid and selected day sit side by side, the Hermes chat and push
+feed sit side by side, and the widget cards sit two-up).
 
+- **Home** — the dashboard home: the wall header over the widget slots —
+  one card per enabled module widget (Calendar's upcoming events, the
+  Home Assistant entity tiles, the Hermes conversation quick view, and
+  the Immich slideshow's compact deck), each card the shortcut to the
+  module's page (a note when no widget is enabled).
 - **Calendar** — the same tabs/summary as the web: a Summary tab combining
   the calendars plus one tab per calendar, over the render the board's
   `calendar_mode` picks — the month grid with day detail ("month", the
   default) or the schedule summary of upcoming events ("schedule")
   (`GET /api/calendars`, `GET /api/events`).
-- **Home** — the real Home Assistant dashboard, same embed as the web's
-  Home Assistant page. The URL comes from `GET /api/ha/embed-url` (assembled
-  server-side; the token only appears when `ha_embed.token_url` is set)
-  and is shown in a WebView. A WebView is a top-level page, so HA's
+- **Home Assistant** — the module's page (the web's HA page): the
+  board's entity tiles (button and visual, each bound to one entity — a
+  button tile fires the board's allowlisted toggle through the backend;
+  states are polled through the backend, never stored) over the real HA
+  dashboard in a WebView. The embed URL comes from `GET /api/ha/embed-url`
+  (assembled server-side; the token rides in it only when
+  `ha_embed.token_url` is set), so the HA URL and token never reach the
+  app except through the backend. A WebView is a top-level page, so HA's
   `X-Frame-Options: SAMEORIGIN` header does not block it the way it can
   block the web's cross-origin iframe. "Browser" opens the same URL in
   the system browser.
@@ -48,24 +50,57 @@ fits the display. Settings is reachable from the board's top bar.
   tabs for previous pushes, polled on the board's `refresh_seconds`
   interval (`GET /api/hermes/pushes[/:id]`). Markdown is rendered
   without raw-HTML support.
-- **Settings** — the app's settings sections: Appearance (the
-  light/dark theme pick, persisted client-side; the OS preference
-  applies and is followed live until the user picks one), Tiles (the
-  board's tile set and order, size steps, the Calendar tile's view mode,
-  and the board grid dimensions — `PUT /api/config/views` /
-  `PUT /api/config/grid`), Home Assistant (the HA board tiles — entity,
-  kind, label, picked from `GET /api/ha/entities` — with a new tile
-  default-placed at the first free 2 × 2 cell), plus the app's own
-  Server (the dashhome server URL, LAN address), the read-only
-  integration summary, the live-update interval (persisted server-side
-  via `PUT /api/config/refresh`), the app's self-update (the "Update"
-  area: check the public GitHub `releases/latest` of `jsnto/dashhome`
-  for a newer build — a numeric per-component version compare, never a
-  string compare — download the newest release's `.apk` asset with
-  progress, and install it through the platform's installer, gated on
-  the one-time "install unknown apps" permission; the app is sideloaded
-  as an APK, so this is the only update path), and the danger zone
-  (forget this server).
+- **Immich** — the module's deck (the web's Immich page): the configured
+  source's slides — all of the library's photos and videos, or one
+  album's — photos cycled at the configured interval (the order shuffled
+  on every load when shuffle is on), video slides playing inline (muted)
+  and riding their natural end under a bounded safety net that skips a
+  video that cannot play or stalls, a thin gold progress bar mirroring
+  each slide's real on-screen duration, prev/next arrows and a caption
+  Reload, and the next window of upcoming slides preloaded in the
+  background while the current slide shows. Slides load through the
+  backend's `/api/immich/*` routes — the backend fetches and streams
+  them from the Immich server (presenting the API key if set), so the
+  key never reaches the app.
+- **Settings** — the app's settings page. The **Modules** section (the
+  default): the overview — one row per installed module (its display
+  name and its enable switch; enabling a module adds its page to the
+  menu bar, and the module's widget toggle shows it on the dashboard
+  home; the module state persists through `PUT /api/config/modules`, an
+  opaque section the backend stores verbatim) — and, per module, a page
+  (tapped from the overview's row) with the enable switch and the
+  widget toggle above the module's own settings form: Calendar (the
+  Google credentials — the credential fields and the secrets as
+  set/keep/clear fields held server-side only —, the page's render,
+  `board.views.calendar_mode`, and the calendars the module shows), Home
+  Assistant (the connection settings — `board.home_assistant`, the
+  server URL and the access token —, the entity tiles —
+  `board.views.ha_tiles`, each bound to one entity picked from
+  `GET /api/ha/entities` — and the dashboard embed settings —
+  `board.ha_embed`, which HA dashboard the page embeds and whether the
+  token rides in the embed URL), Hermes (the connection settings —
+  `board.hermes`, the chat connection fields, the auth value, and the
+  push token as set/keep/clear fields — and the conversation's
+  client-side clear), and Immich (the server address and the optional
+  API key — set/keep/clear, held server-side only —, the slideshow's
+  source — all, or one album from a picker that lists the saved
+  server's albums, with a manual refresh and a load-error/count note —,
+  the interval, shuffle, the videos mix, and the media source — the
+  server's pre-generated versions, or the originals). Every answer is
+  adopted (the web's adopt-after-save), so the forms re-derive their
+  drafts from the saved board while the page is open. Plus the app's
+  own sections: Appearance (the light/dark theme pick, persisted
+  client-side; the OS preference applies and is followed live until the
+  user picks one), Server (the dashhome server URL, LAN address), the
+  live-update interval (persisted server-side via
+  `PUT /api/config/refresh`), the app's self-update (the "Update" area:
+  check the public GitHub `releases/latest` of `jsnto/dashhome` for a
+  newer build — a numeric per-component version compare, never a string
+  compare — download the newest release's `.apk` asset with progress,
+  and install it through the platform's installer, gated on the
+  one-time "install unknown apps" permission; the app is sideloaded as
+  an APK, so this is the only update path), and the danger zone (forget
+  this server).
 
 The app talks to the dashhome backend API — and, for the settings' Update
 check, to the public GitHub releases of this repository (unauthenticated);
@@ -132,22 +167,36 @@ exports the same two variables at the host paths.
 
 ## Unit tests
 
-The parsing/state logic (API JSON parsing, month grid, event formatting,
-push feed ordering, chat thread state, the board's grid layout math —
-normalization, auto flow, bounds, and the drag/resize pointer-to-cell
-math, and the self-update's version ordering + GitHub
-`/releases/latest` parse + APK-asset pick, plus the install-settings
-action's fallback selection and the platform install failure's surfacing
-copy) is covered by JVM unit tests; the markdown push feed is covered by
-a Robolectric render test that runs the real Compose + Markwon stack and
+The parsing/state logic (API JSON parsing, the module state's
+normalization — the `modules` section's repair and the first-load
+derivation from the legacy `views` — the month grid, event formatting,
+push feed ordering, chat thread state, the Home Assistant tile-ID rules
+(the `normalize`, `next_id`, and `display_names` golden vectors shared
+with the Go suite — the fixture contract is pinned in
+[frontend/test-fixtures/board-layout/README.md](../frontend/test-fixtures/board-layout/README.md)),
+the slideshow's advance math (the photo interval, the video's natural
+end, and the bounded ready/stall/end safety net) and its forward-preload
+window (the upcoming window, the photo cache's memory bound and
+oldest-first eviction, the video head fetch, and the preload deadline),
+and the self-update's version ordering + GitHub `/releases/latest`
+parse + APK-asset pick, plus the install-settings action's fallback
+selection and the platform install failure's surfacing copy) is covered
+by JVM unit tests; the markdown push feed is covered by a Robolectric
+render test that runs the real Compose + Markwon stack and
 asserts the body TextView is painted with the theme's visible text color
 (regression guard for the "invisible body" bug: Compose packs the ARGB
 in the top 32 bits of `Color.value`, so a platform `TextView` needs
-`toArgb()`, not `value.toInt()`); and the tablet board's UI — drill-down
-navigation, the wide-display routing boundary, Edit-tiles drag/resize,
-the settings flow, and the theme pick — is covered by Robolectric
-Compose tests that run the board against an in-test fake backend (an
-in-memory board that records the app's writes); and the settings'
+`toArgb()`, not `value.toInt()`); and the module dashboard's UI — the
+dashboard home's widget cards (including the Immich slideshow's compact
+deck), the bottom menu bar, the module settings flow (the overview's
+enable switches and the per-module pages' widget toggles and settings
+forms, against the module-settings save endpoints with their set/keep/
+clear secret semantics), and the Immich deck (the advance and safety-net
+semantics, the progress bar, manual navigation, and the forward preload
+— the video slides' elements are scripted, a real VideoView cannot play
+under Robolectric) — is covered by Robolectric Compose tests that run
+the app against an in-test fake backend (an in-memory board that
+records the app's writes); and the settings'
 Update area — the check, the streamed download, the install-settings
 action's fallback (and the no-resolving manual path), and the platform
 install's outcome (the surfaced rejected-install failure, the no-error
@@ -183,15 +232,20 @@ android/
   gradle/                        # wrapper + version catalog
   app/
     src/main/kotlin/com/jsnto/dashhome/
-      api/        # OkHttp client, JSON parsers, API models
+      api/        # OkHttp client, JSON parsers, API models, and the
+                  # module state (the board file's `modules` section:
+                  # the single owner of its shape)
       data/       # SharedPreferences (server URL, theme pick) + the
                   # self-update's pure version/parse logic
-      ui/         # Compose screens: Calendar, Home (WebView), Hermes,
-                  # Settings, the tablet tile board + per-tile settings
-                  # modal + HA tile view, setup, shared components, theme
+      ui/         # Compose screens: the dashboard home + bottom menu
+                  # bar, the module pages (Calendar, Home Assistant
+                  # (WebView), Hermes, the Immich deck), Settings (the
+                  # modules overview + the per-module pages), setup,
+                  # shared components, theme
       ui/state/   # state logic: pure, unit-tested (month grid, schedule,
-                  # push feed, chat thread, board-grid layout), plus the
-                  # shared board/section state and the platform voice
+                  # push feed, chat thread, the HA tile-ID rules, the
+                  # slideshow's advance + preload), plus the shared
+                  # board/section state and the platform voice
                   # input + read-aloud
       markdown/   # Markwon renderer + Compose MarkdownText
     src/test/kotlin/             # JVM unit tests

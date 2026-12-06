@@ -56,7 +56,6 @@ import com.jsnto.dashhome.api.Push
 import com.jsnto.dashhome.markdown.MarkdownText
 import com.jsnto.dashhome.ui.state.ChatState
 import com.jsnto.dashhome.ui.state.PushFeed
-import com.jsnto.dashhome.ui.state.TabletSectionState
 import com.jsnto.dashhome.ui.state.TtsSpeaker
 import com.jsnto.dashhome.ui.state.VoiceInput
 import kotlinx.coroutines.CoroutineScope
@@ -64,27 +63,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The Hermes section: chat + the markdown push feed (the web's ChatPanel
- * and PushPanel as two tabs on the phone, side by side on wide displays).
- *
- * [shared] is the tablet's shared section state: the board's push window
- * and this view's push pane then agree on the selected history tab. The
- * chat thread is already shared at the root via [chat].
+ * The Hermes module's page: chat + the markdown push feed (the web's
+ * ChatPanel and the app's push panel as two tabs on the phone, side by
+ * side on wide displays). The chat thread is shared at the root via
+ * [chat], so an in-flight reply lands even when the page leaves
+ * composition.
  */
 @Composable
 fun HermesScreen(
     chat: ChatState,
     chatScope: CoroutineScope,
     wide: Boolean = false,
-    shared: TabletSectionState? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 = chat, 1 = push
     // Integration flags from /api/config (drive friendly setup notes).
     var hermesChat by remember { mutableStateOf(true) }
     var hermesPush by remember { mutableStateOf(true) }
     LaunchedEffect(DashApi.baseUrl) {
-        hermesChat = try { DashApi.getConfig().hermesChat } catch (e: ApiException) { true }
-        hermesPush = try { DashApi.getConfig().hermesPush } catch (e: ApiException) { true }
+        hermesChat = try { DashApi.getConfig().integrations.hermesChat } catch (e: ApiException) { true }
+        hermesPush = try { DashApi.getConfig().integrations.hermesPush } catch (e: ApiException) { true }
     }
 
     if (wide) {
@@ -114,7 +111,7 @@ fun HermesScreen(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
-                PushPane(configured = hermesPush, shared = shared)
+                PushPane(configured = hermesPush)
             }
         }
         return
@@ -132,7 +129,7 @@ fun HermesScreen(
         }
         when (tab) {
             0 -> ChatPane(state = chat, scope = chatScope, configured = hermesChat)
-            else -> PushPane(configured = hermesPush, shared = shared)
+            else -> PushPane(configured = hermesPush)
         }
     }
 }
@@ -324,20 +321,16 @@ private fun ChatRow(m: ChatState.Msg) {
  * The push feed: the latest push is always available; previous pushes are
  * browsable in date tabs (newest first). Polls on the board's
  * refresh_seconds interval, same as the web's panel.
- *
- * [shared] is the tablet's shared section state: the board's push window
- * and the drill-down's push pane then select the same history tab.
  */
 @Composable
-fun PushPane(configured: Boolean, shared: TabletSectionState? = null) {
+fun PushPane(configured: Boolean) {
     var history by remember { mutableStateOf<List<Push>>(emptyList()) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
-    // The tablet's board and drill-down share the selected tab; a
-    // standalone pane owns its own.
-    val openTab = shared?.pushTab ?: openId
+
+    val openTab = openId
 
     fun selectTab(id: String?) {
-        if (shared != null) shared.pushTab = id else openId = id
+        openId = id
     }
 
     var open by remember { mutableStateOf<Push?>(null) }

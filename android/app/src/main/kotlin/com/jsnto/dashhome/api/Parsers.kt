@@ -18,6 +18,11 @@ class ApiException(
  * Pure JSON parsing of the dashhome API response bodies. Kept separate
  * from the HTTP layer so the parsing/state logic is unit-testable with
  * plain strings.
+ *
+ * The board surface is a freehand-editable surface: malformed optional
+ * entries (a non-boolean flag, a string where a number belongs, an
+ * unknown module id) are dropped or defaulted at this boundary, never
+ * crashed on - the same rule the web's parsers apply to the same JSON.
  */
 object Parsers {
 
@@ -34,11 +39,30 @@ object Parsers {
     /** GET /api/config */
     fun config(body: String): ApiConfig = parse("config") {
         val j = JSONObject(body)
-        val g = j.optJSONObject("integrations")?.optJSONObject("google")
-        ApiConfig(
-            board = boardFrom(j.optJSONObject("board")),
-            homeAssistant = j.optJSONObject("integrations")?.optBoolean("homeassistant", false) ?: false,
-            google = if (g != null) {
+        ApiConfig(boardFrom(j.optJSONObject("board")), integrationsFrom(j.optJSONObject("integrations")))
+    }
+
+    /** A module-settings save answer: `{"board": ..., "integrations": ...}`. */
+    fun configSave(body: String): ConfigSave = parse("config_save") {
+        val j = JSONObject(body)
+        ConfigSave(boardFrom(j.optJSONObject("board")), integrationsFrom(j.optJSONObject("integrations")))
+    }
+
+    /** The board object as returned by the board-writing endpoints ({board}). */
+    fun board(body: String): Board = parse("board") {
+        boardFrom(
+            JSONObject(body).optJSONObject("board")
+                ?: throw Exception("missing board object"),
+        )
+    }
+
+    /** The per-integration status object (GET /api/config and the
+     *  module-settings save answers). */
+    private fun integrationsFrom(i: JSONObject?): Integrations = Integrations(
+        homeAssistant = i?.optBoolean("homeassistant", false) ?: false,
+        google = {
+            val g = i?.optJSONObject("google")
+            if (g != null) {
                 GoogleStatus(
                     configured = g.optBoolean("configured", false),
                     mode = g.optString("mode", "").ifEmpty { null },
@@ -47,82 +71,119 @@ object Parsers {
                 )
             } else {
                 GoogleStatus(configured = false)
-            },
-            hermesChat = j.optJSONObject("integrations")?.optBoolean("hermes_chat", false) ?: false,
-            hermesPush = j.optJSONObject("integrations")?.optBoolean("hermes_push", false) ?: false,
-        )
-    }
+            }
+        }(),
+        hermesChat = i?.optBoolean("hermes_chat", false) ?: false,
+        hermesPush = i?.optBoolean("hermes_push", false) ?: false,
+        immich = i?.optBoolean("immich", false) ?: false,
+    )
 
-    /** The board object as returned by PUT /api/config/refresh ({board}). */
-    fun board(body: String): Board = parse("board") {
-        boardFrom(
-            JSONObject(body).optJSONObject("board")
-                ?: throw Exception("missing board object"),
-        )
-    }
-
-    /** The board wire shape, shared by the config and refresh responses. */
+    /** The board wire shape, shared by the config and save responses. */
     private fun boardFrom(b: JSONObject?): Board = Board(
         haEntities = b?.optJSONArray("ha_entities")?.let { arr ->
-            (0 until arr.length()).map { arr.getString(it) }
+            (0 until arr.length()).mapNotNull { arr.opt(it) as? String }
         } ?: emptyList(),
         haLabels = b?.optJSONObject("ha_labels")?.let { o ->
             buildMap { for (k in o.keys()) put(k, o.getString(k)) }
         } ?: emptyMap(),
         calendars = b?.optJSONArray("calendars")?.let { arr ->
-            (0 until arr.length()).map {
-                val c = arr.getJSONObject(it)
-                CalendarRef(c.optString("id"), c.optString("label"))
+            (0 until arr.length()).mapNotNull { i ->
+                (arr.opt(i) as? JSONObject)?.let {
+                    val id = it.optString("id", "")
+                    id.ifEmpty { null }?.let { cid ->
+                        CalendarRef(cid, it.optString("label", ""))
+                    }
+                }
             }
         } ?: emptyList(),
         refreshSeconds = (b?.optInt("refresh_seconds", 30) ?: 30).takeIf { it > 0 } ?: 30,
         haEmbedUrlPath = b?.optJSONObject("ha_embed")
             ?.let { if (it.isNull("url_path")) null else it.optString("url_path", "").ifEmpty { null } },
         haEmbedTokenUrl = b?.optJSONObject("ha_embed")?.optBoolean("token_url", false) ?: false,
-        grid = b?.optJSONObject("grid")?.let { g ->
-            val cols = optIntIfInt(g, "cols")
-            val rows = optIntIfInt(g, "rows")
-            if (cols != null && rows != null) GridDims(cols, rows) else null
-        },
         views = b?.optJSONObject("views")?.let { v ->
             BoardViews(
-                order = v.optJSONArray("order")?.let { arr ->
-                    (0 until arr.length()).mapNotNull { arr.opt(it) as? String }
-                } ?: emptyList(),
+                calendarMode = (v.opt("calendar_mode") as? String) ?: "month",
                 hidden = v.optJSONArray("hidden")?.let { arr ->
                     (0 until arr.length()).mapNotNull { arr.opt(it) as? String }
                 } ?: emptyList(),
-                calendarMode = v.optString("calendar_mode", "month"),
-                sizes = v.optJSONObject("sizes")?.let { o ->
-                    buildMap { for (k in o.keys()) { val s = o.optString(k, ""); if (s.isNotEmpty()) put(k, s) } }
-                } ?: emptyMap(),
-                geometry = v.optJSONObject("geometry")?.let { o ->
-                    buildMap {
-                        for (k in o.keys()) {
-                            val cell = cellFrom(o.optJSONObject(k)) ?: continue
-                            put(k, cell)
-                        }
-                    }
-                } ?: emptyMap(),
                 haTiles = v.optJSONArray("ha_tiles")?.let { arr ->
                     (0 until arr.length()).mapNotNull { haTileFrom(arr.optJSONObject(it)) }
                 } ?: emptyList(),
             )
         },
+        modules = b?.optJSONObject("modules")?.let { m ->
+            BoardModules(
+                buildMap {
+                    for (id in Modules.IDS) {
+                        m.optJSONObject(id)?.let { put(id, moduleSectionFrom(it)) }
+                    }
+                },
+            )
+        },
+        homeAssistant = b?.optJSONObject("home_assistant")?.let { h ->
+            HomeAssistantSettings(
+                url = h.optString("url", ""),
+                tokenSet = h.optBoolean("token_set", false),
+            )
+        },
+        google = b?.optJSONObject("google")?.let { g ->
+            GoogleSettingsBoard(
+                serviceAccountFile = g.optString("service_account_file", ""),
+                domain = g.optString("domain", ""),
+                clientId = g.optString("client_id", ""),
+                clientSecretSet = g.optBoolean("client_secret_set", false),
+                redirectUri = g.optString("redirect_uri", ""),
+                tokenCache = g.optString("token_cache", ""),
+                accessTokenSet = g.optBoolean("access_token_set", false),
+                endpoint = g.optString("endpoint", ""),
+            )
+        },
+        hermes = b?.optJSONObject("hermes")?.let { h ->
+            HermesSettingsBoard(
+                baseUrl = h.optString("base_url", ""),
+                chatPath = h.optString("chat_path", ""),
+                authHeader = h.optString("auth_header", ""),
+                authValueSet = h.optBoolean("auth_value_set", false),
+                pushTokenSet = h.optBoolean("push_token_set", false),
+            )
+        },
+        immich = b?.optJSONObject("immich")?.let { im ->
+            ImmichSettingsBoard(
+                url = im.optString("url", ""),
+                source = im.optString("source", "all"),
+                apiKeySet = im.optBoolean("api_key_set", false),
+                albumId = im.optString("album_id", "").ifEmpty { null },
+                mediaSource = im.optString("media_source", "transcoded"),
+                intervalSeconds = optIntIfInt(im, "interval_seconds"),
+                shuffle = booleanOrNull(im, "shuffle"),
+                videos = booleanOrNull(im, "videos"),
+            )
+        },
     )
 
     /**
-     * One explicit grid placement: an object with integer x/y/w/h (the
-     * board file is freehand-editable, so anything else is dropped).
+     * One module's entry in the board's modules section: a plain object
+     * with the enabled flag and the widget options (each a boolean, or
+     * null when the freehand section garbles it - the repair happens in
+     * Modules.normalizeModulesState).
      */
-    private fun cellFrom(c: JSONObject?): TileGeometry? {
-        if (c == null) return null
-        val x = optIntIfInt(c, "x") ?: return null
-        val y = optIntIfInt(c, "y") ?: return null
-        val w = optIntIfInt(c, "w") ?: return null
-        val h = optIntIfInt(c, "h") ?: return null
-        return TileGeometry(x, y, w, h)
+    private fun moduleSectionFrom(m: JSONObject): ModuleSection {
+        val widgets = m.optJSONObject("widgets")?.let { w ->
+            buildMap { for (k in w.keys()) put(k, booleanOrNull(w, k)) }
+        } ?: emptyMap()
+        return ModuleSection(enabled = booleanOrNull(m, "enabled"), widgets = widgets)
     }
+
+    /**
+     * A boolean-valued JSON field as a Boolean, or null: the board file
+     * is freehand-editable, so a missing field or a non-boolean value
+     * is not a boolean (mirrors the web's typeof checks).
+     */
+    private fun booleanOrNull(o: JSONObject, key: String): Boolean? =
+        when (val v = o.opt(key)) {
+            is Boolean -> v
+            else -> null
+        }
 
     /**
      * One Home Assistant board tile entry: string id/entity/kind plus an
@@ -224,6 +285,46 @@ object Parsers {
             action = j.optString("action"),
             result = result,
         )
+    }
+
+    /** GET /api/ha/dashboards → the dashboard inventory (metadata only). */
+    fun haDashboards(body: String): List<HADashboard> = parse("ha_dashboards") {
+        val arr = JSONObject(body).getJSONArray("dashboards")
+        (0 until arr.length()).map {
+            val d = arr.getJSONObject(it)
+            HADashboard(
+                urlPath = d.optString("url_path", ""),
+                title = d.optString("title", ""),
+                requireAdmin = d.optBoolean("require_admin", false),
+            )
+        }
+    }
+
+    /** GET /api/immich/albums → the album list. */
+    fun immichAlbums(body: String): List<ImmichAlbum> = parse("immich_albums") {
+        val arr = JSONObject(body).getJSONArray("albums")
+        (0 until arr.length()).map {
+            val a = arr.getJSONObject(it)
+            ImmichAlbum(
+                id = a.getString("id"),
+                name = a.optString("name", "").ifEmpty { null },
+                assetCount = optIntIfInt(a, "asset_count"),
+            )
+        }
+    }
+
+    /** GET /api/immich/slideshow → the slide list. */
+    fun immichSlides(body: String): List<ImmichSlide> = parse("immich_slides") {
+        val arr = JSONObject(body).getJSONArray("slides")
+        (0 until arr.length()).map {
+            val s = arr.getJSONObject(it)
+            ImmichSlide(
+                id = s.getString("id"),
+                kind = s.optString("kind", "").ifEmpty { null },
+                url = s.getString("url"),
+                createdAt = s.optString("created_at", "").ifEmpty { null },
+            )
+        }
     }
 
     /** POST /api/hermes/chat → the reply text. */

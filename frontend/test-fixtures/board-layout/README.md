@@ -4,19 +4,23 @@ Location: `frontend/test-fixtures/board-layout/` — inside the web
 package's tree (the Go suite walks up to the repository root to read
 them; the Android test reads them from the unit-test classpath).
 
-The board-layout domain is implemented twice — the Go server
+The board-file rules live in the Go server
 (`backend/config/config.go`, the source of truth for the board-file
-rules) and the Android client
-(`android/.../ui/state/BoardLayout.kt`, the port of the web's former
-`tileGrid.ts`). These fixture files are the shared
-golden vectors: the **same input/expected-output pairs, asserted by the
-Go and Android suites**, so a rule change that lands in one language
-without the others fails the shared vectors.
+rules); the Home Assistant tile-ID rules are implemented a second time
+in the Android client
+(`android/app/src/main/kotlin/com/jsnto/dashhome/ui/state/HABoardTiles.kt`).
+These fixture files are the golden vectors: the **same
+input/expected-output pairs, asserted by the suites that own each
+file**, so a rule change that lands in one language without the others
+fails the shared vectors.
 
-- Go: `backend/config/board_vectors_test.go`
-- Android: `android/app/src/test/kotlin/com/jsnto/dashhome/ui/state/BoardVectorTest.kt`
+- Go: `backend/config/board_vectors_test.go` — asserts every file
+  (grid, geometry, views, ha-tiles, step-vocabulary).
+- Android: `android/app/src/test/kotlin/com/jsnto/dashhome/ui/state/HABoardTilesTest.kt`
+  — reads `ha-tiles.json` only (the `normalize`, `next_id`, and
+  `display_names` groups).
 
-Each suite loads these files verbatim (Go walks up to the repository
+Each suite loads its files verbatim (Go walks up to the repository
 root and reads them under the web package, the Android test reads them
 from the unit-test classpath — see `android/app/build.gradle.kts`). No
 suite keeps its own copy of a vector.
@@ -24,9 +28,9 @@ suite keeps its own copy of a vector.
 The vectors encode **currently verified behavior**, with the Go server
 as the source of truth: every expected output is what the server's
 normalization produces, and every vector passes against the current
-Go/Android implementations (the suites are the proof). A vector that
-would require changing server or client behavior is not a vector — the
-only sanctioned behavior change is the tile-label convergence below.
+implementations (the suites are the proof). A vector that would
+require changing server or client behavior is not a vector — the only
+sanctioned behavior change is the tile-label convergence below.
 
 ## The label-trim convergence (pinned here)
 
@@ -47,25 +51,32 @@ converge on the server's no-trim rule. The vectors that pin it:
 
 ### `grid.json` — grid repair (`normalizeGrid` / `BoardGrid.effective`)
 
+Asserted by the Go suite (the legacy grid surface is server-side; the
+Android module dashboard no longer lays out the legacy tile board).
+
 `input` is the stored `board.grid` (an object with integer `cols`/`rows`,
 or `null`); `expected` is the repaired grid. JSON-level repair of a
-non-integer or string dimension (the Go `BoardGrid.UnmarshalJSON` /
-Android `optIntIfInt` boundaries) is a parser-level rule and is tested
-per language, not here: the vectors
-exercise the shared per-axis repair of already-parsed dimensions.
+non-integer or string dimension (the Go `BoardGrid.UnmarshalJSON`
+boundary) is a parser-level rule and is tested per language, not here:
+the vectors exercise the shared per-axis repair of already-parsed
+dimensions.
 
 ### `geometry.json` — `normalizeGeometry`
+
+Asserted by the Go suite.
 
 `input: {cols, rows, order, ids, raw}` — the grid dimensions, the board
 order (the processing order: entries are considered in board order, so
 `order` is a permutation of `ids`, the known tile-ID set, as
 `normalizeViews` assembles it), and the raw per-tile geometry map. `raw`
 values that are not integer `{x, y, w, h}` objects (unknown units) are
-dropped by each language's own parse/validate boundary before
+dropped by the server's own parse/validate boundary before
 `normalizeGeometry` runs; that drop is part of the shared contract.
 `expected` is the repaired map (kept entries only).
 
 ### `views.json` — `normalizeViews` over a raw board file
+
+Asserted by the Go suite.
 
 `input` is a raw board-file object (the freehand-editable surface:
 `grid` and/or `views`); `expected` is the effective layout the server
@@ -80,17 +91,22 @@ integer cells where it says cells) but semantically malformed (unknown
 tile IDs, out-of-bounds placements, unknown size steps, bad HA tile
 entries) — that is the repair surface. A board file that is malformed at
 the JSON type level (a non-string `order` entry, a non-object
-`ha_tiles` entry, …) is a per-language parse failure and is tested per
-language, not here.
+`ha_tiles` entry, …) is a Go parse failure and is tested there, not
+here.
 
 ### `ha-tiles.json` — Home Assistant tile-ID rules
+
+Asserted by the Go suite (the `id_shape`, `normalize`, `next_id`, and
+`server_label_fallback` groups) and the Android suite (the `normalize`,
+`next_id`, and `display_names` groups):
 
 - `id_shape`: `isHATileID` — `"ha-"` + 1–16 lowercase alphanumerics.
 - `normalize`: `normalizeHATiles` — valid entries only (id shape,
   non-empty entity, one of the two kinds), duplicate IDs deduped (first
   wins). `entity` values are non-empty strings; a whitespace-only
-  entity is a per-language divergence (the server keeps it, the clients
-  drop it) and is deliberately not a shared vector.
+  entity is kept (only the empty entity is rejected - the Android
+  repair converges on the server's rule) and is deliberately not a
+  shared vector.
 - `next_id`: `nextHATileId` — the next free `ha-<n>` ID (the
   first-free rule the clients use when adding a tile; the server side
   is `config.nextHATileID`).
@@ -102,25 +118,15 @@ language, not here.
 
 ### `step-vocabulary.json` — the size-step vocabulary and `stepWidth`
 
-`steps` pins the vocabulary every language agrees on: the step IDs,
-their documented fraction of the grid width, and the human label
-(`TILE_SIZE_LABELS`). `rejects` pins the out-of-vocabulary step IDs:
-the Go suite asserts the server rejects each one (`isViewSize` over the
-`viewSizes` set — the accepted step set `checkViewSizes` validates
-against) and the Android suite asserts each carries no
-`TILE_SIZE_LABELS` entry. `widths` pins `stepWidth` (the column span an
-auto-placed tile takes at each step on a `cols`-column grid, rounded to
-whole units and clamped into the grid). The Android suite asserts the
-labels and the widths; the server does not compute step widths or auto
-placement — those are client rendering rules.
-
-### `auto-layout.json` — the auto-flow placement (`autoLayout`)
-
-`input: {cols, order, sizes, fixed}` — the grid width, the board order,
-the per-tile size steps, and the stored (fixed) placements; `expected`
-is the deterministic sparse auto flow every auto-placed tile lands in
-(stored placements act as obstacles without advancing the cursor; the
-cursor only moves forward; gaps behind it are never backfilled).
-Asserted by the Android suite — the only remaining implementation of
-the rendered auto flow (the Go server persists placements but never
-computes it; the web no longer lays out the legacy tile grid).
+Asserted by the Go suite: the `steps` step IDs (the accepted step set is
+exactly the fixture's steps — `isViewSize` over the `viewSizes` set,
+which `checkViewSizes` validates against) and the `rejects` step IDs
+(each rejected as outside the vocabulary). The `steps` human label and
+documented fraction of the grid width (`TILE_SIZE_LABELS`), and `widths`
+(the `stepWidth`: the column span an auto-placed tile takes at each step
+on a `cols`-column grid, rounded to whole units and clamped into the
+grid — the legacy tile board's client rendering rule, the server does
+not compute step widths or auto placement), stay as pinned references
+for the documented computation; no suite asserts them (the web never
+reads the fixture, and the Android board-vector test that asserted the
+labels and widths was deleted with the legacy tile board).

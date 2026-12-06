@@ -130,7 +130,7 @@ fun HATileView(
         }
         if (haOff) {
             Note(
-                text = "Home Assistant is not configured. Set the Home Assistant URL and token in the web dashboard's Settings - Services.",
+                text = "Home Assistant is not configured. Set the Home Assistant URL and token in the module's Connection settings (Settings → Modules → Home Assistant).",
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
