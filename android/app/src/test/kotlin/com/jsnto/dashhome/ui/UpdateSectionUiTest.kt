@@ -791,9 +791,12 @@ class UpdateSectionUiTest {
 
     /** Opens the settings screen (the top-bar icon - the bottom menu
      *  bar carries a second "Settings" entry, so the top-bar node is
-     *  targeted by its tag) and the "Update" chip. */
+     *  targeted by its tag) and the "Update" chip. The top-bar node is
+     *  found in the unmerged tree: a recomposition racing the click can
+     *  merge the tag into its ancestor in the merged tree ("could not
+     *  find any node ... the unmerged tree contains '1' node"). */
     private fun openSettingsAndUpdateChip() {
-        compose.onNodeWithTag("topSettings").performClick()
+        compose.onNodeWithTag("topSettings", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Update").performScrollTo()
         compose.onNodeWithText("Update").performClick()
