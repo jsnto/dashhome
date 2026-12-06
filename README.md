@@ -181,15 +181,17 @@ the `data` volume).
 ## Android app
 
 There is also a native Android app (`android/`) — a mobile client for the
-same backend: Calendar (the same tabs, month grid or schedule summary
-per the board's `calendar_mode`), the real Home Assistant dashboard in a
-WebView, the Hermes chat and markdown push feed,
-and Settings. It keeps the legacy board layout (the tile grid port of the
-same board-file fields) rather than the web's module dashboard, so the
-two clients read the same `dashhome.json` with their own views of it. The
-app talks to the dashhome API (no backend changes needed); see
-[`android/README.md`](android/README.md) for building (Docker — no Android
-SDK on the host) and tests.
+same backend with the web's module dashboard: the dashboard home (a
+card per enabled module widget), the bottom menu bar, and the module
+pages — Calendar (the same tabs, month grid or schedule summary per the
+board's `calendar_mode`), the real Home Assistant dashboard in a
+WebView, the Hermes chat and markdown push feed, and the Immich
+photo/video deck — plus the module settings (the overview and the
+per-module pages with their enable/disable and widget toggles). Both
+clients read the same `dashhome.json`; the app talks to the dashhome
+API (no backend changes needed); see
+[`android/README.md`](android/README.md) for the app's description,
+building (Docker — no Android SDK on the host), and tests.
 
 ## Configuration
 
@@ -447,11 +449,11 @@ affected route degrades to the original bytes (the route still answers).
 - `refresh_seconds` — UI polling interval hint (default 30, range 5–3600).
   Editable from the dashboard's settings screen, which persists it here.
 - `grid` — the tile grid's dimensions in units: `{"cols": N, "rows": M}`
-  (1–24 per axis, default 12 × 12). Used by the Android app's board view
-  (the full board-layout port); the web module dashboard does not render a
-  tile grid and leaves the value untouched. Set via `PUT /api/config/grid`
-  (or by hand); stored placements that fall outside a shrunken grid are
-  repaired back to automatic placement.
+  (1–24 per axis, default 12 × 12). A legacy board field — neither the
+  web module dashboard nor the Android app renders a tile grid, so both
+  leave the value untouched; the server still repairs it. Set via
+  `PUT /api/config/grid` (or by hand); stored placements that fall
+  outside a shrunken grid are repaired back to automatic placement.
 - `ha_embed` — the full-dashboard iframe (optional; missing = default
 dashboard, no token in the URL):
   - `url_path` — dashboard `url_path` to embed (`null` = the default
@@ -462,9 +464,10 @@ dashboard, no token in the URL):
 - `modules` — the dashboard's module state (optional; missing = the
   first-load derivation from the legacy `views`: every module installed,
   each widget following what the legacy board was showing). An opaque JSON
-  section owned by the web frontend — the backend stores and passes it
-  through verbatim without interpreting it. The frontend persists the
-  complete section on each save (Settings → Modules): per installed module
+  section owned by the clients (the web frontend and the Android app) —
+  the backend stores and passes it through verbatim without interpreting
+  it, and each client normalizes it. Each client persists the complete
+  section on each save (Settings → Modules): per installed module
   an `enabled` flag (installed: the module has a menu-bar button and a
   page) and a `widgets` map of the module's dashboard-home widget options
   (Calendar: `events`, Home Assistant: `tiles`, Hermes: `chat`,
@@ -484,14 +487,15 @@ dashboard, no token in the URL):
   `true`), and `videos` (mixes the source's videos into the deck; default
   on, a stored `false` is a deliberate off). Hand-edited values are
   repaired to the documented defaults, not rejected.
-- `views` — the legacy tile-layout section. The web module dashboard reads
-  three of its fields — `calendar_mode` (how the Calendar module's page
+- `views` — the legacy tile-layout section. The module dashboard (both
+  clients) reads three of its fields — `calendar_mode` (how the Calendar
+  module's page
   renders), `ha_tiles` (the Home Assistant module's tiles), and `hidden`
   (only for the first-load widget derivation when no `modules` section
-  exists yet) — and writes only the first two (Settings → Modules); the
-  rest of the section is legacy board data, preserved for board files and
-  the Android app (which keeps the full board-layout port) and no longer
-  rendered by the web board:
+  exists yet) — and writes only the first two (Settings → Modules, both
+  clients); the rest of the section is legacy board data, preserved in
+  the board file (the server still accepts and repairs it) and no longer
+  rendered by any client:
   - `order` — the board tile IDs (the four view IDs `calendar`, `chat`,
     `home`, `push` plus every `views.ha_tiles` id) in the tile grid's
     reading order (row by row, left to right); the API always returns it
@@ -591,8 +595,8 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /healthz` | Liveness probe |
 | `GET /api/config` | Dashboard config + integration status (no secrets) |
 | `PUT /api/config/refresh` | `{"refresh_seconds": n}` (5–3600) → persist to `dashhome.json` (the board file must be writable by the backend), `200 {board}` |
-| `PUT /api/config/grid` | `{"cols": n, "rows": m}` (1–24 per axis; both required) → set the tile grid's dimensions (used by the Android app's board view; the web module dashboard leaves the value untouched) and persist to `dashhome.json` (the board file must be writable by the backend); stored placements that fall outside the new grid are repaired back to automatic placement, `400 bad_grid` for out-of-range values, `400 bad_request` for missing fields, `503` when the board file is missing or not writable, `200 {board}` |
-| `PUT /api/config/views` | `{"calendar_mode": "month"\|"schedule", "ha_tiles": [...]}` (any subset; omitted fields keep their value, `ha_tiles` replaces the list) — the web module dashboard's half of the legacy views section (the Calendar module's page view, the Home Assistant module's tiles); the legacy layout fields (`order`, `hidden`, `sizes`, `geometry`) remain accepted and repaired as before (the Android app's board port) → persist to `dashhome.json` (the board file must be writable by the backend); invalid field values are refused with `400 bad_views`, `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/grid` | `{"cols": n, "rows": m}` (1–24 per axis; both required) → set the tile grid's dimensions (a legacy board field — no client renders a tile grid) and persist to `dashhome.json` (the board file must be writable by the backend); stored placements that fall outside the new grid are repaired back to automatic placement, `400 bad_grid` for out-of-range values, `400 bad_request` for missing fields, `503` when the board file is missing or not writable, `200 {board}` |
+| `PUT /api/config/views` | `{"calendar_mode": "month"\|"schedule", "ha_tiles": [...]}` (any subset; omitted fields keep their value, `ha_tiles` replaces the list) — the module dashboard's half of the legacy views section (the Calendar module's page view, the Home Assistant module's tiles); the legacy layout fields (`order`, `hidden`, `sizes`, `geometry`) remain accepted and repaired as before (no client renders them any more) → persist to `dashhome.json` (the board file must be writable by the backend); invalid field values are refused with `400 bad_views`, `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/modules` | The dashboard's module state (a JSON object — the section is opaque to the backend, stored and echoed back verbatim; a non-object or > 64 KiB body is refused with `400 bad_modules`) → persist to `dashhome.json` as `board.modules` (the board file must be writable by the backend), `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/calendars` | `{"calendars": [{"id": "…", "label": "…"}]}` (a full-list replacement; an empty list restores "show every calendar visible to the credentials") → persist the Calendar module's configured calendars to `dashhome.json` (the board file must be writable by the backend); bad entries are refused with `400 bad_calendars`, `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/ha-embed` | `{"url_path": "…" \| null, "token_url": bool}` (both required; `url_path` takes any string — leading/trailing slashes are ignored — and an empty one is stored as `null` = the default dashboard) → persist the Home Assistant module's dashboard-embed settings to `dashhome.json` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503` when the board file is missing or not writable, `200 {board}` |

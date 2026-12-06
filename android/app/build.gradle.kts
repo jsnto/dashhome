@@ -94,8 +94,9 @@ android {
         getByName("test") {
             // The shared board-layout golden vectors
             // (frontend/test-fixtures/board-layout) ride the unit-test
-            // classpath: HABoardTilesTest reads the very files the Go
-            // suite asserts against.
+            // classpath: HABoardTilesTest reads ha-tiles.json — the file
+            // the Go suite also asserts (the fixtures' README owns the
+            // per-suite file split).
             resources.srcDir("../../frontend/test-fixtures")
         }
     }
