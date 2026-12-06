@@ -22,7 +22,7 @@ internal fun UpdatesSection(
     onSave: (String) -> Unit,
 ) {
     Text(
-        text = "How often the Hermes push panel polls the server.",
+        text = "How often the calendar widget re-fetches from the backend, and the Hermes push feed re-polls (5–3600 seconds).",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
