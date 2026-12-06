@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.jsnto.dashhome.api.DashApi
 import com.jsnto.dashhome.api.Modules
@@ -343,5 +344,26 @@ class ModuleSettingsTest {
         // The token is untouched: the save omits it (the server keeps
         // the stored token).
         assertFalse(body.has("token"))
+    }
+
+    @Test
+    fun `the updates save adopts the answer board's refresh interval`() {
+        // The web's parity: the save's answer board is adopted (the
+        // shell's cfg and the calendar widget's poll cadence pick up
+        // the new interval in place), not just the local field's text.
+        settings()
+        waitFor({  nodeWithTag("moduleRow-immich")  })
+        composeRule.onNodeWithText("Updates").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Seconds (5–3600)").performTextClearance()
+        composeRule.onNodeWithText("Seconds (5–3600)").performTextInput("5")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Save").performClick()
+        waitFor({  server.requestsTo("/api/config/refresh").isNotEmpty()  })
+        // The answer board is adopted: the shell's board holds the new
+        // interval (without the adoption it keeps the old 30).
+        waitFor({  board?.refreshSeconds == 5  })
+        composeRule.onNodeWithText("the calendar widget now refreshes every 5 seconds", substring = true)
+            .assertExists()
     }
 }

@@ -1,6 +1,7 @@
 package com.jsnto.dashhome.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -342,8 +343,9 @@ fun SettingsScreen(
                                 scope.launch {
                                     try {
                                         val saved = DashApi.setRefreshSeconds(v)
+                                        onSaved(saved, integrations)
                                         seconds = saved.refreshSeconds.toString()
-                                        secMsg = "Saved — the push feed now polls every ${saved.refreshSeconds} seconds."
+                                        secMsg = "Saved — the calendar widget now refreshes every ${saved.refreshSeconds} seconds."
                                     } catch (e: ApiException) {
                                         secMsg = if (e.detail.isNullOrBlank()) e.code else "${e.code} — ${e.detail}"
                                     } finally {
@@ -392,24 +394,15 @@ private fun ModuleRow(
     onToggle: (Boolean) -> Unit,
     testTag: String,
 ) {
-    val rowModifier = if (onClick != null) Modifier.fillMaxWidth().testTag(testTag) else Modifier.fillMaxWidth().testTag(testTag)
-    if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            tonalElevation = 1.dp,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = rowModifier,
-        ) {
-            ModuleRowContent(label = label, desc = desc, enabled = enabled, busy = busy, onToggle = onToggle, testTag = testTag)
-        }
-    } else {
-        Surface(
-            tonalElevation = 1.dp,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            modifier = rowModifier,
-        ) {
-            ModuleRowContent(label = label, desc = desc, enabled = enabled, busy = busy, onToggle = onToggle, testTag = testTag)
-        }
+    Surface(
+        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
+    ) {
+        ModuleRowContent(label = label, desc = desc, enabled = enabled, busy = busy, onToggle = onToggle, testTag = testTag)
     }
 }
 

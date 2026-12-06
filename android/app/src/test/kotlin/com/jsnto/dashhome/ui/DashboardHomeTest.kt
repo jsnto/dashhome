@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -286,6 +289,44 @@ class DashboardHomeTest {
 
 
     /** The current config from the fake server (the app's root fetch). */
+    @Test
+    fun `the calendar widget re-arms its poll cadence when the adopted board's interval changes`() {
+        // The settings save adopts its answer board (the shell's cfg);
+        // the widget's poll loop re-keys on the board's interval and
+        // polls at the new cadence (the web's refresh bus re-arming the
+        // widget in place).
+        var cfg by mutableStateOf<com.jsnto.dashhome.api.ApiConfig?>(null)
+        composeRule.setContent {
+            val c = cfg
+            if (c != null) {
+                DashboardHome(
+                    cfg = c,
+                    modules = modulesState("home_assistant", "hermes", "immich"),
+                    chat = chat,
+                    wide = false,
+                    onOpenModule = {},
+                )
+            }
+        }
+        cfg = runBlockingConfig()
+        composeRule.waitForIdle()
+        // The widget's first poll (the board's default 30 s interval).
+        waitFor({  server.requestsTo("/api/events").isNotEmpty()  })
+        assertEquals(1, server.requestsTo("/api/events").size)
+        // Adopt the saved interval (the save's answer board): 5 s.
+        cfg = cfg!!.copy(board = cfg!!.board.copy(refreshSeconds = 5))
+        composeRule.waitForIdle()
+        // 8 s of virtual time: the re-armed loop polls again at once
+        // (the re-arm) and once more at its 5 s tick - the old 30 s
+        // cadence would leave the poll count at one for 30 s.
+        repeat(80) {
+            composeRule.mainClock.advanceTimeBy(100)
+            composeRule.waitForIdle()
+            Thread.sleep(5)
+        }
+        assertEquals(3, server.requestsTo("/api/events").size)
+    }
+
     private fun runBlockingConfig(): com.jsnto.dashhome.api.ApiConfig {
         var cfg: com.jsnto.dashhome.api.ApiConfig? = null
         kotlinx.coroutines.runBlocking {

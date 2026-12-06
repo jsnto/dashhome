@@ -361,6 +361,33 @@ class ImmichDeckTest {
     }
 
     @Test
+    fun `a video prepared before the progression attach still reports ready`() {
+        // The element's metadata load is the hold's release: the
+        // prepared event posts to the main looper and can be processed
+        // before the deck's attach effect wires the callback - the READY
+        // is buffered and delivered at the attach (a video longer than
+        // the ready grace must not lose its release and be cut off).
+        val adapter = VideoViewAdapter("/api/immich/video/late")
+        adapter.onVideoPrepared(120_000)
+        val events = mutableListOf<DeckMediaEvent>()
+        adapter.attach { events.add(it) }
+        assertEquals(listOf(DeckMediaEvent.READY), events)
+        // The loaded duration is recorded (the video's natural end is
+        // measured from it: the interval is never armed for a video).
+        assertEquals(120.0, adapter.durationSeconds, 0.001)
+    }
+
+    @Test
+    fun `a video prepared after the progression attach reports ready through the callback`() {
+        val adapter = VideoViewAdapter("/api/immich/video/early")
+        val events = mutableListOf<DeckMediaEvent>()
+        adapter.attach { events.add(it) }
+        adapter.onVideoPrepared(90_000)
+        assertEquals(listOf(DeckMediaEvent.READY), events)
+        assertEquals(90.0, adapter.durationSeconds, 0.001)
+    }
+
+    @Test
     fun `an unconfigured module shows the settings note instead of the deck`() {
         deck(configured = false)
         composeRule.waitForIdle()

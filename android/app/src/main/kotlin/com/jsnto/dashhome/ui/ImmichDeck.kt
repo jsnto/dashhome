@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import com.jsnto.dashhome.ui.state.SlideshowBounds
 import com.jsnto.dashhome.ui.state.preloadTargets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
@@ -214,22 +216,32 @@ fun ImmichDeck(
     // delays, or corrupts the current slide; a stalled one degrades to
     // the on-demand fetch at activation).
     val deckKey = deck.joinToString("|") { it.id }
+    val scope = rememberCoroutineScope()
     // The head-fetched videos (the web's videosRef: the head fetch runs
     // once per slide; a failed head is retried on the next window).
     val videoHeads = remember { mutableSetOf<String>() }
+    // The in-flight preload fetches (the web's inflightRef: a cached or
+    // in-flight slide is not re-fetched; the fetches live on the deck's
+    // scope, so only the deck's unmount drops them).
+    val inflight = remember { mutableSetOf<String>() }
     LaunchedEffect(deckKey, index) {
         if (count < 2) return@LaunchedEffect
         val activeId = current?.id
         preloadTargets(deck, index).forEach { t ->
-            launch {
+            if (t.id in inflight) return@forEach
+            if (t.kind == "photo") {
+                if (cache.get(t.id) != null) return@forEach
+            } else if (t.id in videoHeads) {
+                return@forEach
+            }
+            inflight.add(t.id)
+            scope.launch {
                 try {
                     withTimeout(PRELOAD_TIMEOUT_MS.toLong()) {
                         if (t.kind == "photo") {
-                            if (cache.get(t.id) == null) {
-                                val bytes = DashApi.getBytes(t.url)
-                                cache.put(t.id, bytes, activeId)
-                            }
-                        } else if (t.id !in videoHeads) {
+                            val bytes = DashApi.getBytes(t.url)
+                            cache.put(t.id, bytes, activeId)
+                        } else {
                             DashApi.headFetch(t.url, PRELOAD_VIDEO_HEAD_BYTES)
                             videoHeads.add(t.id)
                         }
@@ -237,6 +249,8 @@ fun ImmichDeck(
                 } catch (e: Exception) {
                     // Degrade to the on-demand fetch; the current slide
                     // is never blocked by a preload.
+                } finally {
+                    inflight.remove(t.id)
                 }
             }
         }
@@ -384,7 +398,9 @@ private fun DeckPhotoMedia(
         } catch (e: Exception) {
             bitmap = null
         }
-        advance.setMediaReady(true)
+        if (coroutineContext.isActive) {
+            advance.setMediaReady(true)
+        }
     }
     Box(
         modifier = Modifier
@@ -596,6 +612,7 @@ class VideoViewAdapter(private val url: String) : DeckVideo {
     private var view: VideoView? = null
     private var callback: ((DeckMediaEvent) -> Unit)? = null
     private var preparedDuration = Double.NaN
+    private var prepared = false
     private var finished = false
 
     override val durationSeconds: Double
@@ -619,10 +636,7 @@ class VideoViewAdapter(private val url: String) : DeckVideo {
     override fun createView(context: Context): View? {
         val v = VideoView(context)
         view = v
-        v.setOnPreparedListener { mp ->
-            preparedDuration = mp.duration.toDouble() / 1000.0
-            callback?.invoke(DeckMediaEvent.READY)
-        }
+        v.setOnPreparedListener { mp -> onVideoPrepared(mp.duration) }
         v.setOnCompletionListener {
             finished = true
             callback?.invoke(DeckMediaEvent.ENDED)
@@ -638,8 +652,23 @@ class VideoViewAdapter(private val url: String) : DeckVideo {
         return v
     }
 
+    /** The element's metadata load (the VideoView's prepared event):
+     *  the hold's release - buffered as [prepared] when the progression
+     *  has not attached yet, and delivered by [attach]. */
+    fun onVideoPrepared(durationMs: Int) {
+        preparedDuration = durationMs.toDouble() / 1000.0
+        prepared = true
+        callback?.invoke(DeckMediaEvent.READY)
+    }
+
     override fun attach(onEvent: (DeckMediaEvent) -> Unit) {
         callback = onEvent
+        // A re-attach re-wires the prepared listener (the element's
+        // detach drops its listeners): the metadata load is the hold's
+        // release, and it must reach the progression whichever of the
+        // attach and the prepare comes first.
+        view?.setOnPreparedListener { mp -> onVideoPrepared(mp.duration) }
+        if (prepared) onEvent(DeckMediaEvent.READY)
         view?.start()
     }
 
