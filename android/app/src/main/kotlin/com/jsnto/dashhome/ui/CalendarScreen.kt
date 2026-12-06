@@ -394,13 +394,28 @@ private fun CalendarDetailPane(
         ) {
             when {
                 eventsErr != null -> ErrorNote(eventsErr)
-                key == null -> Note("Tap a day in the month grid to see its events here.")
+                key == null -> Note(
+                    text = "Tap a day in the month grid to see its events here.",
+                    // The pane is a card: the muted card ink (Note's
+                    // default is the page-ground tone).
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 else -> {
                     val events = byDay[key].orEmpty()
                     if (events.isEmpty()) {
-                        Note("No events.")
+                        Note(
+                            text = "No events.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
-                        events.forEach { e -> EventDetailRow(e, multi, order, zone) }
+                        // The pane is a card: the muted card ink for the
+                        // event rows.
+                        events.forEach {
+                            e -> EventDetailRow(
+                                e, multi, order, zone,
+                                muted = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -497,7 +512,14 @@ private fun DayDetail(
             Note("No events.")
             return@Column
         }
-        events.forEach { e -> EventDetailRow(e, multi, order, zone) }
+        // The phone-layout detail rides the page ground: the ground-dim
+        // muted tone for the event rows.
+        events.forEach {
+            e -> EventDetailRow(
+                e, multi, order, zone,
+                muted = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            )
+        }
     }
 }
 
@@ -507,6 +529,7 @@ private fun EventDetailRow(
     multi: Boolean,
     order: List<String>,
     zone: ZoneId,
+    muted: Color,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -529,13 +552,13 @@ private fun EventDetailRow(
             text = "${MonthGrid.fmtWhen(e, zone)}$endSide" +
                 if (e.location.isNullOrBlank()) "" else " @ ${e.location}",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = muted,
         )
         if (!e.description.isNullOrBlank()) {
             Text(
                 text = e.description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = muted,
             )
         }
     }

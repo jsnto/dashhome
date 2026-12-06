@@ -115,14 +115,25 @@ class CalendarInteractionsTest {
         composeRule.onNodeWithText("Summary").assertIsSelected()
 
         // A user-tab tap selects that user's calendar: the pill moves and
-        // the refetch is filtered to that calendar's id (not null).
+        // the refetch is filtered to that calendar's id (not null) - assert
+        // the fake API actually received the parameter.
         composeRule.onNodeWithText("Jason").performClick()
         composeRule.waitUntil(10_000) { server.eventCalendars.lastOrNull() == "cal-jason" }
-        composeRule.waitForIdle()
+        // Wait until the filtered events are actually rendered: Jason's
+        // chips present and Zoe's gone. (waitForIdle alone does not wait
+        // for the network round-trip, and the loading and summary windows
+        // both vacuously satisfy a single-side assertion.)
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("Recycle Day", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Piano Lesson", substring = true).fetchSemanticsNodes().isEmpty()
+        }
         composeRule.onNodeWithText("Jason").assertIsSelected()
         composeRule.onNodeWithText("Summary").assertIsNotSelected()
         // Jason's events stay in the grid; Zoe's are filtered out.
-        composeRule.onAllNodesWithText("Recycle Day", substring = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(
+            "Jason's filtered refetch must keep Jason's events in the grid",
+            composeRule.onAllNodesWithText("Recycle Day", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
         composeRule.onAllNodesWithText("Piano Lesson", substring = true).assertCountEquals(0)
     }
 

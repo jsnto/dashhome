@@ -28,7 +28,10 @@ import com.jsnto.dashhome.ui.theme.ChipInk
 fun Note(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    // The default: the ground-dim tone (the web's ground-mut) - the
+    // note's instances sit on the page ground. Card-context notes pass
+    // their card tone explicitly.
+    color: Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
 ) {
     Text(
         text = text,
@@ -126,7 +129,8 @@ fun CalendarLabelChip(label: String, background: Color, modifier: Modifier = Mod
 @Composable
 fun LoadingRow(modifier: Modifier = Modifier) {
     Box(modifier = modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The loading row rides the page ground: the ground-dim tone.
+        Text("Loading…", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
     }
 }
 

@@ -114,17 +114,12 @@ class FakeDashServer {
      *  real GET /api/events behavior for a non-blank calendar param). */
     private fun filterEvents(events: String, calendar: String): String {
         val arr = org.json.JSONArray(events)
-        val kept = StringBuilder()
-        var first = true
+        val kept = mutableListOf<String>()
         for (i in 0 until arr.length()) {
             val ev = arr.getJSONObject(i)
-            if (ev.optString("calendar_id") == calendar) {
-                if (!first) kept.append(", ")
-                kept.append(ev.toString())
-                first = false
-            }
+            if (ev.optString("calendar_id") == calendar) kept.add(ev.toString())
         }
-        return kept.toString()
+        return kept.joinToString(", ", "[", "]")
     }
 
     /** The last request body for [path], if any. */

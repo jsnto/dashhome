@@ -198,7 +198,8 @@ private fun HomeClock() {
         Text(
             text = local.format(dateFmt),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // The clock rides the page ground: the ground-dim tone.
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
         // The time, big; the seconds, small beside it (a plain Row:
         // this Compose has no Baseline alignment, so the seconds sit
@@ -208,7 +209,7 @@ private fun HomeClock() {
             Text(
                 text = ":${local.format(secFmt)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
         }
     }
@@ -331,8 +332,16 @@ private fun CalendarWidgetBody(refreshSeconds: Int) {
 
     when {
         err != null -> ErrorNote(err!!, modifier = Modifier.padding(vertical = 4.dp))
-        loading -> Note(text = "Loading events…", modifier = Modifier.padding(vertical = 4.dp))
-        next.isEmpty() -> Note(text = "No upcoming events.", modifier = Modifier.padding(vertical = 4.dp))
+        loading -> Note(
+            text = "Loading events…",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        next.isEmpty() -> Note(
+            text = "No upcoming events.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
         else -> {
             next.forEach { e ->
                 Row(
@@ -390,13 +399,17 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
     var toggleErr by remember { mutableStateOf<ApiException?>(null) }
 
     when {
+        // The widget bodies sit inside the home's cards: the muted
+        // card ink (Note's default is the page-ground tone).
         !haOk -> Note(
             text = "Home Assistant is not configured. Set the Home Assistant URL and token in " +
                 "the module's Connection settings (Settings → Modules → Home Assistant).",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 4.dp),
         )
         tiles.isEmpty() -> Note(
             text = "No Home Assistant tiles yet — add some in Settings → Modules.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 4.dp),
         )
         else -> {
@@ -460,7 +473,11 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
 private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
     val tail = chat.messages.takeLast(3)
     if (tail.isEmpty()) {
-        Note(text = "No conversation yet — ask Hermes anything.", modifier = Modifier.padding(vertical = 4.dp))
+        Note(
+            text = "No conversation yet — ask Hermes anything.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
     } else {
         tail.forEach { m ->
             Row(

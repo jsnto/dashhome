@@ -420,7 +420,8 @@ fun PushPane(configured: Boolean) {
                 Text(
                     text = PushFeed.metaLine(s, latest = isLatest),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // The feed rides the page ground: the ground-dim tone.
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 )
                 MarkdownText(markdown = s.markdown)
             }

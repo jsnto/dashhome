@@ -132,6 +132,9 @@ fun HATileView(
             Note(
                 text = "Home Assistant is not configured. Set the Home Assistant URL and token in the module's Connection settings (Settings → Modules → Home Assistant).",
                 modifier = Modifier.padding(top = 8.dp),
+                // The tile is a card: the muted card ink (Note's default
+                // is the ground tone, for the page-ground instances).
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Note(

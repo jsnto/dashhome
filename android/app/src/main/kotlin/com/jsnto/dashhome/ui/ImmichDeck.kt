@@ -333,7 +333,9 @@ private fun ArrowButton(direction: String, onClick: () -> Unit) {
         Icon(
             imageVector = icon,
             contentDescription = desc,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            // The arrows float over the stage (the page ground): the
+            // ground-dim tone.
+            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
 }
@@ -487,7 +489,8 @@ private fun DeckVideoMedia(
             ) {
                 Text(
                     text = slide.createdAt?.let { "Video from $it" } ?: "Video",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // The placeholder rides the stage (the page ground).
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -579,7 +582,8 @@ private fun DeckCaption(
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // The caption rides the page ground: the ground-dim tone.
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                 modifier = Modifier.weight(1f),
             )
         } ?: Spacer(Modifier.weight(1f))
@@ -596,7 +600,7 @@ private fun DeckCaption(
         Text(
             text = "${index % count + 1} / $count",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(end = 8.dp).testTag("deckCount"),
         )
         TextButton(onClick = onReload, modifier = Modifier.testTag("deckReload")) {
