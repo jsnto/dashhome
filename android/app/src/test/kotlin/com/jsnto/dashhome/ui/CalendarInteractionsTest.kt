@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.jsnto.dashhome.api.DashApi
@@ -52,8 +53,10 @@ class CalendarInteractionsTest {
     /**
      * Two distinct days in 10..20 of the current month, neither today:
      * mid-month days never fall in the grid's adjacent-month padding
-     * (so their day-number cells are unique) and stay inside the
-     * displayed month.
+     * and stay inside the displayed month. The test addresses their
+     * cells by day key - the day-number text alone collides with the
+     * grid's trailing out-of-month cells (the 42-cell grid prints the
+     * next month's 1..N in its padding).
      */
     private fun targetDays(): Pair<LocalDate, LocalDate> {
         val today = LocalDate.now(zone)
@@ -156,7 +159,7 @@ class CalendarInteractionsTest {
 
         // A day-cell tap selects the day: the detail pane shows its
         // events (the web's selected-day toggle).
-        composeRule.onNodeWithText(d1.dayOfMonth.toString()).performClick()
+        composeRule.onNodeWithTag("dayCell-${MonthGrid.dayKey(d1)}").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText(d1Title).fetchSemanticsNodes().isNotEmpty()
         }
@@ -166,7 +169,7 @@ class CalendarInteractionsTest {
 
         // Re-tapping the same day deselects it (the web's
         // setSelected(k === selected ? null : k)).
-        composeRule.onNodeWithText(d1.dayOfMonth.toString()).performClick()
+        composeRule.onNodeWithTag("dayCell-${MonthGrid.dayKey(d1)}").performClick()
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("Tap a day in the month grid to see its events here.")
                 .fetchSemanticsNodes().isNotEmpty()

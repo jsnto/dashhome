@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -448,6 +449,10 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
                                 }
                             },
                             enabled = entity != null,
+                            // The widget's card is a cream card: the
+                            // card's accent ink (the web's --accent-ink),
+                            // not the ground's accent.
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
                             modifier = Modifier.testTag("widgetHaToggle-${tile.id}"),
                         ) {
                             Text(if (entity?.state == "on") "Off" else "On")
@@ -505,7 +510,13 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
             }
         }
     }
-    TextButton(onClick = onAsk, modifier = Modifier.testTag("widgetHermesAsk")) {
+    TextButton(
+        onClick = onAsk,
+        // The widget's card is a cream card: the card's accent ink (the
+        // web's --accent-ink), not the ground's accent.
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
+        modifier = Modifier.testTag("widgetHermesAsk"),
+    ) {
         Text("Ask Hermes")
     }
 }

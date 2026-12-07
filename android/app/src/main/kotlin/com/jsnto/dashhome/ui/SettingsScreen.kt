@@ -399,8 +399,9 @@ private fun ModuleRow(
     Surface(
         tonalElevation = 0.dp,
         // The web's .module row: its full card tint (the web's
-        // --bg-card-2, which the app carries as the card's
-        // surfaceVariant) with the card's ink.
+        // --bg-card-2, mapped to the card's carried tint - the
+        // app's surfaceVariant, the web's --bg-card) with the
+        // card's ink.
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()

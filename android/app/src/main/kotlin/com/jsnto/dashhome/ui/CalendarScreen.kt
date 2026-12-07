@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.jsnto.dashhome.api.ApiEvent
@@ -463,7 +464,8 @@ private fun DayCell(
             selected,
         )
             .clickable(onClick = onClick)
-            .padding(3.dp),
+            .padding(3.dp)
+            .testTag("dayCell-${MonthGrid.dayKey(date)}"),
     ) {
         Text(
             text = date.dayOfMonth.toString(),

@@ -21,8 +21,8 @@ import com.jsnto.dashhome.ui.theme.ChipInk
 
 /**
  * The web's `<Note>`: a one-line setup/error note with an optional code
- * prefix. [color] defaults to the surface-variant tone; error notes use
- * the error color.
+ * prefix. [color] defaults to the ground-dim tone (the web's ground-mut);
+ * error notes use the error color.
  */
 @Composable
 fun Note(

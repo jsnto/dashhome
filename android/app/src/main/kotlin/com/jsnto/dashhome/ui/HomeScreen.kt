@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +92,13 @@ fun HomeScreen(
                 Spacer(Modifier.weight(1f))
             }
             if (url != null && err == null) {
-                TextButton(onClick = { openInBrowser(context, url!!) }) {
+                TextButton(
+                    onClick = { openInBrowser(context, url!!) },
+                    // The embed rides the HA page's card: the card's
+                    // accent ink (the web's --accent-ink), not the
+                    // ground's accent.
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
+                ) {
                     Icon(
                         imageVector = Icons.Filled.OpenInNew,
                         contentDescription = "Open in browser",
