@@ -65,7 +65,7 @@ type GoogleAPI interface {
 // resolve on use, so a settings change takes effect without a restart).
 type ImmichClient interface {
 	Albums(ctx context.Context) ([]immich.Album, error)
-	Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error)
+	Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, immich.Dropped, error)
 	Image(ctx context.Context, id string) (string, []byte, error)
 	ImagePreview(ctx context.Context, id string) (string, []byte, error)
 	DownloadOriginal(ctx context.Context, id string) (string, *os.File, error)
@@ -1070,10 +1070,14 @@ type apiImmichSlide struct {
 // module's videos setting is on (the default), its videos, mixed in
 // file-creation order and capped by the deck limit. Each slide's URL is
 // the backend's image or video route for the slide's kind (the slides
-// stream through the dashboard, not cross-origin from the server). Same
-// guards as the other module endpoints: 503 when the module is not
-// configured, 502 when the Immich server is unreachable or fails the
-// request.
+// stream through the dashboard, not cross-origin from the server). The
+// answer also carries the source's assets the deck dropped because the
+// browser cannot present them (dropped: the per-kind counts — the
+// honest empty-deck message's signal: an empty deck with a non-zero
+// count is a source with photos or videos, none the viewer can show,
+// not an empty source). Same guards as the other module endpoints: 503
+// when the module is not configured, 502 when the Immich server is
+// unreachable or fails the request.
 func (s *Server) immichSlideshow(c *gin.Context) {
 	if s.immich == nil || !s.cfg.ImmichConfigured() {
 		fail(c, http.StatusServiceUnavailable, "immich_not_configured",
@@ -1085,7 +1089,7 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 	// videos setting is on (the default: on — a stored false is a
 	// deliberate off).
 	videos := set.VideosEnabled()
-	slides, err := s.immich.Slides(c.Request.Context(), set.AlbumID, immich.SlideshowLimit, videos)
+	slides, dropped, err := s.immich.Slides(c.Request.Context(), set.AlbumID, immich.SlideshowLimit, videos)
 	if err != nil {
 		fail(c, http.StatusBadGateway, "immich_unavailable", err.Error())
 		return
@@ -1103,7 +1107,10 @@ func (s *Server) immichSlideshow(c *gin.Context) {
 			CreatedAt: sl.CreatedAt,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"slides": out})
+	c.JSON(http.StatusOK, gin.H{
+		"slides":  out,
+		"dropped": dropped,
+	})
 }
 
 // immichImage streams one photo slide's image from the Immich server:

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, api, type ImmichSlide } from '../api'
+import { ApiError, api, type ImmichDropped, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
-import { slideshowOrder } from '../utils'
+import { emptyDeckNote, slideshowOrder } from '../utils'
 import { useSlideshowAdvance } from '../useSlideshowAdvance'
 import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
@@ -34,6 +34,10 @@ export default function ImmichWidget({
   onOpenImmich: () => void
 }) {
   const [slides, setSlides] = useState<ImmichSlide[] | null>(null)
+  // The deck's dropped counts (the source's assets the browser cannot
+  // present — the honest empty-deck message's signal): set with the
+  // deck, null while loading.
+  const [dropped, setDropped] = useState<ImmichDropped | null>(null)
   const [err, setErr] = useState<ApiError | null>(null)
   const [index, setIndex] = useState(0)
   // The current slide's media has decoded (the photo loaded, or the
@@ -52,8 +56,9 @@ export default function ImmichWidget({
     setErr(null)
     api
       .getImmichSlides()
-      .then((s) => {
-        setSlides(s)
+      .then((b) => {
+        setSlides(b.slides)
+        setDropped(b.dropped)
         setIndex(0)
       })
       .catch((e: unknown) => {
@@ -125,9 +130,12 @@ export default function ImmichWidget({
         slides === null ? (
           <p className="note">Loading your photos…</p>
         ) : (
+          // The empty deck's note: the honest message when the
+          // source's assets are all undecodable in the browser (the
+          // deck's dropped counts), the generic "No … yet" when the
+          // source has nothing at all.
           <p className="note">
-            No {settings.videos ? 'photos or videos' : 'images'} in the{' '}
-            {sourceName} yet.
+            {emptyDeckNote(sourceName, settings.videos, dropped)}
           </p>
         )
       ) : (

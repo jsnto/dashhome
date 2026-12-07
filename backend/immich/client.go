@@ -85,6 +85,26 @@ type Slide struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
+// Dropped is the source's assets the deck drops because the browser
+// cannot present them: the image gate's undecodable originals (a TIFF,
+// a camera RAW, a live photo's video part — see presentableMime) and,
+// when the deck includes videos, the video gate's unplayable VIDEO
+// assets (see playableVideoOriginal). They are the honest empty-deck
+// message's signal — a source with assets but no slides is not empty,
+// it has content the viewer cannot show (the board's "No images yet" is
+// the lie they prevent). The counts cover the whole fetched window
+// (every dropped asset the search returned, capped or not — exact when
+// the deck is empty, the only case the board reads them).
+type Dropped struct {
+	// Photos: the image assets the image gate dropped (the
+	// undecodable originals).
+	Photos int `json:"photos"`
+	// Videos: the VIDEO assets the video gate dropped (counted only
+	// when the deck includes videos — with videos off the deck is
+	// photos only, and the source's videos are not the deck's gap).
+	Videos int `json:"videos"`
+}
+
 // ClientSettings is the effective Immich server the client talks to:
 // the base URL and the optional API key.
 type ClientSettings struct {
@@ -621,14 +641,17 @@ func (c *Client) Albums(ctx context.Context) ([]Album, error) {
 // ordered by file-creation date, newest first. When includeVideos, the
 // source's video assets ride the deck alongside its photos (mixed in
 // file-creation order — the same source, the same key and API path);
-// otherwise the deck is photos only.
-func (c *Client) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]Slide, error) {
+// otherwise the deck is photos only. It also returns the source's
+// assets the deck drops because the browser cannot present them (the
+// deck's dropped counts — the honest empty-deck message's signal,
+// see Dropped).
+func (c *Client) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]Slide, Dropped, error) {
 	if limit <= 0 {
 		limit = SlideshowLimit
 	}
 	u, err := c.base()
 	if err != nil {
-		return nil, err
+		return nil, Dropped{}, err
 	}
 	return c.searchSlides(ctx, u, strings.TrimSpace(albumID), limit, includeVideos)
 }
@@ -655,7 +678,7 @@ type rawAsset struct {
 // (the running server 400s the old dual-send), while buildSlides re-
 // orders and caps the response client-side. The response's assets arrive
 // paged under assets.items, and the client orders and caps.
-func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int, includeVideos bool) ([]Slide, error) {
+func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string, limit int, includeVideos bool) ([]Slide, Dropped, error) {
 	u := *base
 	u.Path += "/search/metadata"
 	size := limit
@@ -676,7 +699,7 @@ func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string
 		} `json:"assets"`
 	}
 	if err := c.requestJSON(ctx, http.MethodPost, &u, body, &raw); err != nil {
-		return nil, err
+		return nil, Dropped{}, err
 	}
 	return c.buildSlides(limit, raw.Assets.Items, includeVideos)
 }
@@ -687,13 +710,18 @@ func (c *Client) searchSlides(ctx context.Context, base *url.URL, albumID string
 // file-creation date (assets without a date keep their server order,
 // after the dated ones). The slide's ID and kind address the image or
 // video endpoint the backend's routes stream through; the browser-facing
-// URL is assembled by the API layer.
-func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) ([]Slide, error) {
+// URL is assembled by the API layer. The gate's drops count in the
+// returned Dropped (the whole fetched window — the loop scans every
+// asset, the cap only stops adding slides — so an empty deck with a
+// non-zero count is the source's undecodable content, not an empty
+// source; the board's honest empty-deck message reads it).
+func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) ([]Slide, Dropped, error) {
 	sort.SliceStable(assets, func(i, j int) bool {
 		a, b := assets[i].FileCreatedAt, assets[j].FileCreatedAt
 		return a != nil && (b == nil || a.After(*b))
 	})
 	out := make([]Slide, 0, limit)
+	var dropped Dropped
 	for _, a := range assets {
 		kind := ""
 		switch {
@@ -708,6 +736,8 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 			// would reach the viewer as a broken image there.
 			if presentableOriginal(a.OriginalMimeType) {
 				kind = SlideKindPhoto
+			} else {
+				dropped.Photos++
 			}
 		case includeVideos && isVideoType(a.Type):
 			// The video route presents the version the module's media
@@ -721,6 +751,8 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 			// original is not a video cannot play).
 			if playableVideoOriginal(a.OriginalMimeType) {
 				kind = SlideKindVideo
+			} else {
+				dropped.Videos++
 			}
 		}
 		if kind == "" {
@@ -735,12 +767,11 @@ func (c *Client) buildSlides(limit int, assets []rawAsset, includeVideos bool) (
 			t := *a.FileCreatedAt
 			s.CreatedAt = &t
 		}
-		out = append(out, s)
-		if len(out) == limit {
-			break
+		if len(out) < limit {
+			out = append(out, s)
 		}
 	}
-	return out, nil
+	return out, dropped, nil
 }
 
 // playableVideoOriginal reports whether a VIDEO asset's original is a

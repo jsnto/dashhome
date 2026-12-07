@@ -139,6 +139,28 @@ export function slideshowOrder<T>(
   return deck
 }
 
+/**
+ * The empty deck's note (the module's page and dashboard-home widget
+ * share it): when the deck is empty, the honest message if the source's
+ * assets are all undecodable in the browser (the deck's dropped counts
+ * — the source has photos or videos, none the viewer can show), the
+ * generic "No … yet" when the source has nothing at all.
+ */
+export function emptyDeckNote(
+  sourceName: string,
+  videos: boolean,
+  dropped: { photos: number; videos: number } | null,
+): string {
+  const p = dropped?.photos ?? 0
+  const v = dropped?.videos ?? 0
+  if (p > 0 && v > 0) {
+    return `The ${sourceName} has photos and videos, but none in a format your browser can show.`
+  }
+  if (p > 0) return `The ${sourceName} has photos, but none in a format your browser can show.`
+  if (v > 0) return `The ${sourceName} has videos, but none in a format your browser can show.`
+  return `No ${videos ? 'photos or videos' : 'images'} in the ${sourceName} yet.`
+}
+
 // --- The slideshow's forward preload -----------------------------------
 
 /** The preload's forward window: the number of upcoming slides the
