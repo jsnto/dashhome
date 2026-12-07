@@ -494,7 +494,10 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
                 Text(
                     text = if (m.role == ChatState.Role.USER) "You" else "Hermes",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    // The widget's card is a cream card: the card's
+                    // accent ink (the web's --accent-ink), not the
+                    // ground's accent.
+                    color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(end = 8.dp),
                 )
                 Text(
