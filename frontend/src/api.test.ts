@@ -418,13 +418,14 @@ describe('api.getImmichAlbums', () => {
 })
 
 describe('api.getImmichSlides', () => {
-  it('GETs /api/immich/slideshow and returns the slide list', async () => {
+  it('GETs /api/immich/slideshow and returns the deck and the dropped counts', async () => {
     const slides = [
       { id: '1', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
       { id: '2', url: '/api/immich/image/2' },
     ]
+    const dropped = { photos: 3, videos: 0 }
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ slides }), {
+      new Response(JSON.stringify({ slides, dropped }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -432,7 +433,7 @@ describe('api.getImmichSlides', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const got = await api.getImmichSlides()
-    expect(got).toEqual(slides)
+    expect(got).toEqual({ slides, dropped })
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/immich/slideshow')
   })

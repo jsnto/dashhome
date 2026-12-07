@@ -149,6 +149,7 @@ const fetchStub =
             { id: 's1', kind: 'photo', url: '/api/immich/image/s1' },
             { id: 's2', kind: 'photo', url: '/api/immich/image/s2' },
           ],
+          dropped: { photos: 0, videos: 0 },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       )

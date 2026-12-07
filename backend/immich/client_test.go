@@ -216,7 +216,7 @@ func TestSlidesAlbum(t *testing.T) {
 			{"id": "img-3", "type": "IMAGE", "fileCreatedAt": "2024-06-04T09:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "a1", 4, false)
+	slides, dropped, err := m.client.Slides(context.Background(), "a1", 4, false)
 	if err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
@@ -258,6 +258,12 @@ func TestSlidesAlbum(t *testing.T) {
 	if slides[3].ID != "img-2" || slides[3].CreatedAt != nil {
 		t.Errorf("slides[3] = %+v, want img-2 without a date", slides[3])
 	}
+	// No original mime types in the fixture: nothing the gates drop
+	// (the VIDEO asset is not a candidate with videos off — its
+	// unshownness is the setting, not a drop).
+	if dropped != (Dropped{}) {
+		t.Errorf("dropped = %+v, want none (no undecodable originals)", dropped)
+	}
 }
 
 func TestSlidesLibrary(t *testing.T) {
@@ -271,7 +277,7 @@ func TestSlidesLibrary(t *testing.T) {
 			{"id": "alb-1", "type": "IMAGE", "fileCreatedAt": "2024-06-05T10:00:00.000Z"},
 		},
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0, false)
+	slides, dropped, err := m.client.Slides(context.Background(), "", 0, false)
 	if err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
@@ -312,6 +318,12 @@ func TestSlidesLibrary(t *testing.T) {
 	if slides[1].ID != "img-10" || slides[1].CreatedAt != nil {
 		t.Errorf("slides[1] = %+v, want img-10 without a date", slides[1])
 	}
+	// No original mime types in the fixture: nothing the image gate
+	// drops (the VIDEO asset is not a candidate with videos off — its
+	// unshownness is the setting, not a drop).
+	if dropped != (Dropped{}) {
+		t.Errorf("dropped = %+v, want none (no undecodable originals)", dropped)
+	}
 }
 
 // assertNoDeprecatedSearchFields checks the wire-level record of the last
@@ -347,7 +359,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 	)
 
 	// Whole library (the source=all slideshow): orderBy + size only.
-	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
+	if _, _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	libBody, _ := json.Marshal(m.searchRawBody)
@@ -362,7 +374,7 @@ func TestSearchBodyNoDeprecatedFields(t *testing.T) {
 
 	// One album (the source=album slideshow): the modern filter object,
 	// no flat albumIds alongside it.
-	if _, err := m.client.Slides(context.Background(), "a1", 10, false); err != nil {
+	if _, _, err := m.client.Slides(context.Background(), "a1", 10, false); err != nil {
 		t.Fatalf("Slides (album): %v", err)
 	}
 	albumBody, _ := json.Marshal(m.searchRawBody)
@@ -403,10 +415,10 @@ func TestBasePathMount(t *testing.T) {
 	if _, err := c.Albums(context.Background()); err != nil {
 		t.Fatalf("Albums (mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "a1", 5, false); err != nil {
+	if _, _, err := c.Slides(context.Background(), "a1", 5, false); err != nil {
 		t.Fatalf("Slides (album, mounted base): %v", err)
 	}
-	if _, err := c.Slides(context.Background(), "", 5, false); err != nil {
+	if _, _, err := c.Slides(context.Background(), "", 5, false); err != nil {
 		t.Fatalf("Slides (library, mounted base): %v", err)
 	}
 	if _, _, err := c.Image(context.Background(), "i1"); err != nil {
@@ -463,7 +475,7 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 		},
 		nil,
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0, false)
+	slides, dropped, err := m.client.Slides(context.Background(), "", 0, false)
 	if err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
@@ -485,10 +497,73 @@ func TestSlidesDropsUndecodableOriginals(t *testing.T) {
 			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
 		}
 	}
+	// The gate's drops count (the honest empty-deck message's signal):
+	// the TIFF, the camera RAW, and the live photo's video part. The
+	// VIDEO asset is not counted with videos off (the deck is photos
+	// only — the source's videos are not the deck's gap).
+	if dropped != (Dropped{Photos: 3, Videos: 0}) {
+		t.Errorf("dropped = %+v, want {photos:3 videos:0} (the undecodable originals)", dropped)
+	}
 	for _, s := range slides {
 		if s.Kind != SlideKindPhoto {
 			t.Errorf("slide %s kind = %q, want %q (videos off: the deck is photos only)", s.ID, s.Kind, SlideKindPhoto)
 		}
+	}
+}
+
+// TestSlidesEmptyDeckCarriesTheUndecodableCount pins the honest
+// empty-deck message's signal at the client: a source whose assets are
+// all undecodable in the browser yields an EMPTY deck with a non-zero
+// dropped count (the source has photos — none the viewer can show — not
+// no photos at all); a genuinely empty source stays empty in both.
+func TestSlidesEmptyDeckCarriesTheUndecodableCount(t *testing.T) {
+	m := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "tiff-1", "type": "IMAGE", "originalMimeType": "image/tiff", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "raw-1", "type": "IMAGE", "originalMimeType": "image/x-panasonic-raw", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+			{"id": "live-vid", "type": "LIVE_PHOTO", "originalMimeType": "video/mp4", "fileCreatedAt": "2024-05-31T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, dropped, err := m.client.Slides(context.Background(), "", 0, false)
+	if err != nil {
+		t.Fatalf("Slides (library): %v", err)
+	}
+	if len(slides) != 0 {
+		t.Errorf("slides = %+v, want none (every original is undecodable)", slides)
+	}
+	if dropped != (Dropped{Photos: 3, Videos: 0}) {
+		t.Errorf("dropped = %+v, want {photos:3 videos:0} (the source has photos, none the viewer can show)", dropped)
+	}
+
+	// Videos on: an unplayable VIDEO original rides its own count.
+	m2 := newMockImmich(t, "", nil,
+		[]map[string]any{
+			{"id": "tiff-1", "type": "IMAGE", "originalMimeType": "image/tiff", "fileCreatedAt": "2024-06-02T09:00:00.000Z"},
+			{"id": "vid-anomaly", "type": "VIDEO", "originalMimeType": "image/jpeg", "fileCreatedAt": "2024-06-01T09:00:00.000Z"},
+		},
+		nil,
+	)
+	slides, dropped, err = m2.client.Slides(context.Background(), "", 0, true)
+	if err != nil {
+		t.Fatalf("Slides (videos on): %v", err)
+	}
+	if len(slides) != 0 {
+		t.Errorf("slides = %+v, want none", slides)
+	}
+	if dropped != (Dropped{Photos: 1, Videos: 1}) {
+		t.Errorf("dropped = %+v, want {photos:1 videos:1}", dropped)
+	}
+
+	// A genuinely empty source: no slides and no drops (the generic
+	// "No images yet" case the message must not shadow).
+	m3 := newMockImmich(t, "", nil, []map[string]any{}, nil)
+	slides, dropped, err = m3.client.Slides(context.Background(), "", 0, true)
+	if err != nil {
+		t.Fatalf("Slides (empty source): %v", err)
+	}
+	if len(slides) != 0 || dropped != (Dropped{}) {
+		t.Errorf("empty source: slides = %+v, dropped = %+v, want none in both", slides, dropped)
 	}
 }
 
@@ -513,7 +588,7 @@ func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
 		},
 		nil,
 	)
-	slides, err := m.client.Slides(context.Background(), "", 0, true)
+	slides, dropped, err := m.client.Slides(context.Background(), "", 0, true)
 	if err != nil {
 		t.Fatalf("Slides (videos on): %v", err)
 	}
@@ -536,6 +611,11 @@ func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
 			t.Errorf("slide %d = %q, want %q (deck = %v)", i, got[i], want[i], got)
 		}
 	}
+	// The gate's drops count: the live photo's video part (the image
+	// gate) and the non-video VIDEO original (the video gate).
+	if dropped != (Dropped{Photos: 1, Videos: 1}) {
+		t.Errorf("dropped = %+v, want {photos:1 videos:1} (the undecodable originals)", dropped)
+	}
 
 	// With the limit, the deck caps at limit slides (photos and videos
 	// together, newest first).
@@ -547,7 +627,7 @@ func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
 		},
 		nil,
 	)
-	capped, err := m2.client.Slides(context.Background(), "", 2, true)
+	capped, dropped, err := m2.client.Slides(context.Background(), "", 2, true)
 	if err != nil {
 		t.Fatalf("Slides (limit 2, videos on): %v", err)
 	}
@@ -558,10 +638,15 @@ func TestSlidesMixesVideosWhenEnabled(t *testing.T) {
 	if len(cgot) != 2 || cgot[0] != "v2" || cgot[1] != "p2" {
 		t.Errorf("capped deck = %v, want [v2 p2] (the cap counts photos and videos)", cgot)
 	}
+	// The cap does not blind the drop count (the loop scans every
+	// asset; here every original is presentable, so the count is zero).
+	if dropped != (Dropped{}) {
+		t.Errorf("capped deck dropped = %+v, want none (every original is presentable)", dropped)
+	}
 }
 
 func TestSlidesBaseValidation(t *testing.T) {
-	if _, err := NewClient("not a url", "").Slides(context.Background(), "", 10, false); err == nil {
+	if _, _, err := NewClient("not a url", "").Slides(context.Background(), "", 10, false); err == nil {
 		t.Error("Slides: want an error for a bad base URL, got nil")
 	}
 }
@@ -581,7 +666,7 @@ func TestAPIKeyHeader(t *testing.T) {
 	if m.albumsAPIKey != "secret-key" {
 		t.Errorf("albums request X-Api-Key = %q, want the settings key", m.albumsAPIKey)
 	}
-	if _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
+	if _, _, err := m.client.Slides(context.Background(), "", 10, false); err != nil {
 		t.Fatalf("Slides (library): %v", err)
 	}
 	if m.searchAPIKey != "secret-key" {

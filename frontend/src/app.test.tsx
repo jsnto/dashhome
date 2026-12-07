@@ -63,6 +63,7 @@ function stubServer(opts: {
   modules?: Record<string, unknown> | null
   events?: ApiEvent[]
   haEntities?: HAEntity[]
+  immichSlides?: { slides: unknown[]; dropped: { photos: number; videos: number } }
 } = {}) {
   const board: ApiBoard = {
     ha_entities: [],
@@ -150,12 +151,14 @@ function stubServer(opts: {
       if (!integrationsEff.immich) {
         return json({ error: 'immich_not_configured', detail: 'set the Immich server address' }, 503)
       }
+      if (opts.immichSlides) return json(opts.immichSlides)
       return json({
         slides: [
           { id: '1', kind: 'photo', url: '/api/immich/image/1', created_at: '2024-06-01T10:00:00Z' },
           { id: '2', kind: 'photo', url: '/api/immich/image/2' },
           { id: 'v1', kind: 'video', url: '/api/immich/video/v1', created_at: '2024-06-03T10:00:00Z' },
         ],
+        dropped: { photos: 0, videos: 0 },
       })
     }
     if (url === '/api/immich/albums') {
@@ -280,6 +283,26 @@ describe('dashboard home: the widget cards are the shortcuts to the module pages
     )
     await screen.findByText(/Immich is not configured/)
     expect(document.querySelector('.home-time')).toBeNull()
+  })
+
+  it('the slideshow card says so when the source has photos the browser cannot show', async () => {
+    stubServer({
+      integrations: { immich: true },
+      modules: { immich: { enabled: true, widgets: { slideshow: true } } },
+      immichSlides: { slides: [], dropped: { photos: 2, videos: 0 } },
+    })
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // The board's card (the dashboard home's empty state): the honest
+    // message, not the generic "No images yet" (the source has photos,
+    // none in a format the browser can show).
+    const card = screen.getByRole('link', { name: 'Open the Immich page' })
+    await screen.findByText(
+      'The library has photos, but none in a format your browser can show.',
+    )
+    expect(within(card).getByText(/has photos, but none/)).toBeTruthy()
+    expect(screen.queryByText(/No photos or videos in the library yet/)).toBeNull()
   })
 
   it('keyboard-activates from the card, and the inner controls keep their own actions', async () => {
@@ -496,6 +519,52 @@ describe('Immich: the slideshow page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
     await screen.findByText(/Immich is not configured/)
+    expect(document.querySelector('.slideshow-img')).toBeNull()
+  })
+
+  it('says so when the source has photos the browser cannot show (the honest empty deck)', async () => {
+    const { board } = stubServer({
+      integrations: { immich: true },
+      immichSlides: { slides: [], dropped: { photos: 2, videos: 0 } },
+    })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // The deck is empty, but the source is not: the note says the
+    // source has photos, none in a format the browser can show — not
+    // the generic "No images yet" (which would be a lie).
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText(
+      'The library has photos, but none in a format your browser can show.',
+    )
+    expect(screen.queryByText(/No photos or videos in the library yet/)).toBeNull()
+    expect(document.querySelector('.slideshow-img')).toBeNull()
+  })
+
+  it('keeps the generic note for a source with nothing at all', async () => {
+    const { board } = stubServer({
+      integrations: { immich: true },
+      immichSlides: { slides: [], dropped: { photos: 0, videos: 0 } },
+    })
+    board.immich = {
+      url: 'http://immich.local:2283',
+      source: 'all',
+      interval_seconds: 2,
+      shuffle: false,
+    }
+    render(<App />)
+    await screen.findByText('Upcoming events')
+
+    // An empty source (no slides, no drops): the existing generic note.
+    fireEvent.click(screen.getByRole('button', { name: 'Immich' }))
+    await screen.findByText('No photos or videos in the library yet.')
+    expect(screen.queryByText(/has photos, but none/)).toBeNull()
     expect(document.querySelector('.slideshow-img')).toBeNull()
   })
 

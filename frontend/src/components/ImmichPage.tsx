@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, api, type ImmichSlide } from '../api'
+import { ApiError, api, type ImmichDropped, type ImmichSlide } from '../api'
 import type { EffectiveImmichSettings } from '../types'
-import { slideshowOrder } from '../utils'
+import { emptyDeckNote, slideshowOrder } from '../utils'
 import { useSlideshowAdvance } from '../useSlideshowAdvance'
 import { useSlideshowPreload } from '../useSlideshowPreload'
 import Note from './Note'
@@ -66,6 +66,10 @@ export default function ImmichPage({
   settings: EffectiveImmichSettings
 }) {
   const [slides, setSlides] = useState<ImmichSlide[] | null>(null)
+  // The deck's dropped counts (the source's assets the browser cannot
+  // present — the honest empty-deck message's signal): set with the
+  // deck, null while loading and on error.
+  const [dropped, setDropped] = useState<ImmichDropped | null>(null)
   const [err, setErr] = useState<ApiError | null>(null)
   const [index, setIndex] = useState(0)
   const [reloads, setReloads] = useState(0)
@@ -92,14 +96,16 @@ export default function ImmichPage({
     setErr(null)
     api
       .getImmichSlides()
-      .then((s) => {
-        setSlides(s)
+      .then((b) => {
+        setSlides(b.slides)
+        setDropped(b.dropped)
         setIndex(0)
       })
       .catch((e: unknown) => {
         if (e instanceof ApiError) {
           setErr(e)
           setSlides(null)
+          setDropped(null)
         }
       })
   }, [])
@@ -233,9 +239,12 @@ export default function ImmichPage({
       ) : slides === null ? (
         <p className="note">Loading your photos…</p>
       ) : slides.length === 0 ? (
+        // The empty deck's note: the honest message when the source's
+        // assets are all undecodable in the browser (the deck's dropped
+        // counts), the generic "No … yet" when the source has nothing
+        // at all.
         <p className="note">
-          No {settings.videos ? 'photos or videos' : 'images'} in the{' '}
-          {sourceName} yet.
+          {emptyDeckNote(sourceName, settings.videos, dropped)}
         </p>
       ) : (
         <figure className="slideshow" aria-label="Immich slideshow">

@@ -37,6 +37,7 @@ type fakeImmich struct {
 
 	albums        []immich.Album
 	slides        []immich.Slide
+	dropped       immich.Dropped
 	imgBytes      []byte
 	imgType       string
 	err           error
@@ -81,15 +82,15 @@ func (f *fakeImmich) Albums(ctx context.Context) ([]immich.Album, error) {
 	return f.albums, nil
 }
 
-func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, error) {
+func (f *fakeImmich) Slides(ctx context.Context, albumID string, limit int, includeVideos bool) ([]immich.Slide, immich.Dropped, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, "slides")
 	f.albumID, f.limit, f.includeVideos = albumID, limit, includeVideos
 	f.mu.Unlock()
 	if f.err != nil {
-		return nil, f.err
+		return nil, immich.Dropped{}, f.err
 	}
-	return f.slides, nil
+	return f.slides, f.dropped, nil
 }
 
 func (f *fakeImmich) Image(ctx context.Context, id string) (string, []byte, error) {
@@ -370,14 +371,17 @@ func TestPutConfigImmich(t *testing.T) {
 // TestImmichSlideshow pins the slideshow endpoint: the configured source's
 // deck (the album id and the deck limit are forwarded to the client), each
 // slide's URL is the backend's image route (the images stream through the
-// dashboard, where the API key rides), an empty deck answers an empty
-// (non-null) array, and the error surface (503 unconfigured, 502 upstream)
-// matches the other module endpoints.
+// dashboard, where the API key rides), the answer carries the deck's
+// dropped counts (the honest empty-deck message's signal — an empty deck
+// with a non-zero count is a source with undecodable content, not an
+// empty source), an empty deck answers an empty (non-null) array, and the
+// error surface (503 unconfigured, 502 upstream) matches the other module
+// endpoints.
 func TestImmichSlideshow(t *testing.T) {
 	f := &fakeImmich{slides: []immich.Slide{
 		{ID: "i1", CreatedAt: &[]time.Time{mustTime("2024-06-01T10:00:00Z")}[0]},
 		{ID: "i2"},
-	}}
+	}, dropped: immich.Dropped{Photos: 3, Videos: 1}}
 	r := newServer(t, immichCfgFor(t, config.ImmichSettings{
 		URL: "http://immich.local:2283", Source: config.ImmichSourceAlbum, AlbumID: "a1",
 		IntervalSeconds: 8,
@@ -396,6 +400,7 @@ func TestImmichSlideshow(t *testing.T) {
 			URL       string  `json:"url"`
 			CreatedAt *string `json:"created_at"`
 		} `json:"slides"`
+		Dropped immich.Dropped `json:"dropped"`
 	}
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatal(err)
@@ -414,15 +419,35 @@ func TestImmichSlideshow(t *testing.T) {
 	if resp.Slides[1].CreatedAt != nil {
 		t.Errorf("slides[1].created_at = %v, want absent", resp.Slides[1].CreatedAt)
 	}
+	// The deck's dropped counts ride the answer (the honest empty-deck
+	// message's signal, whatever the deck holds).
+	if resp.Dropped != (immich.Dropped{Photos: 3, Videos: 1}) {
+		t.Errorf("dropped = %+v, want {photos:3 videos:1} (as served)", resp.Dropped)
+	}
 
-	// An empty deck is an empty array, not null.
+	// An empty deck is an empty array, not null (the dropped counts are
+	// zero — an empty source, the generic "No images yet" case).
 	f2 := &fakeImmich{}
 	r2 := newServer(t, immichCfgFor(t, config.ImmichSettings{
 		URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8,
 	}), nil, nil, nil, nil, nil, f2)
 	w = do(r2, "GET", "/api/immich/slideshow", nil, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"slides":[]`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"slides":[]`) ||
+		!strings.Contains(w.Body.String(), `"dropped":{"photos":0,"videos":0}`) {
 		t.Errorf("empty deck: code = %d, body = %s", w.Code, w.Body.String())
+	}
+
+	// An empty deck with a non-zero dropped count is the source's
+	// undecodable content (the honest empty-deck message's case): the
+	// counts ride the answer as served.
+	f2b := &fakeImmich{dropped: immich.Dropped{Photos: 2}}
+	r2b := newServer(t, immichCfgFor(t, config.ImmichSettings{
+		URL: "http://x", Source: config.ImmichSourceAll, IntervalSeconds: 8,
+	}), nil, nil, nil, nil, nil, f2b)
+	w = do(r2b, "GET", "/api/immich/slideshow", nil, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"slides":[]`) ||
+		!strings.Contains(w.Body.String(), `"dropped":{"photos":2,"videos":0}`) {
+		t.Errorf("undecodable deck: code = %d, body = %s", w.Code, w.Body.String())
 	}
 
 	// Not configured (no Immich client wired): 503.

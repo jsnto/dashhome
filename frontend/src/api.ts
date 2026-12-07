@@ -70,6 +70,28 @@ export interface ImmichSlide {
   created_at?: string | null
 }
 
+/** The source's assets the deck dropped because the browser cannot
+ *  present them (the undecodable originals — a TIFF, a camera RAW, a
+ *  live photo's video part; and, when the deck includes videos, the
+ *  unplayable video originals): the empty-deck message's signal — the
+ *  source has photos or videos, none the viewer can show (a non-zero
+ *  count with an empty deck is not an empty source). */
+export interface ImmichDropped {
+  /** The image assets the deck dropped (the undecodable originals). */
+  photos: number
+  /** The video assets the deck dropped (counted only when the deck
+   *  includes videos). */
+  videos: number
+}
+
+/** The configured Immich slideshow's answer (GET /api/immich/slideshow): the
+ *  deck the module's page and dashboard-home widget cycle, plus the
+ *  deck's dropped counts (the honest empty-deck message's signal). */
+export interface ImmichSlideshow {
+  slides: ImmichSlide[]
+  dropped: ImmichDropped
+}
+
 /** Error returned by the backend as {error, detail}. */
 export class ApiError extends Error {
   status: number
@@ -263,16 +285,16 @@ export const api = {
     request<{ albums: ImmichAlbum[] }>('/immich/albums').then((b) => b.albums),
 
   /**
-   * The configured Immich slideshow's slide list (the deck the module's
+   * The configured Immich slideshow's answer (the deck the module's
    * page and dashboard-home widget cycle, under the same settings — the
    * source's photos and videos when the videos setting is on, the
-   * default). Each slide's URL is the dashboard's own image or video
-   * route (the slides stream through the backend, where the API key
-   * rides). 503 = the module is not configured, 502 = the Immich server
-   * unreachable.
+   * default — and the deck's dropped counts: the source's assets the
+   * browser cannot present, the honest empty-deck message's signal).
+   * Each slide's URL is the dashboard's own image or video route (the
+   * slides stream through the backend, where the API key rides). 503 =
+   * the module is not configured, 502 = the Immich server unreachable.
    */
-  getImmichSlides: () =>
-    request<{ slides: ImmichSlide[] }>('/immich/slideshow').then((b) => b.slides),
+  getImmichSlides: () => request<ImmichSlideshow>('/immich/slideshow'),
 
   /**
    * Persist the Immich module's settings (board.immich) server-side: the

@@ -6,6 +6,7 @@ import {
   PRELOAD_VIDEO_HEAD_BYTES,
   PRELOAD_WINDOW,
   dayKey,
+  emptyDeckNote,
   effectiveImmichSettings,
   evictToBudget,
   fmtWhen,
@@ -237,6 +238,43 @@ describe('slideshowOrder', () => {
     const out = slideshowOrder(input, true, () => 0.25)
     expect([...out].sort((a, b) => a - b)).toEqual(input)
     expect(input).toEqual([1, 2, 3, 4, 5])
+  })
+})
+
+describe('emptyDeckNote', () => {
+  it('says the source has photos the browser cannot show (the honest case)', () => {
+    expect(emptyDeckNote('library', true, { photos: 3, videos: 0 })).toBe(
+      'The library has photos, but none in a format your browser can show.',
+    )
+    expect(emptyDeckNote('selected album', false, { photos: 1, videos: 0 })).toBe(
+      'The selected album has photos, but none in a format your browser can show.',
+    )
+  })
+
+  it('says the source has videos the browser cannot show (videos on)', () => {
+    expect(emptyDeckNote('library', true, { photos: 0, videos: 2 })).toBe(
+      'The library has videos, but none in a format your browser can show.',
+    )
+  })
+
+  it('covers photos and videos together', () => {
+    expect(emptyDeckNote('library', true, { photos: 1, videos: 1 })).toBe(
+      'The library has photos and videos, but none in a format your browser can show.',
+    )
+  })
+
+  it('keeps the generic "No … yet" when the source has nothing at all', () => {
+    expect(emptyDeckNote('library', true, { photos: 0, videos: 0 })).toBe(
+      'No photos or videos in the library yet.',
+    )
+    expect(emptyDeckNote('library', false, { photos: 0, videos: 0 })).toBe(
+      'No images in the library yet.',
+    )
+    // No answer yet (a not-yet-fetched deck): the generic note, not a
+    // crash.
+    expect(emptyDeckNote('selected album', true, null)).toBe(
+      'No photos or videos in the selected album yet.',
+    )
   })
 })
 
