@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -125,7 +126,11 @@ private fun SecretField(
             modifier = Modifier.weight(1f).then(fieldTag?.let { Modifier.testTag(it) } ?: Modifier),
         )
         if (set) {
-            OutlinedButton(onClick = onClear, enabled = !disabled) {
+            OutlinedButton(
+                onClick = onClear,
+                enabled = !disabled,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            ) {
                 Text("Clear")
             }
         }
@@ -325,6 +330,7 @@ fun HAModuleSettings(
                     OutlinedButton(
                         onClick = { persistTiles(tiles.filter { it.id != t.id }) },
                         enabled = !busy && !saving,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                         modifier = Modifier.testTag("haRemove-${t.id}"),
                     ) {
                         Text("Remove")
@@ -354,6 +360,7 @@ fun HAModuleSettings(
             TextButton(
                 onClick = { entityMenu = true },
                 enabled = !busy && !saving,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                 modifier = Modifier.testTag("haEntityPick"),
             ) {
                 Text("Pick")
@@ -563,6 +570,7 @@ fun CalendarModuleSettings(
                         }
                     },
                     enabled = google.loginRequired,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                     modifier = Modifier.testTag("googleLogin"),
                 ) {
                     Text("Log in")
@@ -777,6 +785,7 @@ fun CalendarModuleSettings(
                         }
                     },
                     enabled = !busy && !saving,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                     modifier = Modifier.testTag("calRemove-${c.id}"),
                 ) {
                     Text("Remove")
@@ -1149,6 +1158,7 @@ fun ImmichModuleSettings(
             TextButton(
                 onClick = { albumMenu = true },
                 enabled = !busy && !saving,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                 modifier = Modifier.testTag("immichAlbumPick"),
             ) {
                 Text("Pick")
@@ -1188,6 +1198,7 @@ fun ImmichModuleSettings(
         TextButton(
             onClick = { loadAlbums() },
             enabled = !busy && !saving && !addressDirty,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
             modifier = Modifier.testTag("immichRefreshAlbums"),
         ) {
             Text("Refresh albums")
