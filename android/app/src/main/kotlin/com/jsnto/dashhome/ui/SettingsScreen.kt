@@ -192,7 +192,7 @@ fun SettingsScreen(
                                 section = s
                                 modulePage = null
                             },
-                            unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                            unselectedColor = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }
@@ -206,7 +206,7 @@ fun SettingsScreen(
                                     "page to the menu bar, and toggle its widget to show it on " +
                                     "the dashboard home.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
                             modulesErr?.let {

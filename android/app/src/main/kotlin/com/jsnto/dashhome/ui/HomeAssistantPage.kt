@@ -109,7 +109,7 @@ fun HomeAssistantPage(
                             }
                         }
                         tileErr?.let {
-                            ErrorNote(it, modifier = Modifier.padding(top = 4.dp))
+                            ErrorNote(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }

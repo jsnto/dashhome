@@ -145,7 +145,7 @@ private fun MenuBarEntry(
             // bottombar rides the page ground): the ground's own text
             // tone dimmed.
             tint = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.height(2.dp))
@@ -154,14 +154,14 @@ private fun MenuBarEntry(
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
             color = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            else MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
         if (wide && sub != null) {
             Text(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
             )
         }

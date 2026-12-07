@@ -262,7 +262,7 @@ fun ImmichDeck(
     val noteColor = if (compact) {
         MaterialTheme.colorScheme.onSurfaceVariant
     } else {
-        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+        MaterialTheme.colorScheme.onBackground
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -274,7 +274,14 @@ fun ImmichDeck(
                 color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
-            err != null -> ErrorNote(err!!, modifier = Modifier.padding(16.dp))
+            err != null -> ErrorNote(
+                err!!,
+                // The dashboard's card in compact mode, the page ground
+                // on the full page.
+                color = if (compact) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(16.dp),
+            )
             slides == null -> Note(
                 text = "Loading your photos…",
                 color = noteColor,
@@ -347,7 +354,7 @@ private fun ArrowButton(direction: String, onClick: () -> Unit) {
             contentDescription = desc,
             // The arrows float over the stage (the page ground): the
             // ground-dim tone.
-            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            tint = MaterialTheme.colorScheme.onBackground,
         )
     }
 }
@@ -502,7 +509,7 @@ private fun DeckVideoMedia(
                 Text(
                     text = slide.createdAt?.let { "Video from $it" } ?: "Video",
                     // The placeholder rides the stage (the page ground).
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -595,7 +602,7 @@ private fun DeckCaption(
                 text = it,
                 style = MaterialTheme.typography.labelMedium,
                 // The caption rides the page ground: the ground-dim tone.
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
             )
         } ?: Spacer(Modifier.weight(1f))
@@ -612,7 +619,7 @@ private fun DeckCaption(
         Text(
             text = "${index % count + 1} / $count",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(end = 8.dp).testTag("deckCount"),
         )
         TextButton(onClick = onReload, modifier = Modifier.testTag("deckReload")) {

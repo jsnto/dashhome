@@ -21,6 +21,10 @@ import androidx.compose.ui.graphics.Color
  * bar, and the menu bar all paint from it; `surfaceVariant` carries the
  * web's card (`--bg-card`) - the app's SectionCard paints its card from
  * `surfaceVariant` and its default text from [CardInk] below.
+ * `onBackground` carries the ground's dimmed text tone (the web's
+ * `--text-dim`, per scheme), and `onErrorContainer` carries the app-side
+ * ground-context error tone - the web defines no ground error tone; its
+ * `--err` (the `error` role) is the card-context value.
  */
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFDFB54F), // --accent (the bright gold on the green ground)
@@ -30,14 +34,20 @@ private val DarkColors = darkColorScheme(
     tertiary = Color(0xFF7B5C20), // --accent-ink (the bronze inside the cream cards)
     onTertiary = Color(0xFFF4ECD8),
     background = Color(0xFF24423A), // --bg (the warm dark green wall ground)
-    onBackground = Color(0xFFF0E8D2), // --text (the cream text on the ground)
+    // The ground's dimmed text tone (the web's --text-dim): the web's
+    // --text at the approved 0.7 alpha on the ground.
+    onBackground = Color(0xFFF0E8D2).copy(alpha = 0.7f), // --text-dim
     surface = Color(0xFF24423A), // --bg (the page/app-bar/menu-bar ground)
     onSurface = Color(0xFFF0E8D2), // --text
     surfaceVariant = Color(0xFFF4ECD8), // --bg-card (the cream cards - dark theme)
     onSurfaceVariant = Color(0xFF6D5F3A), // --ink-dim (the muted card ink)
     outline = Color(0xFFB39A63), // --border
-    error = Color(0xFF96382D), // --err
+    // --err is the web's only error tone: a card-context value.
+    error = Color(0xFF96382D),
     onError = Color(0xFFF4ECD8),
+    // The app-side ground-context error tone (the web defines no ground
+    // error tone): --err brightened to read on the ground.
+    onErrorContainer = Color(0xFFFF8598),
 )
 
 /**
@@ -53,14 +63,19 @@ private val LightColors = lightColorScheme(
     tertiary = Color(0xFF705421), // --accent-ink
     onTertiary = Color(0xFFFBF6E7),
     background = Color(0xFFE7E3CF), // --bg (the warm parchment ground)
-    onBackground = Color(0xFF37452F), // --text
+    // The ground's dimmed text tone: the web's light --text-dim.
+    onBackground = Color(0xFF5F644D), // --text-dim
     surface = Color(0xFFE7E3CF), // --bg (the page/app-bar/menu-bar ground)
     onSurface = Color(0xFF37452F), // --text
     surfaceVariant = Color(0xFFFBF6E7), // --bg-card (the ivory cards - light theme)
     onSurfaceVariant = Color(0xFF6D5F3A), // --ink-dim
     outline = Color(0xFFC1A96F), // --border
-    error = Color(0xFF96382D), // --err
+    // --err is the web's only error tone: a card-context value.
+    error = Color(0xFF96382D),
     onError = Color(0xFFFBF6E7),
+    // The app-side ground-context error tone: the web's --err reads on
+    // the parchment ground.
+    onErrorContainer = Color(0xFF96382D),
 )
 
 /** The theme palettes by scheme (the web's two `data-theme` palettes). */

@@ -77,7 +77,9 @@ class ThemeTest {
         val s = dashhomeColorScheme(true)
         // The wall: the warm dark green ground with the cream text.
         assertEquals(Color(0xFF24423A), s.background)
-        assertEquals(Color(0xFFF0E8D2), s.onBackground)
+        // The ground's dimmed text tone (the web's --text-dim): the web's
+        // --text at the approved 0.7 alpha on the dark ground.
+        assertEquals(Color(0xFFF0E8D2).copy(alpha = 0.7f), s.onBackground)
         // The cards: cream, with the dark ink (the web's --ink).
         assertEquals(Color(0xFFF4ECD8), s.surfaceVariant)
         assertEquals(Color(0xFF3A3222), CardInk)
@@ -87,6 +89,9 @@ class ThemeTest {
         assertEquals(Color(0xFF3A3222), s.onPrimary)
         assertEquals(Color(0xFF34603F), s.secondary)
         assertEquals(Color(0xFF96382D), s.error)
+        // The app-side ground-context error tone (the web defines no
+        // ground error tone): --err brightened to read on the dark ground.
+        assertEquals(Color(0xFFFF8598), s.onErrorContainer)
         assertEquals(Color(0xFFB39A63), s.outline)
     }
 
@@ -95,7 +100,8 @@ class ThemeTest {
         val s = dashhomeColorScheme(false)
         // The day side: the parchment ground with the dark text.
         assertEquals(Color(0xFFE7E3CF), s.background)
-        assertEquals(Color(0xFF37452F), s.onBackground)
+        // The ground's dimmed text tone: the web's light --text-dim.
+        assertEquals(Color(0xFF5F644D), s.onBackground)
         // The cards: ivory, with the same dark ink as the dark theme
         // (the web's --ink is theme-invariant).
         assertEquals(Color(0xFFFBF6E7), s.surfaceVariant)
@@ -106,6 +112,9 @@ class ThemeTest {
         assertEquals(Color(0xFF3A3222), s.onPrimary)
         assertEquals(Color(0xFF32603E), s.secondary)
         assertEquals(Color(0xFF96382D), s.error)
+        // The app-side ground-context error tone: the web's --err reads
+        // on the parchment ground.
+        assertEquals(Color(0xFF96382D), s.onErrorContainer)
         assertEquals(Color(0xFFC1A96F), s.outline)
     }
 

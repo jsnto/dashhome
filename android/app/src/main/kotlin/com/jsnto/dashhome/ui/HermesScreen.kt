@@ -130,13 +130,13 @@ fun HermesScreen(
                 onClick = { tab = 0 },
                 // The tabs sit on the page ground: the ground's own text
                 // tone dimmed (the web's ground-mut).
-                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                unselectedColor = MaterialTheme.colorScheme.onBackground,
             )
             TabChip(
                 label = "Push feed",
                 selected = tab == 1,
                 onClick = { tab = 1 },
-                unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                unselectedColor = MaterialTheme.colorScheme.onBackground,
             )
         }
         when (tab) {
@@ -308,7 +308,7 @@ fun ChatPane(state: ChatState, scope: CoroutineScope, configured: Boolean) {
 
 @Composable
 private fun ChatRow(m: ChatState.Msg) {
-    val errorColor = MaterialTheme.colorScheme.error
+    val errorColor = MaterialTheme.colorScheme.onErrorContainer
     val color = if (m.error) errorColor else MaterialTheme.colorScheme.onSurface
     Column(
         modifier = Modifier
@@ -403,7 +403,7 @@ fun PushPane(configured: Boolean) {
                         },
                         // The tabs sit on the page ground: the ground's
                         // own text tone dimmed (the web's ground-mut).
-                        unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                        unselectedColor = MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }
@@ -424,7 +424,7 @@ fun PushPane(configured: Boolean) {
                     text = PushFeed.metaLine(s, latest = isLatest),
                     style = MaterialTheme.typography.labelMedium,
                     // The feed rides the page ground: the ground-dim tone.
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 MarkdownText(markdown = s.markdown)
             }

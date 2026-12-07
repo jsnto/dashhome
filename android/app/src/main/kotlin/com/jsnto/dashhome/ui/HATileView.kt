@@ -88,7 +88,7 @@ fun HATileView(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        err?.let { ErrorNote(it) }
+        err?.let { ErrorNote(it, color = MaterialTheme.colorScheme.error) }
         if (tile.kind == "button") {
             Button(
                 onClick = { run("toggle") },

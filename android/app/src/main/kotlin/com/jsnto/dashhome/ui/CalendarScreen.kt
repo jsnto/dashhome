@@ -186,7 +186,7 @@ fun CalendarScreen(
                         // The tabs sit on the page ground (the web's
                         // section carries them on the card): the ground's
                         // own text tone dimmed.
-                        unselectedColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                        unselectedColor = MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }
@@ -394,7 +394,7 @@ private fun CalendarDetailPane(
                 .verticalScroll(rememberScrollState()),
         ) {
             when {
-                eventsErr != null -> ErrorNote(eventsErr)
+                eventsErr != null -> ErrorNote(eventsErr, color = MaterialTheme.colorScheme.error)
                 key == null -> Note(
                     text = "Tap a day in the month grid to see its events here.",
                     // The pane is a card: the muted card ink (Note's
@@ -433,7 +433,7 @@ private fun DayOfWeekRow() {
                 style = MaterialTheme.typography.labelMedium,
                 // The header sits on the page ground (not a card): the
                 // ground's own text tone dimmed (the web's ground-mut).
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .weight(1f)
                     .padding(vertical = 4.dp),
@@ -456,7 +456,7 @@ private fun DayCell(
     onClick: () -> Unit,
 ) {
     val dayColor = if (inMonth) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
     Column(
         modifier = dayCellBackground(
             modifier,
@@ -483,7 +483,7 @@ private fun DayCell(
             Text(
                 text = "+${events.size - MAX_CHIPS} more",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -519,7 +519,7 @@ private fun DayDetail(
         events.forEach {
             e -> EventDetailRow(
                 e, multi, order, zone,
-                muted = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                muted = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -604,7 +604,7 @@ private fun ScheduleListBody(
                         Text(
                             text = Schedule.whenText(e, zone),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.widthIn(min = 108.dp),
                         )
                         Text(
@@ -617,7 +617,7 @@ private fun ScheduleListBody(
                             Text(
                                 text = e.calendarLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                                color = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.padding(start = 8.dp),
                             )
                         }

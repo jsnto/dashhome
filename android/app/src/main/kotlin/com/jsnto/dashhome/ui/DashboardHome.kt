@@ -200,7 +200,7 @@ private fun HomeClock() {
             text = local.format(dateFmt),
             style = MaterialTheme.typography.labelMedium,
             // The clock rides the page ground: the ground-dim tone.
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.onBackground,
         )
         // The time, big; the seconds, small beside it (a plain Row:
         // this Compose has no Baseline alignment, so the seconds sit
@@ -210,7 +210,7 @@ private fun HomeClock() {
             Text(
                 text = ":${local.format(secFmt)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -250,7 +250,7 @@ private fun StatusDot(label: String, ok: Boolean) {
             // The dots sit on the page ground: the ground's own text
             // tone (the web's home-status labels).
             color = if (ok) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            else MaterialTheme.colorScheme.onBackground,
         )
     }
 }
@@ -333,7 +333,11 @@ private fun CalendarWidgetBody(refreshSeconds: Int) {
     }
 
     when {
-        err != null -> ErrorNote(err!!, modifier = Modifier.padding(vertical = 4.dp))
+        err != null -> ErrorNote(
+            err!!,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
         loading -> Note(
             text = "Loading events…",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -462,7 +466,7 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
                 }
             }
             toggleErr?.let {
-                ErrorNote(it, modifier = Modifier.padding(top = 4.dp))
+                ErrorNote(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

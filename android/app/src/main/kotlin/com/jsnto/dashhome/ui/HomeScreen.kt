@@ -116,7 +116,7 @@ fun HomeScreen(
         }
 
         when {
-            err != null -> ErrorNote(err!!)
+            err != null -> ErrorNote(err!!, color = MaterialTheme.colorScheme.error)
             // The embed rides the HA page's card: the muted card ink
             // (Note's and LoadingRow's default is the page-ground tone).
             loading -> LoadingRow(color = MaterialTheme.colorScheme.onSurfaceVariant)
