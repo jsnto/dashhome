@@ -56,7 +56,7 @@ type commandStyle int
 const (
 	styleUnknown  commandStyle = iota // not probed yet
 	styleLovelace                     // lovelace/* names work
-	styleLegacy                       // get_dashboards/get_dashboard
+	styleLegacy                       // get_dashboards
 )
 
 // DashClient is the WebSocket implementation of DashboardsClient.
