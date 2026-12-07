@@ -124,8 +124,16 @@ fun HermesScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
         ) {
-            TabChip(label = "Chat", selected = tab == 0, onClick = { tab = 0 })
-            TabChip(label = "Push feed", selected = tab == 1, onClick = { tab = 1 })
+            TabChip(
+                label = "Chat",
+                selected = tab == 0,
+                onClick = { tab = 0 },
+            )
+            TabChip(
+                label = "Push feed",
+                selected = tab == 1,
+                onClick = { tab = 1 },
+            )
         }
         when (tab) {
             0 -> ChatPane(state = chat, scope = chatScope, configured = hermesChat)
@@ -296,7 +304,7 @@ fun ChatPane(state: ChatState, scope: CoroutineScope, configured: Boolean) {
 
 @Composable
 private fun ChatRow(m: ChatState.Msg) {
-    val errorColor = MaterialTheme.colorScheme.error
+    val errorColor = MaterialTheme.colorScheme.onErrorContainer
     val color = if (m.error) errorColor else MaterialTheme.colorScheme.onSurface
     Column(
         modifier = Modifier
@@ -306,7 +314,7 @@ private fun ChatRow(m: ChatState.Msg) {
         Text(
             text = if (m.role == ChatState.Role.USER) "You" else "Hermes",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
             fontWeight = FontWeight.Bold,
         )
         Text(
@@ -408,7 +416,8 @@ fun PushPane(configured: Boolean) {
                 Text(
                     text = PushFeed.metaLine(s, latest = isLatest),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // The feed rides the page ground: the ground-dim tone.
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 MarkdownText(markdown = s.markdown)
             }

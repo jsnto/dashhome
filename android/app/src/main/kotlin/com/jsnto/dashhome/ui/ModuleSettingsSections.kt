@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -79,7 +80,7 @@ private fun SettingRow(
                 Text(
                     text = desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
             }
         }
@@ -111,8 +112,8 @@ private fun SecretField(
         Text(
             text = if (set) "Set" else "Not set",
             style = MaterialTheme.typography.labelMedium,
-            color = if (set) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (set) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onBackground,
         )
         OutlinedTextField(
             value = draft.value,
@@ -125,7 +126,11 @@ private fun SecretField(
             modifier = Modifier.weight(1f).then(fieldTag?.let { Modifier.testTag(it) } ?: Modifier),
         )
         if (set) {
-            OutlinedButton(onClick = onClear, enabled = !disabled) {
+            OutlinedButton(
+                onClick = onClear,
+                enabled = !disabled,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            ) {
                 Text("Clear")
             }
         }
@@ -147,7 +152,7 @@ private fun FormNote(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(bottom = 6.dp),
     )
 }
@@ -319,12 +324,13 @@ fun HAModuleSettings(
                         Text(
                             text = "${t.entity} · ${t.kind}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                     OutlinedButton(
                         onClick = { persistTiles(tiles.filter { it.id != t.id }) },
                         enabled = !busy && !saving,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                         modifier = Modifier.testTag("haRemove-${t.id}"),
                     ) {
                         Text("Remove")
@@ -354,6 +360,7 @@ fun HAModuleSettings(
             TextButton(
                 onClick = { entityMenu = true },
                 enabled = !busy && !saving,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                 modifier = Modifier.testTag("haEntityPick"),
             ) {
                 Text("Pick")
@@ -549,8 +556,8 @@ fun CalendarModuleSettings(
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (google.configured && !google.loginRequired)
-                    MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                else MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.testTag("googleStatus"),
             )
             google.loginUrl?.let { loginUrl ->
@@ -563,6 +570,7 @@ fun CalendarModuleSettings(
                         }
                     },
                     enabled = google.loginRequired,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                     modifier = Modifier.testTag("googleLogin"),
                 ) {
                     Text("Log in")
@@ -758,7 +766,7 @@ fun CalendarModuleSettings(
                     Text(
                         text = c.id,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
                 }
                 OutlinedButton(
@@ -777,6 +785,7 @@ fun CalendarModuleSettings(
                         }
                     },
                     enabled = !busy && !saving,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                     modifier = Modifier.testTag("calRemove-${c.id}"),
                 ) {
                     Text("Remove")
@@ -787,7 +796,7 @@ fun CalendarModuleSettings(
             Text(
                 text = "Every calendar visible to the credentials.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -882,8 +891,8 @@ fun HermesModuleSettings(
         Text(
             text = if (hermesChat) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
-            color = if (hermesChat) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (hermesChat) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.testTag("hermesChatStatus"),
         )
     }
@@ -950,8 +959,8 @@ fun HermesModuleSettings(
         Text(
             text = if (hermesPush) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
-            color = if (hermesPush) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (hermesPush) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.testTag("hermesPushStatus"),
         )
     }
@@ -1149,6 +1158,7 @@ fun ImmichModuleSettings(
             TextButton(
                 onClick = { albumMenu = true },
                 enabled = !busy && !saving,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                 modifier = Modifier.testTag("immichAlbumPick"),
             ) {
                 Text("Pick")
@@ -1188,6 +1198,7 @@ fun ImmichModuleSettings(
         TextButton(
             onClick = { loadAlbums() },
             enabled = !busy && !saving && !addressDirty,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
             modifier = Modifier.testTag("immichRefreshAlbums"),
         ) {
             Text("Refresh albums")
@@ -1201,7 +1212,7 @@ fun ImmichModuleSettings(
         } else if (albumErr != null) {
             Note(
                 text = "The album list could not be loaded (${albumErr.code}).",
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.padding(top = 4.dp),
             )
         } else if (albumsLoaded) {

@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -75,7 +74,6 @@ fun MenuBar(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.surfaceVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -143,8 +141,11 @@ private fun MenuBarEntry(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            // The entries sit on the menu bar's ground paint (the web's
+            // bottombar rides the page ground): the ground's own text
+            // tone dimmed.
+            tint = if (active) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.height(2.dp))
@@ -152,15 +153,15 @@ private fun MenuBarEntry(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-            color = if (active) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (active) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )
         if (wide && sub != null) {
             Text(
                 text = sub,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
             )
         }

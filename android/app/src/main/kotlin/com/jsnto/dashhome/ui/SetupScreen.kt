@@ -69,7 +69,8 @@ fun SetupScreen(
     // dark-on-dark.
     Surface(
         color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
+        // The web's --text (the full ground text tone, both schemes).
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -106,7 +107,7 @@ fun SetupScreen(
         error?.let {
             Text(
                 text = it,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp),
             )

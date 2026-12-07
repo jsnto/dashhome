@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * Renders [MarkdownText] through the real Compose + Markwon stack under
  * Robolectric (JVM, no emulator) and proves the push-feed body is drawn
  * visibly: non-empty text, the theme's onSurface color, and no span that
- * repaints the body transparent or black on the dark card.
+ * repaints the body transparent or black on the page ground.
  *
  * Regression guard for the "invisible markdown body" defect found on-device:
  * the body TextView was created with `contentColor.value.toInt()` - the LOW
@@ -75,7 +75,7 @@ class MarkdownTextRenderTest {
 
         val tv = findMarkdownView()
         val text = tv.text
-        val expected = Color(0xFFE6EBF5).toArgb()
+        val expected = Color(0xFFF0E8D2).toArgb()
 
         println("MarkdownTextRender: text=<${text}>")
         println("MarkdownTextRender: currentTextColor=0x${Integer.toHexString(tv.currentTextColor)}")
@@ -92,7 +92,7 @@ class MarkdownTextRenderTest {
         }
 
         assertEquals(
-            "body must use the theme's onSurface color (visible on the dark card)",
+            "body must use the theme's onSurface color (visible on the page ground)",
             expected,
             tv.currentTextColor,
         )

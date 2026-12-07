@@ -26,7 +26,7 @@ internal fun AppearanceSection(theme: String, onThemePick: (String) -> Unit) {
     Text(
         text = "Follows your OS preference until you pick one here.",
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onBackground,
     )
     Row(modifier = Modifier.padding(top = 8.dp)) {
         TabChip(

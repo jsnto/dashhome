@@ -65,10 +65,14 @@ fun HomeAssistantPage(
                         text = "Home Assistant is not configured. Set the Home Assistant " +
                             "URL and token in the module's Connection settings " +
                             "(Settings → Modules → Home Assistant).",
+                        // The card's muted ink (Note's default is the
+                        // page-ground tone).
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                     tiles.isEmpty() -> Note(
                         text = "No Home Assistant tiles yet — add some in Settings → Modules.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                     else -> {
@@ -105,7 +109,7 @@ fun HomeAssistantPage(
                             }
                         }
                         tileErr?.let {
-                            ErrorNote(it, modifier = Modifier.padding(top = 4.dp))
+                            ErrorNote(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
                         }
                     }
                 }

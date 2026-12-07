@@ -55,7 +55,7 @@ internal fun AppUpdateSection(
             Text(
                 text = "dashhome v${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurfaceVariant,
+                color = scheme.onBackground,
             )
         }
         UpdateStatus(state = state, progress = progress)
@@ -148,14 +148,14 @@ private fun UpdateStatus(state: UpdateState, progress: Float) {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.error,
+                    color = scheme.onErrorContainer,
                 )
             }
         }
         is UpdateState.Error -> Text(
             state.message,
             style = MaterialTheme.typography.bodyMedium,
-            color = scheme.error,
+            color = scheme.onErrorContainer,
         )
     }
 }

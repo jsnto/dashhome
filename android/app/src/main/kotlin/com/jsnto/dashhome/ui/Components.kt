@@ -17,17 +17,22 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.jsnto.dashhome.api.ApiException
+import com.jsnto.dashhome.ui.theme.ChipInk
 
 /**
  * The web's `<Note>`: a one-line setup/error note with an optional code
- * prefix. [color] defaults to the surface-variant tone; error notes use
- * the error color.
+ * prefix. [color] defaults to the ground's dimmed text tone (the web's
+ * --text-dim, carried per-scheme in the scheme's onBackground role);
+ * error notes use the error tone for their surface.
  */
 @Composable
 fun Note(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    // The default: the ground's dimmed text tone (the web's --text-dim)
+    // - the note's instances sit on the page ground. Card-context notes
+    // pass their card tone explicitly.
+    color: Color = MaterialTheme.colorScheme.onBackground,
 ) {
     Text(
         text = text,
@@ -37,11 +42,20 @@ fun Note(
     )
 }
 
-/** Error note from an [ApiException]: "code — detail". */
+/**
+ * Error note from an [ApiException]: "code — detail". [color] defaults
+ * to the ground-context error tone (the app-side tone in the scheme's
+ * onErrorContainer role - the web defines no ground error tone);
+ * card-context error notes pass the web's --err (the error role).
+ */
 @Composable
-fun ErrorNote(err: ApiException, modifier: Modifier = Modifier) {
+fun ErrorNote(
+    err: ApiException,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onErrorContainer,
+) {
     val text = if (err.detail.isNullOrBlank()) err.code else "${err.code} — ${err.detail}"
-    Note(text = text, color = MaterialTheme.colorScheme.error, modifier = modifier)
+    Note(text = text, color = color, modifier = modifier)
 }
 
 /**
@@ -62,8 +76,10 @@ fun TabChip(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
+        // All the app's chips sit on the page ground: the ground's dimmed
+        // text tone (the web's ground-dim) for the unselected chip.
         contentColor = if (isSel) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
+        else MaterialTheme.colorScheme.onBackground,
         modifier = modifier.semantics { this[SemanticsProperties.Selected] = isSel },
     ) {
         Text(
@@ -89,7 +105,7 @@ fun EventChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF0B1220),
+            color = ChipInk,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier
@@ -110,7 +126,7 @@ fun CalendarLabelChip(label: String, background: Color, modifier: Modifier = Mod
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF0B1220),
+            color = ChipInk,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
@@ -118,9 +134,15 @@ fun CalendarLabelChip(label: String, background: Color, modifier: Modifier = Mod
 
 /** Centered loading indicator row. */
 @Composable
-fun LoadingRow(modifier: Modifier = Modifier) {
+fun LoadingRow(
+    modifier: Modifier = Modifier,
+    // The default: the ground's dimmed text tone (the web's --text-dim)
+    // - the row's instances sit on the page ground. Card-context rows
+    // pass their card tone explicitly.
+    color: Color = MaterialTheme.colorScheme.onBackground,
+) {
     Box(modifier = modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Loading…", color = color)
     }
 }
 

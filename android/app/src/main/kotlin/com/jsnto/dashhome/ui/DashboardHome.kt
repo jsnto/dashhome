@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +48,7 @@ import com.jsnto.dashhome.ui.state.Schedule
 import com.jsnto.dashhome.ui.state.haTileLabel
 import com.jsnto.dashhome.ui.state.haTileState
 import com.jsnto.dashhome.ui.state.normalizeHATiles
+import com.jsnto.dashhome.ui.theme.CardInk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -198,7 +199,8 @@ private fun HomeClock() {
         Text(
             text = local.format(dateFmt),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // The clock rides the page ground: the ground-dim tone.
+            color = MaterialTheme.colorScheme.onBackground,
         )
         // The time, big; the seconds, small beside it (a plain Row:
         // this Compose has no Baseline alignment, so the seconds sit
@@ -208,7 +210,7 @@ private fun HomeClock() {
             Text(
                 text = ":${local.format(secFmt)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -235,15 +237,21 @@ private fun StatusDot(label: String, ok: Boolean) {
                 .padding(end = 4.dp)
                 .size(8.dp)
                 .background(
-                    if (ok) Color(0xFF4C9F70) else MaterialTheme.colorScheme.surfaceVariant,
+                    // The web's .home-status .dot.ok: the accent tone
+                    // (--tile-accent); the off state fills from the web's
+                    // --tile-bg (theme-invariant).
+                    if (ok) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer,
                     shape = androidx.compose.foundation.shape.CircleShape,
                 ),
         )
         Text(
             text = if (ok) label else "$label — not configured",
             style = MaterialTheme.typography.labelSmall,
+            // The dots sit on the page ground: the ground's own text
+            // tone (the web's home-status labels).
             color = if (ok) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.onBackground,
         )
     }
 }
@@ -326,9 +334,21 @@ private fun CalendarWidgetBody(refreshSeconds: Int) {
     }
 
     when {
-        err != null -> ErrorNote(err!!, modifier = Modifier.padding(vertical = 4.dp))
-        loading -> Note(text = "Loading events…", modifier = Modifier.padding(vertical = 4.dp))
-        next.isEmpty() -> Note(text = "No upcoming events.", modifier = Modifier.padding(vertical = 4.dp))
+        err != null -> ErrorNote(
+            err!!,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        loading -> Note(
+            text = "Loading events…",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+        next.isEmpty() -> Note(
+            text = "No upcoming events.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
         else -> {
             next.forEach { e ->
                 Row(
@@ -386,13 +406,17 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
     var toggleErr by remember { mutableStateOf<ApiException?>(null) }
 
     when {
+        // The widget bodies sit inside the home's cards: the muted
+        // card ink (Note's default is the page-ground tone).
         !haOk -> Note(
             text = "Home Assistant is not configured. Set the Home Assistant URL and token in " +
                 "the module's Connection settings (Settings → Modules → Home Assistant).",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 4.dp),
         )
         tiles.isEmpty() -> Note(
             text = "No Home Assistant tiles yet — add some in Settings → Modules.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 4.dp),
         )
         else -> {
@@ -431,6 +455,10 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
                                 }
                             },
                             enabled = entity != null,
+                            // The widget's card is a cream card: the
+                            // card's accent ink (the web's --accent-ink),
+                            // not the ground's accent.
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
                             modifier = Modifier.testTag("widgetHaToggle-${tile.id}"),
                         ) {
                             Text(if (entity?.state == "on") "Off" else "On")
@@ -439,7 +467,7 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
                 }
             }
             toggleErr?.let {
-                ErrorNote(it, modifier = Modifier.padding(top = 4.dp))
+                ErrorNote(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -456,7 +484,11 @@ private fun HAWidgetBody(board: Board, haOk: Boolean) {
 private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
     val tail = chat.messages.takeLast(3)
     if (tail.isEmpty()) {
-        Note(text = "No conversation yet — ask Hermes anything.", modifier = Modifier.padding(vertical = 4.dp))
+        Note(
+            text = "No conversation yet — ask Hermes anything.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
     } else {
         tail.forEach { m ->
             Row(
@@ -468,21 +500,32 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
                 Text(
                     text = if (m.role == ChatState.Role.USER) "You" else "Hermes",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    // The widget's card is a cream card: the card's
+                    // accent ink (the web's --accent-ink), not the
+                    // ground's accent.
+                    color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(end = 8.dp),
                 )
                 Text(
                     text = m.content,
                     style = MaterialTheme.typography.bodyMedium,
+                    // The widget's card is a cream card: the card's ink
+                    // (the web's card text), not the ground's text tone.
                     color = if (m.error) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
+                    else CardInk,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )
             }
         }
     }
-    TextButton(onClick = onAsk, modifier = Modifier.testTag("widgetHermesAsk")) {
+    TextButton(
+        onClick = onAsk,
+        // The widget's card is a cream card: the card's accent ink (the
+        // web's --accent-ink), not the ground's accent.
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.tertiary),
+        modifier = Modifier.testTag("widgetHermesAsk"),
+    ) {
         Text("Ask Hermes")
     }
 }

@@ -1,6 +1,7 @@
 package com.jsnto.dashhome.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +51,8 @@ import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModulesState
 import com.jsnto.dashhome.data.Prefs
 import com.jsnto.dashhome.ui.state.ChatState
+import com.jsnto.dashhome.ui.theme.CardHead
+import com.jsnto.dashhome.ui.theme.CardInk
 import com.jsnto.dashhome.ui.theme.DashhomeTheme
 import com.jsnto.dashhome.ui.theme.effectiveTheme
 import kotlinx.coroutines.CoroutineScope
@@ -174,7 +178,11 @@ private fun DashhomeShell(
     // currentView).
     var view by rememberSaveable { mutableStateOf("home") }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    // The app's one ground paint (the web's body background-color:
+    // var(--bg)): every view - the pages, the menu bar, the waiting
+    // and error surfaces - composes over the theme's page ground, so
+    // no surface ever renders in a different mode than the rest.
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when {
             cfg == null && cfgErr == null -> {
                 // The first config load: the friendly waiting surface.
@@ -198,6 +206,7 @@ private fun DashhomeShell(
                     )
                     TextButton(
                         onClick = { reloads++ },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                         modifier = Modifier.testTag("dashRetry"),
                     ) {
                         Text("Try again")
@@ -373,6 +382,10 @@ fun SectionCard(
         Surface(
             shape = MaterialTheme.shapes.medium,
             tonalElevation = 0.dp,
+            // The web's card text: the cards' ink (the web's --ink,
+            // the same value in both themes), not the muted ink the
+            // surfaceVariant role carries.
+            contentColor = CardInk,
             modifier = modifier,
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
@@ -380,6 +393,9 @@ fun SectionCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
+                        // The web's card titles: the card-head tone
+                        // (the web's --card-head, both themes).
+                        color = CardHead,
                         modifier = Modifier.weight(1f),
                     )
                     actions()

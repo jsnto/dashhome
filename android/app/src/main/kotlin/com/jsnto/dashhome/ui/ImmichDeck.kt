@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -77,9 +77,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
 import kotlin.math.sin
-
-/** The gold accent of the web's slideshow progress bar. */
-private val PROGRESS_GOLD = Color(0xFFD4A24E)
 
 /**
  * The Immich module's deck (the web's ImmichPage/ImmichWidget, one
@@ -260,21 +257,40 @@ fun ImmichDeck(
 
     val sourceName = if (settings.source == "album") "selected album" else "library"
 
+    // The setup/loading/empty notes ride the surface the deck renders
+    // on: the dashboard's card in compact mode, the page ground on the
+    // full page.
+    val noteColor = if (compact) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onBackground
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             !configured -> Note(
                 text = "Immich is not configured. Set the Immich server address in " +
                     "Settings → Modules → Immich (the slideshow's source, interval, and " +
                     "shuffle are configured there too).",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
-            err != null -> ErrorNote(err!!, modifier = Modifier.padding(16.dp))
+            err != null -> ErrorNote(
+                err!!,
+                // The dashboard's card in compact mode, the page ground
+                // on the full page.
+                color = if (compact) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(16.dp),
+            )
             slides == null -> Note(
                 text = "Loading your photos…",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
             slides!!.isEmpty() -> Note(
                 text = "No ${if (settings.videos) "photos or videos" else "images"} in the $sourceName yet.",
+                color = noteColor,
                 modifier = Modifier.padding(16.dp),
             )
             else -> {
@@ -337,7 +353,9 @@ private fun ArrowButton(direction: String, onClick: () -> Unit) {
         Icon(
             imageVector = icon,
             contentDescription = desc,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            // The arrows float over the stage (the page ground): the
+            // ground-dim tone.
+            tint = MaterialTheme.colorScheme.onBackground,
         )
     }
 }
@@ -410,7 +428,9 @@ private fun DeckPhotoMedia(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF101623))
+            // The web's stage: the media letterboxes on the page ground
+            // (the wall's own ground, the theme's background).
+            .background(MaterialTheme.colorScheme.background)
             .then(
                 if (interactive) {
                     Modifier
@@ -455,7 +475,9 @@ private fun DeckVideoMedia(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF101623))
+            // The web's stage: the media letterboxes on the page ground
+            // (the wall's own ground, the theme's background).
+            .background(MaterialTheme.colorScheme.background)
             .then(
                 if (interactive) {
                     Modifier
@@ -487,7 +509,8 @@ private fun DeckVideoMedia(
             ) {
                 Text(
                     text = slide.createdAt?.let { "Video from $it" } ?: "Video",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // The placeholder rides the stage (the page ground).
+                    color = MaterialTheme.colorScheme.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -524,7 +547,11 @@ private fun SlideshowProgressBar(advance: SlideshowAdvance, modifier: Modifier =
         modifier = modifier
             .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(
+                // The web's track: the accent at 18% (color-mix in srgb,
+                // var(--accent) 18%, transparent).
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+            )
             // A semantics boundary of its own: the deck's clickable box
             // would otherwise merge the bar's progress description into
             // its own ("Advance to the next slide").
@@ -538,7 +565,8 @@ private fun SlideshowProgressBar(advance: SlideshowAdvance, modifier: Modifier =
             modifier = Modifier
                 .fillMaxWidth(sweep.coerceIn(0f, 1f))
                 .fillMaxSize()
-                .background(PROGRESS_GOLD),
+                // The web's fill: var(--accent).
+                .background(MaterialTheme.colorScheme.primary),
         )
     }
 }
@@ -574,7 +602,8 @@ private fun DeckCaption(
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // The caption rides the page ground: the ground-dim tone.
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
             )
         } ?: Spacer(Modifier.weight(1f))
@@ -583,17 +612,23 @@ private fun DeckCaption(
                 text = "Video",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = PROGRESS_GOLD,
+                // The plain-text caption kind label (the web's
+                // .slideshow-kind, per scheme).
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.padding(end = 8.dp),
             )
         }
         Text(
             text = "${index % count + 1} / $count",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(end = 8.dp).testTag("deckCount"),
         )
-        TextButton(onClick = onReload, modifier = Modifier.testTag("deckReload")) {
+        TextButton(
+            onClick = onReload,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            modifier = Modifier.testTag("deckReload"),
+        ) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = null,

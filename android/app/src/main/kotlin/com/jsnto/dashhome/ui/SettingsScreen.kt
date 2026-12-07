@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +48,7 @@ import com.jsnto.dashhome.api.Integrations
 import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModuleState
 import com.jsnto.dashhome.api.ModulesState
+import com.jsnto.dashhome.ui.theme.CardInk
 import kotlinx.coroutines.launch
 
 private const val SECTION_MODULES = "Modules"
@@ -204,7 +206,7 @@ fun SettingsScreen(
                                     "page to the menu bar, and toggle its widget to show it on " +
                                     "the dashboard home.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
                             modulesErr?.let {
@@ -359,6 +361,7 @@ fun SettingsScreen(
                         SectionHeader(SECTION_DANGER)
                         OutlinedButton(
                             onClick = onClearServer,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("Forget this server")
@@ -395,8 +398,12 @@ private fun ModuleRow(
     testTag: String,
 ) {
     Surface(
-        tonalElevation = 1.dp,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        tonalElevation = 0.dp,
+        // The web's .module row: its full card tint (the web's
+        // --bg-card-2, mapped to the card's carried tint - the
+        // app's surfaceVariant, the web's --bg-card) with the
+        // card's ink.
+        color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -422,7 +429,13 @@ private fun ModuleRowContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+            // The web's .module-name / .module-desc: the card's ink
+            // (the row's surface is the card's tint).
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = CardInk,
+            )
             if (desc != null) {
                 Text(
                     text = desc,
