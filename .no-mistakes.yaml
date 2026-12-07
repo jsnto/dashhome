@@ -17,7 +17,7 @@ no_ci: true
 # host has no Android SDK. The Android app's on-device validation was performed
 # separately; its screenshots are committed under android/docs/screenshots/.
 commands:
-  test: '. "$HOME/.nvm/nvm.sh" --no-use >/dev/null 2>&1 && nvm use 22 --silent >/dev/null && cd frontend && npm ci && cd .. && docker run --rm -v "$PWD":/src -w /src golang:1.26-alpine sh -c "go test ./..." && docker run --rm -v "$PWD":/src -w /src golang:1.26-alpine sh -c "wget -qO /tmp/gcl.tgz https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-amd64.tar.gz && tar -xzf /tmp/gcl.tgz -C /tmp && /tmp/golangci-lint-2.15.0-linux-amd64/golangci-lint run" && cd frontend && npm run build && npm test && npm run lint && cd .. && docker run --rm -v android_gradle-cache:/home/gradle/.gradle -v "$PWD":/src dashhome-apk-builder:1 bash -c "cd /src/android && ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon"'
+  test: '. "$HOME/.nvm/nvm.sh" --no-use >/dev/null 2>&1 && nvm use 22 --silent >/dev/null && cd frontend && npm ci && cd .. && docker run --rm -v "$PWD":/src -w /src golang:1.26-alpine sh -c "go test ./..." && docker run --rm -v "$PWD":/src -w /src golang:1.26-alpine sh -c "wget -qO /tmp/gcl.tgz https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-amd64.tar.gz && tar -xzf /tmp/gcl.tgz -C /tmp && /tmp/golangci-lint-2.15.0-linux-amd64/golangci-lint run" && cd frontend && npm run build && npm test && npm run lint && cd .. && docker run --rm -v android_gradle-cache:/home/gradle/.gradle -v robolectric-m2:/root/.m2 -v "$PWD":/src dashhome-apk-builder:1 bash -c "cd /src/android && ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest --no-daemon"'
 
 test:
   instructions: |
