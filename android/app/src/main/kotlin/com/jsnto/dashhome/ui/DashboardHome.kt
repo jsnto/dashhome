@@ -237,8 +237,9 @@ private fun StatusDot(label: String, ok: Boolean) {
                 .padding(end = 4.dp)
                 .size(8.dp)
                 .background(
-                    // The web's .dot.ok: the theme's --good tone.
-                    if (ok) MaterialTheme.colorScheme.secondary
+                    // The web's .home-status .dot.ok: the accent tone
+                    // (--tile-accent).
+                    if (ok) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceVariant,
                     shape = androidx.compose.foundation.shape.CircleShape,
                 ),
