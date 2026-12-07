@@ -512,7 +512,7 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
                     // The widget's card is a cream card: the card's ink
                     // (the web's card text), not the ground's text tone.
                     color = if (m.error) MaterialTheme.colorScheme.error
-                    else CardInk,
+                    else CardInk(),
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )

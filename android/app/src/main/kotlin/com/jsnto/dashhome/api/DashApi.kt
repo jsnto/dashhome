@@ -143,6 +143,36 @@ object DashApi {
         Parsers.board(put("/api/config/refresh", JSONObject().put("refresh_seconds", seconds)).toString())
 
     /**
+     * GET /api/weather → the board's current weather (the dynamic
+     * weather theme's signal): the keyless Open-Meteo current weather
+     * for the board's location, resolved server-side (no key or
+     * credential ever reaches the app; the answer carries only the
+     * public forecast fields). A degraded source never errors: no
+     * location set or the source down answers the degraded state as
+     * condition "unknown" (the selected static theme stands).
+     */
+    suspend fun getWeather(): WeatherReport = Parsers.weather(get("/api/weather").toString())
+
+    /**
+     * PUT /api/config/weather → persist the board's weather location
+     * (board.weather) server-side: both coordinates together (a save),
+     * or both null (a clear, back to the environment fallback - the
+     * dynamic weather theme stays off until a location is saved).
+     * Returns the saved board (adopt it).
+     */
+    suspend fun setWeatherLocation(lat: Double?, lon: Double?): Board {
+        val body = JSONObject()
+        if (lat == null || lon == null) {
+            body.put("lat", JSONObject.NULL)
+            body.put("lon", JSONObject.NULL)
+        } else {
+            body.put("lat", lat)
+            body.put("lon", lon)
+        }
+        return Parsers.board(put("/api/config/weather", body).toString())
+    }
+
+    /**
      * Persist part of the board's views section (board.views) server-side
      * - the module dashboard's half of it: [calendarMode] how the
      * Calendar module's page renders, and [haTiles] the Home Assistant

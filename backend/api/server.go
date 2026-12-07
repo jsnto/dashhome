@@ -102,6 +102,12 @@ type Server struct {
 	// instead of paying the preparation's download again.
 	asIsMu   sync.Mutex
 	asIsMemo map[string]bool
+
+	// The dynamic weather theme's upstream (the keyless Open-Meteo
+	// current-weather endpoint, fetched server-side — no key or
+	// credential rides the route) with its cache and degradation policy
+	// (see weather.go). SetWeatherSource swaps the upstream (tests).
+	weather *weatherService
 }
 
 // NewServer builds a Server. All dependencies may be nil (unconfigured).
@@ -118,8 +124,13 @@ func NewServer(cfg *config.Config, google GoogleAPI, haClient ha.StatesClient, h
 		videoPreps: map[string]*videoPrep{},
 		videoWork:  make(chan struct{}, videoWorkSlots),
 		asIsMemo:   map[string]bool{},
+		weather:    newWeatherService(newOpenMeteoSource()),
 	}
 }
+
+// SetWeatherSource swaps the weather upstream (the tests' seam; the
+// production default is the Open-Meteo current-weather endpoint).
+func (s *Server) SetWeatherSource(src WeatherSource) { s.weather.setSource(src) }
 
 // Engine builds the gin engine with all routes.
 func (s *Server) Engine() *gin.Engine {
@@ -139,6 +150,8 @@ func (s *Server) Engine() *gin.Engine {
 	api.PUT("/config/google", s.putConfigGoogle)
 	api.PUT("/config/hermes", s.putConfigHermes)
 	api.PUT("/config/immich", s.putConfigImmich)
+	api.GET("/weather", s.getWeather)
+	api.PUT("/config/weather", s.putConfigWeather)
 	api.GET("/calendars", s.listCalendars)
 	api.GET("/events", s.listEvents)
 	api.GET("/ha/entities", s.haEntities)

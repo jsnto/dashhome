@@ -130,6 +130,30 @@ export interface ApiBoard {
    *  predating the module — the effective settings are the defaults,
    *  including the home-lab default address). */
   immich?: ImmichSettings | null
+  /** The board's weather location (board.weather, the dynamic weather
+   *  theme's signal source): the latitude/longitude the backend
+   *  resolves the current weather for (fetched server-side from the
+   *  keyless Open-Meteo endpoint). Absent until one is saved. */
+  weather?: { lat: number; lon: number } | null
+}
+
+/**
+ * The board's current weather (GET /api/weather, the dynamic weather
+ * theme's signal): the condition the effect layer understands ("snow"
+ * and "rain" drive an effect; everything else — clear, partly, cloudy,
+ * fog, and "unknown" (no location, source down) — leaves the selected
+ * static theme standing). The route never errors for a degraded source:
+ * status "unavailable" / "no_location" carries condition "unknown".
+ */
+export interface ApiWeather {
+  source: string
+  lat: number | null
+  lon: number | null
+  condition: 'snow' | 'rain' | 'clear' | 'partly' | 'cloudy' | 'fog' | 'unknown'
+  temp_c: number | null
+  fetched_at: string | null
+  status: 'ok' | 'unavailable' | 'no_location'
+  stale?: boolean
 }
 
 /** The Home Assistant module's connection settings as the board surface

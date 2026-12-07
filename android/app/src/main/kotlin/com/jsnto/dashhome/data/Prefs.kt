@@ -3,8 +3,11 @@ package com.jsnto.dashhome.data
 import android.content.Context
 
 /**
- * The app's client-side persistence: the dashhome server URL and the
- * user's light/dark theme choice (the web persists it in
+ * The app's client-side persistence: the dashhome server URL, the
+ * user's light/dark theme choice, and the user's theme SET choice (the
+ * board's look - the default family theme or one of the seasonal /
+ * ambient sets; the web persists the set in
+ * localStorage['dashhome-theme-set'], the mode in
  * localStorage['dashhome-theme']). The dashboard has no login, so these
  * are the only client-side settings; they live in SharedPreferences and
  * are restored into the app on startup (MainActivity) and when the app
@@ -15,6 +18,7 @@ object Prefs {
     private const val FILE = "dashhome"
     private const val KEY_BASE = "server_url"
     private const val KEY_THEME = "theme"
+    private const val KEY_THEME_SET = "theme_set"
 
     private fun store(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -48,6 +52,25 @@ object Prefs {
     fun setTheme(context: Context, theme: String) {
         if (theme == "light" || theme == "dark") {
             store(context).edit().putString(KEY_THEME, theme).apply()
+        }
+    }
+
+    /**
+     * The user's theme set choice (a registry id, the web's
+     * localStorage['dashhome-theme-set']), or null when the user never
+     * picked (the default set - the current look - applies). Out-of-
+     * registry values read back as null (the web's readStoredThemeSet
+     * validates the same way).
+     */
+    fun themeSet(context: Context): String? {
+        val s = store(context).getString(KEY_THEME_SET, null)
+        return s?.takeIf { com.jsnto.dashhome.ui.theme.isThemeSetId(it) }
+    }
+
+    /** Persist the user's theme set choice (the web's storeThemeSet). */
+    fun setThemeSet(context: Context, id: String) {
+        if (com.jsnto.dashhome.ui.theme.isThemeSetId(id)) {
+            store(context).edit().putString(KEY_THEME_SET, id).apply()
         }
     }
 }

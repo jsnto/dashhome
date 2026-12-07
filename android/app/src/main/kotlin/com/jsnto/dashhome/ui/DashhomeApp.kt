@@ -49,13 +49,17 @@ import com.jsnto.dashhome.api.DashApi
 import com.jsnto.dashhome.api.Integrations
 import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModulesState
+import com.jsnto.dashhome.api.WeatherReport
 import com.jsnto.dashhome.data.Prefs
 import com.jsnto.dashhome.ui.state.ChatState
+import com.jsnto.dashhome.ui.theme.DEFAULT_THEME_SET
 import com.jsnto.dashhome.ui.theme.CardHead
 import com.jsnto.dashhome.ui.theme.CardInk
 import com.jsnto.dashhome.ui.theme.DashhomeTheme
 import com.jsnto.dashhome.ui.theme.effectiveTheme
+import com.jsnto.dashhome.ui.theme.isThemeSetId
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 
 /**
  * App root: a setup screen until a server URL is saved, then the
@@ -85,6 +89,14 @@ import kotlinx.coroutines.CoroutineScope
  */
 private const val WIDE_SCREEN_DP = 600
 
+/**
+ * The board's weather poll cadence (the web's WEATHER_POLL_MS): the
+ * backend caches the upstream fetch for fifteen minutes, so the poll is
+ * cheap server-side; the cadence only bounds how soon a condition
+ * change reaches the board's effect layer.
+ */
+private const val WEATHER_POLL_MS = 30 * 60 * 1000L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashhomeRoot(updateManager: UpdateManager? = null) {
@@ -112,12 +124,28 @@ fun DashhomeRoot(updateManager: UpdateManager? = null) {
         themeChoice = t
     }
 
-    DashhomeTheme(dark = dark) {
+    // The theme SET (the board's look, the web's useThemeSet): the
+    // persisted pick (or the default set - the current look) selects
+    // the palette; every surface renders in the one selected theme. The
+    // pick persists in SharedPreferences (this surface's settings
+    // persistence).
+    var themeSetChoice by remember { mutableStateOf(Prefs.themeSet(context)) }
+    val setId = themeSetChoice ?: DEFAULT_THEME_SET
+    fun pickThemeSet(id: String) {
+        // Registry ids only (the picker offers only those).
+        if (!isThemeSetId(id)) return
+        Prefs.setThemeSet(context, id)
+        themeSetChoice = id
+    }
+
+    DashhomeTheme(dark = dark, setId = setId) {
         DashhomeShell(
             context = context,
             wide = wide,
             themeName = themeName,
             onThemePick = pickTheme,
+            themeSetId = setId,
+            onThemeSetPick = { id -> pickThemeSet(id) },
             updateManager = manager,
         )
     }
@@ -130,6 +158,8 @@ private fun DashhomeShell(
     wide: Boolean,
     themeName: String,
     onThemePick: (String) -> Unit,
+    themeSetId: String,
+    onThemeSetPick: (String) -> Unit,
     updateManager: UpdateManager,
 ) {
     var connected by rememberSaveable { mutableStateOf(Prefs.hasServer(context)) }
@@ -171,6 +201,28 @@ private fun DashhomeShell(
         // the HA page's embed re-fetches in place (the web's configSaves
         // re-fetch).
         configSaves++
+    }
+
+    // The dynamic weather theme: the board's current weather, polled
+    // for the effect (snowing -> snow on the UI, raining -> rain;
+    // everything else - and every degraded state - leaves the selected
+    // theme standing). There is no error surface: the fetch is
+    // failure-tolerant (a failed poll keeps the previous answer) and
+    // the route itself never errors (it answers the degraded state as
+    // condition "unknown"). A location save bumps [weatherRefreshes],
+    // restarting the poll for an immediate fresh answer.
+    var weather by remember { mutableStateOf<WeatherReport?>(null) }
+    var weatherRefreshes by remember { mutableIntStateOf(0) }
+    LaunchedEffect(DashApi.baseUrl, weatherRefreshes) {
+        while (true) {
+            try {
+                weather = DashApi.getWeather()
+            } catch (e: ApiException) {
+                // Graceful degradation: the previous answer (or none)
+                // stands; the selected static theme shows.
+            }
+            delay(WEATHER_POLL_MS)
+        }
     }
 
     // The view on screen: "home", a module id, or "settings" (the views
@@ -218,26 +270,38 @@ private fun DashhomeShell(
                 val modules = remember(c.board.modules, c.board.views) {
                     Modules.normalizeModulesState(c.board.modules, c.board.views)
                 }
-                ModuleShell(
-                    cfg = c,
-                    modules = modules,
-                    view = view,
-                    onViewChange = { view = it },
-                    wide = wide,
-                    themeName = themeName,
-                    onThemePick = onThemePick,
-                    updateManager = updateManager,
-                    chat = chat,
-                    chatScope = chatScope,
-                    configSaves = configSaves,
-                    onSaved = adopt,
-                    onClearServer = {
-                        Prefs.clear(context)
-                        DashApi.baseUrl = ""
-                        view = "home"
-                        connected = false
-                    },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    ModuleShell(
+                        cfg = c,
+                        modules = modules,
+                        view = view,
+                        onViewChange = { view = it },
+                        wide = wide,
+                        themeName = themeName,
+                        onThemePick = onThemePick,
+                        themeSetId = themeSetId,
+                        onThemeSetPick = onThemeSetPick,
+                        updateManager = updateManager,
+                        chat = chat,
+                        chatScope = chatScope,
+                        configSaves = configSaves,
+                        onSaved = adopt,
+                        weather = weather,
+                        onWeatherRefresh = { weatherRefreshes++ },
+                        onClearServer = {
+                            Prefs.clear(context)
+                            DashApi.baseUrl = ""
+                            view = "home"
+                            connected = false
+                        },
+                    )
+                    // The dynamic weather theme's effect layer (the
+                    // selected theme's snow/rain, worn on top of every
+                    // surface): full-screen and non-interactive, so it
+                    // never shifts or obscures content. No effect mounts
+                    // when there is nothing to show.
+                    WeatherEffectOverlay(effect = weatherEffect(weather?.condition))
+                }
             }
         }
     }
@@ -259,11 +323,15 @@ private fun ModuleShell(
     wide: Boolean,
     themeName: String,
     onThemePick: (String) -> Unit,
+    themeSetId: String,
+    onThemeSetPick: (String) -> Unit,
     updateManager: UpdateManager,
     chat: ChatState,
     chatScope: CoroutineScope,
     configSaves: Int,
     onSaved: (board: Board, integrations: Integrations) -> Unit,
+    weather: WeatherReport?,
+    onWeatherRefresh: () -> Unit,
     onClearServer: () -> Unit,
 ) {
     val title = when (view) {
@@ -313,6 +381,10 @@ private fun ModuleShell(
                     onClearServer = onClearServer,
                     theme = themeName,
                     onThemePick = onThemePick,
+                    themeSetId = themeSetId,
+                    onThemeSetPick = onThemeSetPick,
+                    weather = weather,
+                    onWeatherRefresh = onWeatherRefresh,
                     updateManager = updateManager,
                     modulesState = modules,
                     board = cfg.board,
@@ -385,7 +457,7 @@ fun SectionCard(
             // The web's card text: the cards' ink (the web's --ink,
             // the same value in both themes), not the muted ink the
             // surfaceVariant role carries.
-            contentColor = CardInk,
+            contentColor = CardInk(),
             modifier = modifier,
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
@@ -395,7 +467,7 @@ fun SectionCard(
                         style = MaterialTheme.typography.titleMedium,
                         // The web's card titles: the card-head tone
                         // (the web's --card-head, both themes).
-                        color = CardHead,
+                        color = CardHead(),
                         modifier = Modifier.weight(1f),
                     )
                     actions()

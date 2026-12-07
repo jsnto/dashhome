@@ -53,7 +53,20 @@ light/dark theme (the family-portal wall look - a warm dark green ground
 with a subtle crosshatch, cream cards with gold borders and serif
 small-caps heads, and a bottom row of dark module tiles; the light
 variant is the day-side parchment of the same family - persisted per
-browser, defaults to the OS preference), a
+browser, defaults to the OS preference), a **theme** (the board's look,
+persisted per surface and rendered by every surface: the default set is
+the current look, unchanged, plus the seasonal sets - Christmas, Chinese
+New Year, and Halloween - and one ambient non-seasonal set, Aurora -
+the night sky; each set is a palette wearing the same structure, defined
+as a registry entry plus one localized CSS block per mode, so a new
+theme is a cheap, localized change), and a **weather theme** (the
+board's location - its latitude/longitude, persisted to `dashhome.json`
+as `board.weather` or set via `WEATHER_LAT`/`WEATHER_LON` - whose
+keyless Open-Meteo current weather the backend resolves server-side:
+snowing shows snow on the UI, raining shows rain, and clear/partly
+cloudy or any degraded state leaves the selected static theme standing
+- no key or credential ever reaches the browser, and a down source is
+a degraded answer, never an error). a
 **Modules** section (the default): one row per installed module —
 install it or remove it from the dashboard (its menu button and widget
 leave with it), toggle its dashboard-home widget option, and edit its
@@ -73,7 +86,8 @@ their own sections (`board.google`, `board.home_assistant`,
 `board.hermes`; see Configuration below), alongside the module's state
 (which modules are installed, which widgets are on), persisted to
 `dashhome.json` as `board.modules` (an opaque JSON section the backend
-stores verbatim); and an Updates section (the
+stores verbatim), the board's weather location (`board.weather`;
+see the weather theme above), and an Updates section (the
 live-update interval — how often the calendar widget re-fetches from the
 backend, persisted to `dashhome.json`). The menu bar's *Settings*
 button opens the page — its own view, like the module pages.
@@ -425,6 +439,7 @@ affected route degrades to the original bytes (the route still answers).
     "shuffle": true,
     "videos": true
   },
+  "weather": { "lat": 47.1, "lon": 8.4 },
   "views": {
     "calendar_mode": "month",
     "ha_tiles": [{ "id": "ha-1", "entity": "light.kitchen", "kind": "button" }]
@@ -486,6 +501,16 @@ dashboard, no token in the URL):
   `true`), and `videos` (mixes the source's videos into the deck; default
   on, a stored `false` is a deliberate off). Hand-edited values are
   repaired to the documented defaults, not rejected.
+- `weather` — the board's weather location (the dynamic weather
+  theme's signal; optional; missing = the `WEATHER_LAT`/`WEATHER_LON`
+  environment fallback, and the dynamic weather theme stays off until a
+  location is set): `lat` (−90…90) and `lon` (−180…180) — the
+  latitude/longitude the backend resolves the current weather for, via
+  the keyless Open-Meteo endpoint fetched **server-side** (no key or
+  credential ever reaches the browser or the app). Saved from the
+  settings screen's Appearance section (the latitude/longitude fields)
+  or `PUT /api/config/weather`; a one-sided or out-of-range hand edit is
+  ignored (the previous location stands), not rejected.
 - `views` — the legacy tile-layout section. The module dashboard (both
   clients) reads three of its fields — `calendar_mode` (how the Calendar
   module's page
@@ -586,6 +611,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `FRONTEND_PORT` | `8000` | Docker: published host port for the frontend (dashboard) service |
 | `DATA_DIR` | `./data` | Push records + Google token cache + the Immich transcode cache (HEIC-to-JPEG photos and remuxed/transcoded videos) |
 | `CONFIG_FILE` | `./dashhome.json` | Dashboard config |
+| `WEATHER_LAT` / `WEATHER_LON` | — (unset) | The board's weather location fallback (the dynamic weather theme's signal): used when no `board.weather` section is saved (a saved board location always wins); out-of-range or non-numeric values are ignored (the dynamic theme stays off) |
 
 ## API
 
@@ -602,6 +628,8 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `PUT /api/config/google` | `{"service_account_file": "…", "domain": "…", "client_id": "…", "client_secret": "…" (omitted or null keeps the stored secret; an empty string clears it), "redirect_uri": "…", "token_cache": "…", "access_token": "…" (omitted or null keeps the stored token; an empty string clears it), "endpoint": "…"}` (a complete statement of the Calendar module's Google credential settings; the secrets excepted) → persist them to `dashhome.json` as `board.google` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the secrets masked) |
 | `PUT /api/config/hermes` | `{"base_url": "…", "chat_path": "…", "auth_header": "…", "auth_value": "…" (omitted or null keeps the stored value; an empty string clears it), "push_token": "…" (omitted or null keeps the stored token; an empty string clears it)}` (a complete statement of the Hermes module's connection settings; the secrets excepted) → persist them to `dashhome.json` as `board.hermes` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the secrets masked) |
 | `PUT /api/config/immich` | `{"url": "…", "api_key": "…" (omitted or null keeps the stored key; an empty string clears it), "source": "all"\|"album", "album_id": "…", "media_source": "transcoded"\|"original" (which versions of the photos and videos the slideshow serves; the default is transcoded), "interval_seconds": n, "shuffle": bool, "videos": bool (mixes the source's videos into the deck; omitted keeps the default, on)}` — a complete statement of the Immich module's settings (the key excepted) → persist them to `dashhome.json` as `board.immich` (the board file must be writable by the backend); a malformed body is refused with `400 bad_request`, an invalid section with `400 bad_immich`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board, integrations}` (the saved board, the key masked) |
+| `GET /api/weather` | The board's current weather (the dynamic weather theme's signal): the keyless Open-Meteo current weather for the board's location (a saved `board.weather` section, else `WEATHER_LAT`/`WEATHER_LON`), fetched **server-side** — no key or credential ever reaches the client; the answer carries only public forecast fields. The route **never errors for a degraded source**: no location set answers `200` with `condition "unknown"`, `status "no_location"` (no upstream call); the source down answers the last honest fetch flagged `stale` while it is within the six-hour stale window, else `200` with `condition "unknown"`, `status "unavailable"` (the client leaves the selected static theme standing — there is no error surface for this). The upstream fetch is cached server-side for fifteen minutes per location (the board's poll stays cheap: ≤ ~96 upstream calls a day), and the WMO weather code maps to the effect layer's conditions (`snow`, `rain`, `clear`, `partly`, `cloudy`, `fog`, else `unknown`) |
+| `PUT /api/config/weather` | `{"lat": n, "lon": n}` (both coordinates together: lat −90…90, lon −180…180) → persist the board's weather location to `dashhome.json` as `board.weather` (the board file must be writable by the backend); `{"lat": null, "lon": null}` clears it (back to the environment fallback — the dynamic weather theme stays off until a location is saved); a one-sided or out-of-range save is refused with `400 bad_weather`, `503 no_board_file` when the board file is missing, `503 board_file_not_writable` when it is not writable, `200 {board}` |
 | `GET /api/calendars` | Calendar tabs: the configured `calendars` (shown even if the API's calendar list omits them), else every calendar visible to the credentials (labels from config) |
 | `GET /api/events?start=&end=&calendar=` | Events in a range (RFC3339 or `YYYY-MM-DD`); optional `calendar` ID; otherwise all configured calendars (summary) |
 | `GET /api/ha/entities` | Configured entities with current states |

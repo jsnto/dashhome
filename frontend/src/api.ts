@@ -2,6 +2,7 @@ import type {
   ApiBoard,
   ApiConfig,
   ApiEvent,
+  ApiWeather,
   CalendarInfo,
   CalendarMode,
   ChatMessage,
@@ -311,4 +312,28 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(settings),
     }),
+
+  /**
+   * The board's current weather (the dynamic weather theme's signal):
+   * the keyless Open-Meteo current weather for the board's location,
+   * fetched server-side (no key or credential ever reaches the browser;
+   * the answer carries only the public forecast fields). The route never
+   * errors for a degraded source: no location set or the source down
+   * answer 200 with condition "unknown" (the selected static theme
+   * stands - there is no error surface for this).
+   */
+  getWeather: () => request<ApiWeather>('/weather'),
+
+  /**
+   * Persist the board's weather location (board.weather) server-side:
+   * both coordinates together (a save), or both null (a clear, back to
+   * the environment fallback - the dynamic weather theme stays off
+   * until a location is saved). The answer carries the saved board
+   * (adopt it).
+   */
+  setWeatherLocation: (lat: number | null, lon: number | null) =>
+    request<{ board: ApiBoard }>('/config/weather', {
+      method: 'PUT',
+      body: JSON.stringify({ lat, lon }),
+    }).then((b) => b.board),
 }

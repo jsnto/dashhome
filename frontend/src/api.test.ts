@@ -628,3 +628,87 @@ describe('api.setHermes', () => {
     })
   })
 })
+
+describe('api.getWeather', () => {
+  it('GETs /api/weather and returns the weather answer', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          source: 'open-meteo',
+          lat: 47.1,
+          lon: 8.4,
+          condition: 'snow',
+          temp_c: 1.5,
+          fetched_at: '2026-02-09T06:00:00.000Z',
+          status: 'ok',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.getWeather()
+    expect(got.condition).toBe('snow')
+    expect(got.status).toBe('ok')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/weather')
+    expect(init.method).toBeUndefined()
+  })
+})
+
+describe('api.setWeatherLocation', () => {
+  it('PUTs the coordinates together and returns the persisted board', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          board: { weather: { lat: 47.1, lon: 8.4 } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setWeatherLocation(47.1, 8.4)
+    expect(got.weather).toEqual({ lat: 47.1, lon: 8.4 })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/weather')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(String(init.body))).toEqual({ lat: 47.1, lon: 8.4 })
+  })
+
+  it('PUTs both-null to clear the location (back to the environment fallback)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ board: { weather: null } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const got = await api.setWeatherLocation(null, null)
+    expect(got.weather).toBeNull()
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/config/weather')
+    expect(JSON.parse(String(init.body))).toEqual({ lat: null, lon: null })
+  })
+
+  it('surfaces backend validation errors as ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: 'bad_value', detail: 'lat out of range' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+
+    await expect(api.setWeatherLocation(91, 0)).rejects.toMatchObject({
+      code: 'bad_value',
+    })
+  })
+})

@@ -411,4 +411,53 @@ class ParsersTest {
         assertEquals("video", list[1].kind)
         assertEquals(null, list[1].createdAt)
     }
+
+    @Test
+    fun `weather parses the weather answer`() {
+        val w = Parsers.weather(
+            """{"source":"open-meteo","lat":47.1,"lon":8.4,"condition":"snow","temp_c":1.5,"fetched_at":"2026-01-05T06:00:00Z","status":"ok"}""",
+        )
+        assertEquals("open-meteo", w.source)
+        assertEquals(47.1, w.lat!!, 0.001)
+        assertEquals(8.4, w.lon!!, 0.001)
+        assertEquals("snow", w.condition)
+        assertEquals(1.5, w.tempC!!, 0.001)
+        assertEquals("2026-01-05T06:00:00Z", w.fetchedAt)
+        assertEquals("ok", w.status)
+        assertEquals(false, w.stale)
+    }
+
+    @Test
+    fun `weather parses the degraded answers`() {
+        // No location: a 200 degraded answer, condition "unknown".
+        val noLoc = Parsers.weather(
+            """{"source":"open-meteo","lat":null,"lon":null,"condition":"unknown","temp_c":null,"fetched_at":null,"status":"no_location"}""",
+        )
+        assertEquals("unknown", noLoc.condition)
+        assertEquals("no_location", noLoc.status)
+        assertEquals(null, noLoc.lat)
+        assertEquals(null, noLoc.tempC)
+        // Source down: the cached stale answer (the static theme stands
+        // - the condition is "unknown" until a fresh answer lands).
+        val stale = Parsers.weather(
+            """{"source":"open-meteo","lat":47.1,"lon":8.4,"condition":"unknown","temp_c":null,"fetched_at":"2026-01-01T00:00:00Z","status":"unavailable","stale":true}""",
+        )
+        assertEquals("unavailable", stale.status)
+        assertEquals(true, stale.stale)
+    }
+
+    @Test
+    fun `board parses the weather location`() {
+        val b = Parsers.board(
+            """{"board":{"weather":{"lat":47.1,"lon":8.4}}}""",
+        )
+        assertEquals(47.1, b.weather!!.lat, 0.001)
+        assertEquals(8.4, b.weather!!.lon, 0.001)
+        // Absent (or a null) location: no location (the env fallback).
+        assertEquals(null, Parsers.board("""{"board":{}}""").weather)
+        assertEquals(null, Parsers.board("""{"board":{"weather":null}}""").weather)
+        // A garbled location (freehand board file) is dropped, never
+        // crashed on.
+        assertEquals(null, Parsers.board("""{"board":{"weather":{"lat":"x"}}}""").weather)
+    }
 }

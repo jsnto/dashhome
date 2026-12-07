@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>dashhome</title>
     <script>
-      // Apply the persisted theme (or the OS preference) before first paint
-      // so the page never flashes the wrong theme. Mirrors src/theme.ts.
+      // Apply the persisted theme (or the OS preference) and the theme
+      // set (or the default set) before first paint so the page never
+      // flashes the wrong look. Mirrors src/theme.ts.
       (function () {
         try {
           var t = localStorage.getItem('dashhome-theme');
@@ -18,8 +19,15 @@
                 : 'dark';
           }
           document.documentElement.setAttribute('data-theme', t);
+          var s = localStorage.getItem('dashhome-theme-set');
+          var sets = ['default', 'christmas', 'cny', 'halloween', 'aurora'];
+          document.documentElement.setAttribute(
+            'data-set',
+            sets.indexOf(s) >= 0 ? s : 'default',
+          );
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');
+          document.documentElement.setAttribute('data-set', 'default');
         }
       })();
     </script>

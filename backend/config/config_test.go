@@ -1929,3 +1929,165 @@ func TestSetModuleSettingsFailedWriteLeavesStateUntouched(t *testing.T) {
 		t.Errorf("in-memory HA url = %q, want the previous value", url)
 	}
 }
+
+// --- weather location ------------------------------------------------------
+
+func TestWeatherLocationBoardWinsOverEnv(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dashhome.json")
+	if err := os.WriteFile(file, []byte(`{ "weather": { "lat": 47.1, "lon": 8.4 } }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_FILE", file)
+	t.Setenv("WEATHER_LAT", "1.5")
+	t.Setenv("WEATHER_LON", "2.5")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	lat, lon, ok := cfg.WeatherLocation()
+	if !ok || lat != 47.1 || lon != 8.4 {
+		t.Errorf("WeatherLocation = (%v, %v, %v), want (47.1, 8.4, true) - the board file wins over the environment", lat, lon, ok)
+	}
+}
+
+func TestWeatherLocationEnvFallback(t *testing.T) {
+	t.Setenv("CONFIG_FILE", filepath.Join(t.TempDir(), "nope.json"))
+	t.Setenv("WEATHER_LAT", "1.5")
+	t.Setenv("WEATHER_LON", "2.5")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	lat, lon, ok := cfg.WeatherLocation()
+	if !ok || lat != 1.5 || lon != 2.5 {
+		t.Errorf("WeatherLocation = (%v, %v, %v), want (1.5, 2.5, true) - the environment fallback", lat, lon, ok)
+	}
+}
+
+func TestWeatherLocationUnset(t *testing.T) {
+	t.Setenv("CONFIG_FILE", filepath.Join(t.TempDir(), "nope.json"))
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, _, ok := cfg.WeatherLocation(); ok {
+		t.Error("WeatherLocation must report not set when neither the board file nor the environment set a location")
+	}
+	// A lone environment value (lat without lon) is not a location.
+	t.Setenv("WEATHER_LAT", "1.5")
+	if _, _, ok := cfg.WeatherLocation(); ok {
+		t.Error("a lone WEATHER_LAT (no WEATHER_LON) must not form a location")
+	}
+}
+
+func TestWeatherLocationRepairsGarbage(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dashhome.json")
+	if err := os.WriteFile(file, []byte(`{ "weather": { "lat": 91, "lon": 8.4 } }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_FILE", file)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	// The stored section is out of range: it repairs to "unset" (the
+	// environment fallback applies, and none is set here).
+	if _, _, ok := cfg.WeatherLocation(); ok {
+		t.Error("an out-of-range stored section must not form a location")
+	}
+}
+
+func TestSetWeatherPersistsAndClears(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dashhome.json")
+	if err := os.WriteFile(file, []byte(`{ "refresh_seconds": 30 }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_FILE", file)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	lat, lon := 47.1, 8.4
+	if err := cfg.SetWeather(&lat, &lon); err != nil {
+		t.Fatalf("SetWeather: %v", err)
+	}
+	if got, gotLon, ok := cfg.WeatherLocation(); !ok || got != 47.1 || gotLon != 8.4 {
+		t.Errorf("in-memory WeatherLocation = (%v, %v, %v), want (47.1, 8.4, true)", got, gotLon, ok)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk Board
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatalf("board file not valid JSON: %v: %s", err, data)
+	}
+	if onDisk.Weather == nil || onDisk.Weather.Lat == nil || *onDisk.Weather.Lat != 47.1 || onDisk.Weather.Lon == nil || *onDisk.Weather.Lon != 8.4 {
+		t.Errorf("on-disk weather = %+v, want {lat: 47.1, lon: 8.4}", onDisk.Weather)
+	}
+	// The refresh_seconds field survives the weather write.
+	if onDisk.RefreshSeconds != 30 {
+		t.Errorf("refresh_seconds = %d after the weather write, want 30", onDisk.RefreshSeconds)
+	}
+
+	// A clear (both omitted) removes the section; the refresh value
+	// survives that write too.
+	if err := cfg.SetWeather(nil, nil); err != nil {
+		t.Fatalf("SetWeather (clear): %v", err)
+	}
+	data, err = os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onDisk = Board{}
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatalf("board file not valid JSON: %v: %s", err, data)
+	}
+	if onDisk.Weather != nil {
+		t.Errorf("on-disk weather = %+v after the clear, want absent", onDisk.Weather)
+	}
+	if onDisk.RefreshSeconds != 30 {
+		t.Errorf("refresh_seconds = %d after the clear, want 30", onDisk.RefreshSeconds)
+	}
+}
+
+func TestSetWeatherInvalidLeavesStateUntouched(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "dashhome.json")
+	if err := os.WriteFile(file, []byte(`{ "weather": { "lat": 47.1, "lon": 8.4 } }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_FILE", file)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	badLat := 91.0
+	if err := cfg.SetWeather(&badLat, nil); err == nil {
+		t.Error("a lone latitude must be refused")
+	}
+	badLon := 181.0
+	if err := cfg.SetWeather(&badLat, &badLon); err == nil {
+		t.Error("an out-of-range longitude must be refused")
+	}
+	if err := cfg.SetWeather(nil, &badLon); err == nil {
+		t.Error("a lone longitude must be refused")
+	}
+	// The stored section survives the refusals.
+	if got, gotLon, ok := cfg.WeatherLocation(); !ok || got != 47.1 || gotLon != 8.4 {
+		t.Errorf("WeatherLocation = (%v, %v, %v) after the refusals, want (47.1, 8.4, true)", got, gotLon, ok)
+	}
+}
+
+func TestSetWeatherNoBoardFile(t *testing.T) {
+	cfg := &Config{}
+	lat := 47.1
+	if err := cfg.SetWeather(&lat, &lat); !errors.Is(err, ErrNoBoardFile) {
+		t.Errorf("SetWeather = %v, want ErrNoBoardFile", err)
+	}
+}

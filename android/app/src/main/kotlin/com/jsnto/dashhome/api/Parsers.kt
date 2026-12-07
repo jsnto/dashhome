@@ -159,7 +159,29 @@ object Parsers {
                 videos = booleanOrNull(im, "videos"),
             )
         },
+        weather = b?.optJSONObject("weather")?.let { w ->
+            val lat = w.optDouble("lat", Double.NaN)
+            val lon = w.optDouble("lon", Double.NaN)
+            WeatherLocation(lat, lon).takeIf { it.lat.isFinite() && it.lon.isFinite() }
+        },
     )
+
+    /** GET /api/weather → the board's current weather (the dynamic
+     *  weather theme's signal; a degraded source answers 200 with
+     *  condition "unknown" - the route never errors). */
+    fun weather(body: String): WeatherReport = parse("weather") {
+        val j = JSONObject(body)
+        WeatherReport(
+            source = j.optString("source", ""),
+            lat = doubleOrNull(j, "lat"),
+            lon = doubleOrNull(j, "lon"),
+            condition = j.optString("condition", "unknown").ifEmpty { "unknown" },
+            tempC = doubleOrNull(j, "temp_c"),
+            fetchedAt = j.optString("fetched_at", "").ifEmpty { null },
+            status = j.optString("status", "unknown"),
+            stale = j.optBoolean("stale", false),
+        )
+    }
 
     /**
      * One module's entry in the board's modules section: a plain object
@@ -182,6 +204,18 @@ object Parsers {
     private fun booleanOrNull(o: JSONObject, key: String): Boolean? =
         when (val v = o.opt(key)) {
             is Boolean -> v
+            else -> null
+        }
+
+    /**
+     * A numeric JSON field as a Double, or null: missing, JSON null,
+     * non-numeric, or non-finite values are null (the board file is
+     * freehand-editable; the same rule the web's Number() checks apply).
+     */
+    private fun doubleOrNull(o: JSONObject, key: String): Double? =
+        when (val v = o.opt(key)) {
+            is Number -> v.toDouble().takeIf { it.isFinite() }
+            is String -> v.toDoubleOrNull()
             else -> null
         }
 
