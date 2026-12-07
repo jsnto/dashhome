@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -623,7 +624,11 @@ private fun DeckCaption(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(end = 8.dp).testTag("deckCount"),
         )
-        TextButton(onClick = onReload, modifier = Modifier.testTag("deckReload")) {
+        TextButton(
+            onClick = onReload,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            modifier = Modifier.testTag("deckReload"),
+        ) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = null,

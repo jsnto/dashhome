@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -194,20 +195,31 @@ fun CalendarScreen(
                 .fillMaxWidth()
                 .padding(top = 12.dp),
         ) {
-            TextButton(onClick = { shift(-1) }) { Text("‹") }
+            TextButton(
+                onClick = { shift(-1) },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            ) {
+                Text("‹")
+            }
             Text(
                 text = monthTitle(year, month),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            TextButton(onClick = { shift(1) }) { Text("›") }
+            TextButton(
+                onClick = { shift(1) },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+            ) {
+                Text("›")
+            }
             TextButton(
                 onClick = {
                     year = today.year
                     month = today.monthValue
                     selectedDay = null
                 },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
             ) {
                 Text("Today")
             }
@@ -466,7 +478,7 @@ private fun DayCell(
         Text(
             text = date.dayOfMonth.toString(),
             style = MaterialTheme.typography.labelMedium,
-            color = if (today) MaterialTheme.colorScheme.primary else dayColor,
+            color = if (today) MaterialTheme.colorScheme.onTertiaryContainer else dayColor,
             fontWeight = if (today) FontWeight.Bold else FontWeight.Normal,
         )
         events.take(MAX_CHIPS).forEach { e ->

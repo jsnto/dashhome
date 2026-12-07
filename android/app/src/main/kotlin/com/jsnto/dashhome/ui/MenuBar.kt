@@ -144,7 +144,7 @@ private fun MenuBarEntry(
             // The entries sit on the menu bar's ground paint (the web's
             // bottombar rides the page ground): the ground's own text
             // tone dimmed.
-            tint = if (active) MaterialTheme.colorScheme.primary
+            tint = if (active) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.size(22.dp),
         )
@@ -153,7 +153,7 @@ private fun MenuBarEntry(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-            color = if (active) MaterialTheme.colorScheme.primary
+            color = if (active) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
         )

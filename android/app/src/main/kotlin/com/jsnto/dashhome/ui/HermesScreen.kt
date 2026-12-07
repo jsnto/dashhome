@@ -314,7 +314,7 @@ private fun ChatRow(m: ChatState.Msg) {
         Text(
             text = if (m.role == ChatState.Role.USER) "You" else "Hermes",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
             fontWeight = FontWeight.Bold,
         )
         Text(

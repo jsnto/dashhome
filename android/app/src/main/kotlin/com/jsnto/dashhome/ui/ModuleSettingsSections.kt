@@ -111,7 +111,7 @@ private fun SecretField(
         Text(
             text = if (set) "Set" else "Not set",
             style = MaterialTheme.typography.labelMedium,
-            color = if (set) MaterialTheme.colorScheme.primary
+            color = if (set) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onBackground,
         )
         OutlinedTextField(
@@ -549,7 +549,7 @@ fun CalendarModuleSettings(
                 },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (google.configured && !google.loginRequired)
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.onTertiaryContainer
                 else MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.testTag("googleStatus"),
             )
@@ -882,7 +882,7 @@ fun HermesModuleSettings(
         Text(
             text = if (hermesChat) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
-            color = if (hermesChat) MaterialTheme.colorScheme.primary
+            color = if (hermesChat) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.testTag("hermesChatStatus"),
         )
@@ -950,7 +950,7 @@ fun HermesModuleSettings(
         Text(
             text = if (hermesPush) "Configured" else "Not configured",
             style = MaterialTheme.typography.labelMedium,
-            color = if (hermesPush) MaterialTheme.colorScheme.primary
+            color = if (hermesPush) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.testTag("hermesPushStatus"),
         )
