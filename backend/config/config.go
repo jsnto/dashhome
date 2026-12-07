@@ -1161,50 +1161,6 @@ func ValidateRefreshSeconds(n int) error {
 	return nil
 }
 
-// ValidateGrid reports whether dims are a sane tile grid: each dimension
-// a whole number of units within the usable range.
-func ValidateGrid(cols, rows int) error {
-	if cols < BoardGridMin || cols > BoardGridMax || rows < BoardGridMin || rows > BoardGridMax {
-		return fmt.Errorf("grid dimensions must be between %d and %d units", BoardGridMin, BoardGridMax)
-	}
-	return nil
-}
-
-// SetGrid validates the grid dimensions, persists the whole board to the
-// board file, and updates the in-memory board only after the write
-// succeeds, so a failed write leaves the running config (and the file)
-// unchanged. Stored placements that no longer fit the new grid are
-// repaired at the same time (their tiles fall back to auto placement),
-// exactly as a views write repairs them. Mirrors SetRefreshSeconds: a
-// validation error is returned as-is, and a persistence failure is wrapped
-// in ErrBoardFileNotWritable (an absent board file path is
-// ErrNoBoardFile).
-func (c *Config) SetGrid(cols, rows int) error {
-	if err := ValidateGrid(cols, rows); err != nil {
-		return err
-	}
-	if c.BoardFile == "" {
-		return ErrNoBoardFile
-	}
-	c.boardMu.Lock()
-	updated := c.Board
-	updated.Grid = &BoardGrid{Cols: cols, Rows: rows}
-	if updated.Views != nil {
-		views := *updated.Views
-		repaired := normalizeViews(&views, cols, rows)
-		updated.Views = &repaired
-	}
-	err := WriteBoardFile(c.BoardFile, updated)
-	if err == nil {
-		c.Board = updated
-	}
-	c.boardMu.Unlock()
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
-	}
-	return nil
-}
-
 // SetRefreshSeconds validates n, persists the whole board to the board file,
 // and updates the in-memory board only after the write succeeds, so a failed
 // write leaves the running config (and the file) unchanged. A persistence

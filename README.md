@@ -9,7 +9,7 @@ dashhome is a single Go process (Gin) on port **3000** that integrates with
   **Summary** tab that combines all of them into one month view;
 - **Home Assistant** — the real HA dashboard embedded in an iframe in the
   Home Assistant module's page, the entity-state API, and a read-only API
-  proxy for the dashboard inventory and their config;
+  proxy for the dashboard inventory;
 - **Hermes (chat)** — the Hermes module's chat page, plus the module's
   chat button (a floating orb on every page) that opens a Siri-style
   voice overlay: it listens to your question, gets the reply, and captions
@@ -81,7 +81,7 @@ button opens the page — its own view, like the module pages.
 Live updates: the calendar widget polls the backend on the configured
 interval; the Home Assistant module polls entity states on its own fixed
 cadence; the backend fetches fresh data from each configured service on
-every request — except the read-only HA dashboard-config proxy, which
+every request — except the read-only HA dashboard-inventory proxy, which
 caches with a short TTL.
 
 The React frontend talks only to the backend API; all integrations live in
@@ -255,10 +255,9 @@ does not make HA reachable to the viewer's browser). Two deployment notes:
   browser storage — only in the iframe's own URL (visible in that context's
   history).
 
-The backend also proxies the read-only dashboard config API (WS
-`lovelace/dashboards/list` + `lovelace/config`, with the older
-`get_dashboards`/`get_dashboard` names probed automatically): see
-`GET /api/ha/dashboards` and `GET /api/ha/dashboard/:path` below.
+The backend also proxies the read-only dashboard inventory (WS
+`lovelace/dashboards/list`, with the older `get_dashboards` name probed
+automatically): see `GET /api/ha/dashboards` below.
 
 ### Google Calendar
 
@@ -451,9 +450,9 @@ affected route degrades to the original bytes (the route still answers).
 - `grid` — the tile grid's dimensions in units: `{"cols": N, "rows": M}`
   (1–24 per axis, default 12 × 12). A legacy board field — neither the
   web module dashboard nor the Android app renders a tile grid, so both
-  leave the value untouched; the server still repairs it. Set via
-  `PUT /api/config/grid` (or by hand); stored placements that fall
-  outside a shrunken grid are repaired back to automatic placement.
+  leave the value untouched; the server still repairs it. Set by hand in
+  `dashhome.json` (no API route writes it); stored placements that fall
+  outside a shrunken grid are served repaired back to automatic placement.
 - `ha_embed` — the full-dashboard iframe (optional; missing = default
 dashboard, no token in the URL):
   - `url_path` — dashboard `url_path` to embed (`null` = the default
@@ -595,7 +594,6 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `GET /healthz` | Liveness probe |
 | `GET /api/config` | Dashboard config + integration status (no secrets) |
 | `PUT /api/config/refresh` | `{"refresh_seconds": n}` (5–3600) → persist to `dashhome.json` (the board file must be writable by the backend), `200 {board}` |
-| `PUT /api/config/grid` | `{"cols": n, "rows": m}` (1–24 per axis; both required) → set the tile grid's dimensions (a legacy board field — no client renders a tile grid) and persist to `dashhome.json` (the board file must be writable by the backend); stored placements that fall outside the new grid are repaired back to automatic placement, `400 bad_grid` for out-of-range values, `400 bad_request` for missing fields, `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/views` | `{"calendar_mode": "month"\|"schedule", "ha_tiles": [...]}` (any subset; omitted fields keep their value, `ha_tiles` replaces the list) — the module dashboard's half of the legacy views section (the Calendar module's page view, the Home Assistant module's tiles); the legacy layout fields (`order`, `hidden`, `sizes`, `geometry`) remain accepted and repaired as before (no client renders them any more) → persist to `dashhome.json` (the board file must be writable by the backend); invalid field values are refused with `400 bad_views`, `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/modules` | The dashboard's module state (a JSON object — the section is opaque to the backend, stored and echoed back verbatim; a non-object or > 64 KiB body is refused with `400 bad_modules`) → persist to `dashhome.json` as `board.modules` (the board file must be writable by the backend), `503` when the board file is missing or not writable, `200 {board}` |
 | `PUT /api/config/calendars` | `{"calendars": [{"id": "…", "label": "…"}]}` (a full-list replacement; an empty list restores "show every calendar visible to the credentials") → persist the Calendar module's configured calendars to `dashhome.json` (the board file must be writable by the backend); bad entries are refused with `400 bad_calendars`, `503` when the board file is missing or not writable, `200 {board}` |
@@ -610,7 +608,6 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `POST /api/ha/service` | `{"entity_id": "light.kitchen", "action": "toggle"\|"turn_on"\|"turn_off"}` → calls the HA service matching the action on that entity (only these three actions are accepted, on any entity domain, via `homeassistant.toggle`/`turn_on`/`turn_off`), `404 ha_entity_not_found`, `502 homeassistant_unavailable` when HA cannot be reached, `503 homeassistant_not_configured`, `200 {ok: true}` |
 | `GET /api/ha/embed-url` | Fully-formed iframe URL for the Home Assistant module page's dashboard embed (token only when `ha_embed.token_url`) |
 | `GET /api/ha/dashboards?reload=1` | Dashboard inventory (metadata only; `reload` bypasses the TTL cache) |
-| `GET /api/ha/dashboard/:path?reload=1` | One dashboard's full config JSON (pass-through); `:path` empty (i.e. `/api/ha/dashboard[/]`) = default dashboard |
 | `POST /api/hermes/chat` | `{message, conversation}` → `{reply}` |
 | `POST /api/hermes/push` | Authenticated markdown push → `201 {push}` |
 | `GET /api/hermes/pushes?limit=` | Previous pushes, newest first |
@@ -646,11 +643,10 @@ into friendly setup notes.
   embed URL with `?auth_long_lived=<token>` **only when `ha_embed.token_url`
   is set** — the token is assembled server-side for the iframe and never
   written to `dashhome.json` or browser storage.
-- The dashboard-config proxy (`/api/ha/dashboards`,
-  `/api/ha/dashboard/:path`) is read-only and caches the results in
-  memory with a TTL (`?reload=1` forces a re-fetch). The one write path to
-  Home Assistant is `POST /api/ha/service`, which accepts a fixed
-  allowlist of actions (`toggle`, `turn_on`, `turn_off` — the three
+- The dashboard-inventory proxy (`/api/ha/dashboards`) is read-only and
+  caches its results in memory with a TTL (`?reload=1` forces a
+  re-fetch). The one write path to Home Assistant is `POST /api/ha/service`,
+  which accepts a fixed allowlist of actions (`toggle`, `turn_on`, `turn_off` — the three
   standard actions, on any entity) against a caller-supplied entity ID
   (not restricted to the entities the board shows) — no free-form
   service or data payload — so the board can flip a light but
