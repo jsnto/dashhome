@@ -70,19 +70,16 @@ fun TabChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    unselectedColor: Color? = null,
 ) {
     val isSel = selected
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(8.dp),
         color = if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
-        // The muted tone for the unselected chip: the muted card ink by
-        // default (the chips on the cards), or the caller's ground tone
-        // when the chips sit on the page ground instead (the web's
-        // ground-dim vs muted card ink).
+        // All the app's chips sit on the page ground: the ground's dimmed
+        // text tone (the web's ground-dim) for the unselected chip.
         contentColor = if (isSel) MaterialTheme.colorScheme.onPrimary
-        else unselectedColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        else MaterialTheme.colorScheme.onBackground,
         modifier = modifier.semantics { this[SemanticsProperties.Selected] = isSel },
     ) {
         Text(

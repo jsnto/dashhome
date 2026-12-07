@@ -183,10 +183,6 @@ fun CalendarScreen(
                             calendarTab = id
                             selectedDay = null
                         },
-                        // The tabs sit on the page ground (the web's
-                        // section carries them on the card): the ground's
-                        // own text tone dimmed.
-                        unselectedColor = MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }

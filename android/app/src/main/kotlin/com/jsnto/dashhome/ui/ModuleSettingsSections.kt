@@ -389,14 +389,12 @@ fun HAModuleSettings(
                 selected = kind == "button",
                 onClick = { kind = "button" },
                 modifier = Modifier.testTag("haAddKind-button"),
-                unselectedColor = MaterialTheme.colorScheme.onBackground,
             )
             TabChip(
                 label = "Visual",
                 selected = kind == "visual",
                 onClick = { kind = "visual" },
                 modifier = Modifier.testTag("haAddKind-visual"),
-                unselectedColor = MaterialTheme.colorScheme.onBackground,
             )
         }
         SettingRow(label = "Label (optional)", desc = "Shown on the tile instead of the entity's own label.") {
@@ -714,7 +712,6 @@ fun CalendarModuleSettings(
                 }
             },
             modifier = Modifier.testTag("calRender-month"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
         TabChip(
             label = "Schedule",
@@ -734,7 +731,6 @@ fun CalendarModuleSettings(
                 }
             },
             modifier = Modifier.testTag("calRender-schedule"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
     }
     Text(
@@ -1129,14 +1125,12 @@ fun ImmichModuleSettings(
             selected = source == "all",
             onClick = { source = "all" },
             modifier = Modifier.testTag("immichSource-all"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
         TabChip(
             label = "Album",
             selected = source == "album",
             onClick = { source = "album" },
             modifier = Modifier.testTag("immichSource-album"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
     }
     if (source == "album") {
@@ -1250,14 +1244,12 @@ fun ImmichModuleSettings(
             selected = mediaSource == "transcoded",
             onClick = { mediaSource = "transcoded" },
             modifier = Modifier.testTag("immichMedia-transcoded"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
         TabChip(
             label = "Original",
             selected = mediaSource == "original",
             onClick = { mediaSource = "original" },
             modifier = Modifier.testTag("immichMedia-original"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
     }
     FormNote(

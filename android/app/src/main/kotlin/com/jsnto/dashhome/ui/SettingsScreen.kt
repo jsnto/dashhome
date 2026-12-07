@@ -192,7 +192,6 @@ fun SettingsScreen(
                                 section = s
                                 modulePage = null
                             },
-                            unselectedColor = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }

@@ -34,14 +34,12 @@ internal fun AppearanceSection(theme: String, onThemePick: (String) -> Unit) {
             selected = theme == "light",
             onClick = { onThemePick("light") },
             modifier = Modifier.testTag("themeTab-light"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
         TabChip(
             label = "Dark",
             selected = theme == "dark",
             onClick = { onThemePick("dark") },
             modifier = Modifier.testTag("themeTab-dark"),
-            unselectedColor = MaterialTheme.colorScheme.onBackground,
         )
     }
 }
