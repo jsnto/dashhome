@@ -19,9 +19,8 @@ export type CalendarMode = 'month' | 'schedule'
  *    starts off).
  *  The section's remaining legacy tile-board data (the tile order, the
  *  per-tile size steps, the stored placements) is preserved by the
- *  backend for the board file's backward compatibility (the Android app
- *  still drives the legacy tile board); the web app never reads or
- *  writes it. */
+ *  backend for the board file's backward compatibility; the web app
+ *  never reads or writes it. */
 export interface LegacyViews {
   hidden?: string[]
   calendar_mode?: CalendarMode

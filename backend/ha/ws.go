@@ -14,17 +14,13 @@ import (
 	websocket "nhooyr.io/websocket"
 )
 
-// DashboardsClient exposes the read-only lovelace dashboard API over
-// Home Assistant's WebSocket API. It is the WS counterpart of StatesClient
-// and authenticates with the same HOMEASSISTANT_TOKEN.
+// DashboardsClient exposes the read-only lovelace dashboard inventory
+// over Home Assistant's WebSocket API. It is the WS counterpart of
+// StatesClient and authenticates with the same HOMEASSISTANT_TOKEN.
 type DashboardsClient interface {
 	// ListDashboards returns the dashboard metadata. force bypasses the
 	// cache and re-fetches from Home Assistant.
 	ListDashboards(ctx context.Context, force bool) ([]Dashboard, error)
-	// GetDashboardConfig returns the full dashboard config as raw JSON
-	// (pass-through of the lovelace structure). urlPath is a normalized
-	// url_path; "" means the default dashboard. force bypasses the cache.
-	GetDashboardConfig(ctx context.Context, urlPath string, force bool) (json.RawMessage, error)
 }
 
 // Dashboard is the metadata of one Home Assistant dashboard, as returned
@@ -47,14 +43,12 @@ func NormalizeURLPath(p string) string {
 	return strings.Trim(strings.TrimSpace(p), "/")
 }
 
-// Dashboard command names. The lovelace/* names are the current contract
+// Dashboard command names. The lovelace/* name is the current contract
 // (HA >= 2024.1); older instances expose the same functionality as
-// get_dashboards/get_dashboard. The client probes and remembers.
+// get_dashboards. The client probes and remembers.
 const (
-	cmdListNew   = "lovelace/dashboards/list"
-	cmdConfigNew = "lovelace/config"
-	cmdListOld   = "get_dashboards"
-	cmdConfigOld = "get_dashboard"
+	cmdListNew = "lovelace/dashboards/list"
+	cmdListOld = "get_dashboards"
 )
 
 type commandStyle int
@@ -62,12 +56,12 @@ type commandStyle int
 const (
 	styleUnknown  commandStyle = iota // not probed yet
 	styleLovelace                     // lovelace/* names work
-	styleLegacy                       // get_dashboards/get_dashboard
+	styleLegacy                       // get_dashboards
 )
 
 // DashClient is the WebSocket implementation of DashboardsClient.
 //
-// Results are cached in memory with a TTL; the config changes rarely and
+// The inventory is cached in memory with a TTL; it changes rarely and
 // the dashboard is read-only here, so a stale-for-TTL view is acceptable
 // and `force` (the reload query param) bypasses it.
 type DashClient struct {
@@ -78,10 +72,8 @@ type DashClient struct {
 	// fixed pair.
 	Settings func() (baseURL, token string)
 
-	// ListTTL / ConfigTTL are the cache lifetimes. Defaults: 15 min for
-	// the (coarser) list, 5 min for a single dashboard's config.
-	ListTTL   time.Duration
-	ConfigTTL time.Duration
+	// ListTTL is the inventory cache lifetime. Default: 15 min.
+	ListTTL time.Duration
 	// CallTimeout caps one WS round trip (handshake + auth + command).
 	// Default 15 s, matching the HTTP client.
 	CallTimeout time.Duration
@@ -90,7 +82,6 @@ type DashClient struct {
 	style    commandStyle
 	styleKey string // settings pair style applies to ("" = not probed yet)
 	list     cached[[]Dashboard]
-	configs  map[string]cached[json.RawMessage]
 }
 
 // cached is one TTL cache entry, keyed to the settings that produced it:
@@ -113,9 +104,7 @@ func NewDashClient(baseURL, token string) *DashClient {
 	return &DashClient{
 		Settings:    func() (string, string) { return baseURL, token },
 		ListTTL:     15 * time.Minute,
-		ConfigTTL:   5 * time.Minute,
 		CallTimeout: 15 * time.Second,
-		configs:     map[string]cached[json.RawMessage]{},
 	}
 }
 
@@ -126,9 +115,7 @@ func NewDashClientSettings(settings func() (baseURL, token string)) *DashClient 
 	return &DashClient{
 		Settings:    settings,
 		ListTTL:     15 * time.Minute,
-		ConfigTTL:   5 * time.Minute,
 		CallTimeout: 15 * time.Second,
-		configs:     map[string]cached[json.RawMessage]{},
 	}
 }
 
@@ -176,7 +163,7 @@ func (d *DashClient) ListDashboards(ctx context.Context, force bool) ([]Dashboar
 	}
 	d.mu.Unlock()
 
-	raw, err := d.call(ctx, cmdListNew, cmdListOld, nil, false, force, baseURL, token)
+	raw, err := d.call(ctx, cmdListNew, cmdListOld, baseURL, token)
 	if err != nil {
 		return nil, err
 	}
@@ -190,38 +177,10 @@ func (d *DashClient) ListDashboards(ctx context.Context, force bool) ([]Dashboar
 	return list, nil
 }
 
-// GetDashboardConfig implements DashboardsClient.
-func (d *DashClient) GetDashboardConfig(ctx context.Context, urlPath string, force bool) (json.RawMessage, error) {
-	baseURL, token := d.Settings()
-	key := settingsKey(baseURL, token)
-	keyPath := NormalizeURLPath(urlPath)
-	d.mu.Lock()
-	if !force {
-		if c, ok := d.configs[keyPath]; ok && c.fresh(d.ConfigTTL, time.Now(), key) {
-			d.mu.Unlock()
-			return c.val, nil
-		}
-	}
-	d.mu.Unlock()
-
-	args := map[string]any{"url_path": keyPath}
-	if keyPath == "" {
-		args["url_path"] = nil // default dashboard
-	}
-	raw, err := d.call(ctx, cmdConfigNew, cmdConfigOld, args, true, force, baseURL, token)
-	if err != nil {
-		return nil, err
-	}
-	d.mu.Lock()
-	d.configs[keyPath] = cached[json.RawMessage]{at: time.Now(), key: key, val: raw, ok: true}
-	d.mu.Unlock()
-	return raw, nil
-}
-
 // call authenticates on one WS connection and runs one command. When the
 // instance does not know the primary command name (older HA), it falls
 // back to the legacy name and remembers the result for later calls.
-func (d *DashClient) call(ctx context.Context, primary, legacy string, args map[string]any, supportsForce, force bool, baseURL, token string) (json.RawMessage, error) {
+func (d *DashClient) call(ctx context.Context, primary, legacy string, baseURL, token string) (json.RawMessage, error) {
 	key := settingsKey(baseURL, token)
 	d.mu.Lock()
 	style := d.style
@@ -231,9 +190,9 @@ func (d *DashClient) call(ctx context.Context, primary, legacy string, args map[
 	d.mu.Unlock()
 
 	if style == styleLegacy {
-		return d.oneCall(ctx, legacy, dropForce(args), baseURL, token)
+		return d.oneCall(ctx, legacy, baseURL, token)
 	}
-	raw, err := d.oneCall(ctx, primary, forceArgs(args, supportsForce, force), baseURL, token)
+	raw, err := d.oneCall(ctx, primary, baseURL, token)
 	if err == nil {
 		if style == styleUnknown {
 			d.setStyle(styleLovelace, key)
@@ -242,7 +201,7 @@ func (d *DashClient) call(ctx context.Context, primary, legacy string, args map[
 	}
 	if style == styleUnknown && errors.Is(err, errUnknownCommand) {
 		d.setStyle(styleLegacy, key)
-		return d.oneCall(ctx, legacy, dropForce(args), baseURL, token)
+		return d.oneCall(ctx, legacy, baseURL, token)
 	}
 	return nil, err
 }
@@ -254,36 +213,8 @@ func (d *DashClient) setStyle(s commandStyle, key string) {
 	d.mu.Unlock()
 }
 
-// forceArgs copies args and sets "force" when the command supports it.
-func forceArgs(args map[string]any, supportsForce, force bool) map[string]any {
-	if !supportsForce {
-		return args
-	}
-	out := make(map[string]any, len(args)+1)
-	for k, v := range args {
-		out[k] = v
-	}
-	out["force"] = force
-	return out
-}
-
-// dropForce returns args without the "force" key (legacy commands lack it).
-func dropForce(args map[string]any) map[string]any {
-	if len(args) == 0 || args == nil {
-		return args
-	}
-	out := make(map[string]any, len(args))
-	for k, v := range args {
-		if k == "force" {
-			continue
-		}
-		out[k] = v
-	}
-	return out
-}
-
 // oneCall runs one WS session: handshake, auth, one command, one result.
-func (d *DashClient) oneCall(ctx context.Context, cmdType string, args map[string]any, baseURL, token string) (json.RawMessage, error) {
+func (d *DashClient) oneCall(ctx context.Context, cmdType string, baseURL, token string) (json.RawMessage, error) {
 	timeout := d.CallTimeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
@@ -325,9 +256,6 @@ func (d *DashClient) oneCall(ctx context.Context, cmdType string, args map[strin
 
 	// 3. Send the command and wait for its result.
 	req := map[string]any{"id": 1, "type": cmdType}
-	for k, v := range args {
-		req[k] = v
-	}
 	b, err := json.Marshal(req)
 	if err != nil {
 		return nil, err

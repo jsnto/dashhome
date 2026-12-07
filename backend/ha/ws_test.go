@@ -16,16 +16,10 @@ import (
 
 // --- fake Home Assistant WebSocket server ---------------------------------
 
-type fakeConfigCall struct {
-	URLPath *string
-	Force   bool
-}
-
 type fakeCalls struct {
-	mu        sync.Mutex
-	Auth      int
-	Commands  []string
-	ConfigSee []fakeConfigCall
+	mu       sync.Mutex
+	Auth     int
+	Commands []string
 }
 
 func (f *fakeCalls) commandCount(name string) int {
@@ -38,15 +32,6 @@ func (f *fakeCalls) commandCount(name string) int {
 		}
 	}
 	return n
-}
-
-func (f *fakeCalls) lastConfig() (fakeConfigCall, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.ConfigSee) == 0 {
-		return fakeConfigCall{}, false
-	}
-	return f.ConfigSee[len(f.ConfigSee)-1], true
 }
 
 // fakeHAWS speaks just enough of the Home Assistant WebSocket API for the
@@ -63,7 +48,6 @@ func fakeHAWS(t *testing.T, style commandStyle, token, rejectToken string, error
 		{"id":"default","url_path":null,"title":"My Home","icon":null,"require_admin":false,"show_in_sidebar":true,"mode":"storage"},
 		{"id":"energy","url_path":"energy","title":"Energy","icon":"mdi:flash","require_admin":true,"show_in_sidebar":true,"mode":"yaml","filename":"energy.yaml"}
 	]`)
-	cfg := json.RawMessage(`{"views":[{"title":"Overview","path":"overview","cards":[{"type":"entities","entities":["climate.thermo"]}]}]}`)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websocket" {
@@ -124,19 +108,14 @@ func fakeHAWS(t *testing.T, style commandStyle, token, rejectToken string, error
 
 		for {
 			var cmd struct {
-				ID      json.Number `json:"id"`
-				Type    string      `json:"type"`
-				URLPath *string     `json:"url_path"`
-				Force   bool        `json:"force"`
+				ID   json.Number `json:"id"`
+				Type string      `json:"type"`
 			}
 			if err := read(&cmd); err != nil {
 				return // client hung up
 			}
 			calls.mu.Lock()
 			calls.Commands = append(calls.Commands, cmd.Type)
-			if cmd.Type == cmdConfigNew || cmd.Type == cmdConfigOld {
-				calls.ConfigSee = append(calls.ConfigSee, fakeConfigCall{URLPath: cmd.URLPath, Force: cmd.Force})
-			}
 			calls.mu.Unlock()
 
 			switch cmd.Type {
@@ -145,17 +124,11 @@ func fakeHAWS(t *testing.T, style commandStyle, token, rejectToken string, error
 					send(unknownCommand(cmd.ID))
 					break
 				}
-				send(result(cmd.ID, true, list, "", ""))
-			case cmdConfigNew, cmdConfigOld:
-				if style == styleLegacy && cmd.Type == cmdConfigNew {
-					send(unknownCommand(cmd.ID))
-					break
-				}
 				if cmd.Type == errorCommand {
 					send(result(cmd.ID, false, nil, "not_found", errorMessage))
 					break
 				}
-				send(result(cmd.ID, true, cfg, "", ""))
+				send(result(cmd.ID, true, list, "", ""))
 			default:
 				send(unknownCommand(cmd.ID))
 			}
@@ -256,79 +229,7 @@ func TestDashListDashboardsLegacyProbe(t *testing.T) {
 	}
 }
 
-func TestDashGetDashboardConfigModern(t *testing.T) {
-	base, calls := fakeHAWS(t, styleLovelace, "ha-tok", "", "", "")
-	c := NewDashClient(base, "ha-tok")
 
-	raw, err := c.GetDashboardConfig(context.Background(), "energy", false)
-	if err != nil {
-		t.Fatalf("GetDashboardConfig: %v", err)
-	}
-	var views struct {
-		Views []struct {
-			Title string `json:"title"`
-		} `json:"views"`
-	}
-	if err := json.Unmarshal(raw, &views); err != nil || len(views.Views) != 1 || views.Views[0].Title != "Overview" {
-		t.Errorf("config = %s (%v)", raw, err)
-	}
-	if got, ok := calls.lastConfig(); !ok || got.URLPath == nil || *got.URLPath != "energy" || got.Force {
-		t.Errorf("config call = %+v, want url_path=energy force=false", got)
-	}
-
-	// Normalized: equivalent spellings share one cache entry.
-	if _, err := c.GetDashboardConfig(context.Background(), "/energy/", false); err != nil {
-		t.Fatalf("normalized GetDashboardConfig: %v", err)
-	}
-	if n := calls.commandCount(cmdConfigNew); n != 1 {
-		t.Errorf("config commands = %d, want 1 (normalized cache miss)", n)
-	}
-
-	// Default dashboard (empty path) is a separate entry, sent as url_path null.
-	if _, err := c.GetDashboardConfig(context.Background(), "", false); err != nil {
-		t.Fatalf("default GetDashboardConfig: %v", err)
-	}
-	if got, ok := calls.lastConfig(); !ok || got.URLPath != nil || got.Force {
-		t.Errorf("default config call = %+v, want url_path=nil force=false", got)
-	}
-
-	// force re-fetches and passes force=true upstream.
-	if _, err := c.GetDashboardConfig(context.Background(), "energy", true); err != nil {
-		t.Fatalf("forced GetDashboardConfig: %v", err)
-	}
-	if n := calls.commandCount(cmdConfigNew); n != 3 {
-		t.Errorf("config commands after force = %d, want 3", n)
-	}
-	if got, ok := calls.lastConfig(); !ok || !got.Force {
-		t.Errorf("forced config call = %+v, want force=true", got)
-	}
-}
-
-func TestDashGetDashboardConfigLegacy(t *testing.T) {
-	base, calls := fakeHAWS(t, styleLegacy, "ha-tok", "", "", "")
-	c := NewDashClient(base, "ha-tok")
-
-	raw, err := c.GetDashboardConfig(context.Background(), "energy", false)
-	if err != nil {
-		t.Fatalf("GetDashboardConfig: %v", err)
-	}
-	if !strings.Contains(string(raw), `"Overview"`) {
-		t.Errorf("config = %s", raw)
-	}
-	if n := calls.commandCount(cmdConfigNew); n != 1 {
-		t.Errorf("modern probes = %d, want 1", n)
-	}
-	if n := calls.commandCount(cmdConfigOld); n != 1 {
-		t.Errorf("legacy commands = %d, want 1", n)
-	}
-	// Remembered: the second call skips the probe.
-	if _, err := c.GetDashboardConfig(context.Background(), "", true); err != nil {
-		t.Fatalf("forced default GetDashboardConfig: %v", err)
-	}
-	if n := calls.commandCount(cmdConfigNew); n != 1 {
-		t.Errorf("modern commands after remember = %d, want 1", n)
-	}
-}
 
 // A live settings switch (the settings UI flow) must invalidate the
 // remembered command style: the new instance is re-probed from unknown,
@@ -375,14 +276,14 @@ func TestDashAuthInvalid(t *testing.T) {
 }
 
 func TestDashCommandError(t *testing.T) {
-	base, _ := fakeHAWS(t, styleLovelace, "ha-tok", "", cmdConfigNew, "No dashboard found with path 'nope'")
+	base, _ := fakeHAWS(t, styleLovelace, "ha-tok", "", cmdListNew, "Dashboard inventory unavailable")
 	c := NewDashClient(base, "ha-tok")
 
-	_, err := c.GetDashboardConfig(context.Background(), "nope", false)
+	_, err := c.ListDashboards(context.Background(), false)
 	if err == nil {
 		t.Fatal("expected command error")
 	}
-	if !strings.Contains(err.Error(), "No dashboard found") {
+	if !strings.Contains(err.Error(), "Dashboard inventory unavailable") {
 		t.Errorf("err = %v, want the HA message", err)
 	}
 }
@@ -420,14 +321,10 @@ func TestDashCacheTTLElapses(t *testing.T) {
 	base, calls := fakeHAWS(t, styleLovelace, "ha-tok", "", "", "")
 	c := NewDashClient(base, "ha-tok")
 	c.ListTTL = 30 * time.Millisecond
-	c.ConfigTTL = 30 * time.Millisecond
 
 	must := func() {
 		if _, err := c.ListDashboards(context.Background(), false); err != nil {
 			t.Fatalf("list: %v", err)
-		}
-		if _, err := c.GetDashboardConfig(context.Background(), "energy", false); err != nil {
-			t.Fatalf("config: %v", err)
 		}
 	}
 	must()
@@ -436,23 +333,5 @@ func TestDashCacheTTLElapses(t *testing.T) {
 	if n := calls.commandCount(cmdListNew); n != 2 {
 		t.Errorf("list commands = %d, want 2 (TTL elapsed)", n)
 	}
-	if n := calls.commandCount(cmdConfigNew); n != 2 {
-		t.Errorf("config commands = %d, want 2 (TTL elapsed)", n)
-	}
 }
 
-func TestDashNormalizeURLPath(t *testing.T) {
-	for in, want := range map[string]string{
-		"":        "",
-		"/":       "",
-		"energy":  "energy",
-		"/energy": "energy",
-		"energy/": "energy",
-		" /x/ ":   "x",
-		"//a//b/": "a//b",
-	} {
-		if got := NormalizeURLPath(in); got != want {
-			t.Errorf("NormalizeURLPath(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

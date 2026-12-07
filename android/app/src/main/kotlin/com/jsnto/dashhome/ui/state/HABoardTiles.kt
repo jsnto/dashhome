@@ -15,8 +15,6 @@ import com.jsnto.dashhome.api.HAEntity
 /** The valid Home Assistant board-tile id shape: "ha-" + 1-16 alphanumerics. */
 val HA_TILE_ID = Regex("^ha-[a-z0-9]{1,16}$")
 
-fun isHATileId(id: String): Boolean = HA_TILE_ID.matches(id)
-
 /**
  * Repair a raw ha_tiles list (the server's normalizeHATiles rule): valid
  * entries only (id shape, non-empty entity, one of the two kinds - a

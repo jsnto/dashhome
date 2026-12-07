@@ -5,8 +5,6 @@ import com.jsnto.dashhome.api.HAEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -36,18 +34,6 @@ class HABoardTilesTest {
 
     private fun tiles(a: JSONArray): List<HABoardTile> =
         (0 until a.length()).map { tile(a.getJSONObject(it)) }
-
-    @Test
-    fun `the tile id shape is ha- plus one to sixteen alphanumerics`() {
-        assertTrue(isHATileId("ha-1"))
-        assertTrue(isHATileId("ha-abc123"))
-        assertTrue(isHATileId("ha-" + "a".repeat(16)))
-        assertFalse(isHATileId("ha-"))
-        assertFalse(isHATileId("ha-" + "a".repeat(17)))
-        assertFalse(isHATileId("ha-UPPER"))
-        assertFalse(isHATileId("light.kitchen"))
-        assertFalse(isHATileId("ha-1!"))
-    }
 
     @Test
     fun `the list repair follows the shared vectors`() {

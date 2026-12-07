@@ -131,7 +131,6 @@ func (s *Server) Engine() *gin.Engine {
 	api := r.Group("/api")
 	api.GET("/config", s.getConfig)
 	api.PUT("/config/refresh", s.putConfigRefresh)
-	api.PUT("/config/grid", s.putConfigGrid)
 	api.PUT("/config/views", s.putConfigViews)
 	api.PUT("/config/modules", s.putConfigModules)
 	api.PUT("/config/calendars", s.putConfigCalendars)
@@ -146,10 +145,6 @@ func (s *Server) Engine() *gin.Engine {
 	api.POST("/ha/service", s.haServiceCall)
 	api.GET("/ha/embed-url", s.haEmbedURL)
 	api.GET("/ha/dashboards", s.haDashboards)
-	// Exact-match route for the default dashboard without a trailing slash
-	// (gin does not 301 the no-slash variant to the wildcard route).
-	api.GET("/ha/dashboard", s.haDashboardConfig)
-	api.GET("/ha/dashboard/*path", s.haDashboardConfig)
 	api.POST("/hermes/chat", s.hermesChat)
 	api.POST("/hermes/push", s.hermesPush)
 	api.GET("/hermes/pushes", s.listPushes)
@@ -358,37 +353,6 @@ func (s *Server) putConfigRefresh(c *gin.Context) {
 	if err := s.cfg.SetRefreshSeconds(*req.RefreshSeconds); err != nil {
 		status := http.StatusBadRequest
 		code := "bad_refresh_seconds"
-		if errors.Is(err, config.ErrNoBoardFile) {
-			status, code = http.StatusServiceUnavailable, "no_board_file"
-		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
-			status, code = http.StatusServiceUnavailable, "board_file_not_writable"
-		}
-		fail(c, status, code, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"board": s.boardJSON()})
-}
-
-// putConfigGrid persists the board's tile grid dimensions (board.grid:
-// cols x rows units, each unit split evenly) to the board file. Same
-// exposure as GET /api/config: the dashboard itself has no login; the
-// board file is deliberately a non-secret config surface.
-func (s *Server) putConfigGrid(c *gin.Context) {
-	var req struct {
-		Cols *int `json:"cols"`
-		Rows *int `json:"rows"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		fail(c, http.StatusBadRequest, "bad_request", `body must be JSON {"cols": n, "rows": n}`)
-		return
-	}
-	if req.Cols == nil || req.Rows == nil {
-		fail(c, http.StatusBadRequest, "bad_request", "cols and rows are required")
-		return
-	}
-	if err := s.cfg.SetGrid(*req.Cols, *req.Rows); err != nil {
-		status := http.StatusBadRequest
-		code := "bad_grid"
 		if errors.Is(err, config.ErrNoBoardFile) {
 			status, code = http.StatusServiceUnavailable, "no_board_file"
 		} else if errors.Is(err, config.ErrBoardFileNotWritable) {
@@ -1004,7 +968,7 @@ func (s *Server) haEmbedURL(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"url": u.String()})
 }
 
-// --- Home Assistant dashboards (read-only config proxy) -------------------
+// --- Home Assistant dashboards (read-only inventory proxy) ---------------
 
 // haDashboards lists the instance's dashboards (metadata only). ?reload=1
 // bypasses the server-side TTL cache.
@@ -1023,26 +987,6 @@ func (s *Server) haDashboards(c *gin.Context) {
 		list = []ha.Dashboard{}
 	}
 	c.JSON(http.StatusOK, gin.H{"dashboards": list})
-}
-
-// haDashboardConfig passes through one dashboard's full config JSON.
-// The wildcard path segment is the dashboard url_path; empty (i.e.
-// /api/ha/dashboard or /api/ha/dashboard/) is the default dashboard.
-// ?reload=1 bypasses the server-side TTL cache. Read-only: nothing here
-// writes to Home Assistant.
-func (s *Server) haDashboardConfig(c *gin.Context) {
-	if s.haDash == nil || !s.cfg.HAConfigured() {
-		fail(c, http.StatusServiceUnavailable, "homeassistant_not_configured",
-			"set HOMEASSISTANT_URL and HOMEASSISTANT_TOKEN in the settings UI or .env")
-		return
-	}
-	path := ha.NormalizeURLPath(c.Param("path"))
-	raw, err := s.haDash.GetDashboardConfig(c.Request.Context(), path, reloadRequested(c))
-	if err != nil {
-		fail(c, http.StatusBadGateway, "homeassistant_unavailable", err.Error())
-		return
-	}
-	c.Data(http.StatusOK, "application/json", raw)
 }
 
 // reloadRequested reports whether the explicit ?reload query param is set.
