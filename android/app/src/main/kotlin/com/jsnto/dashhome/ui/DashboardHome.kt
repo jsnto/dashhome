@@ -238,9 +238,10 @@ private fun StatusDot(label: String, ok: Boolean) {
                 .size(8.dp)
                 .background(
                     // The web's .home-status .dot.ok: the accent tone
-                    // (--tile-accent).
+                    // (--tile-accent); the off state fills from the web's
+                    // --tile-bg (theme-invariant).
                     if (ok) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant,
+                    else MaterialTheme.colorScheme.surfaceContainer,
                     shape = androidx.compose.foundation.shape.CircleShape,
                 ),
         )

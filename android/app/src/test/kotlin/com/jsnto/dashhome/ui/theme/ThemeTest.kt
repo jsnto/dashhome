@@ -92,6 +92,11 @@ class ThemeTest {
         // The app-side ground-context error tone (the web defines no
         // ground error tone): --err brightened to read on the dark ground.
         assertEquals(Color(0xFFFF8598), s.onErrorContainer)
+        // --tile-bg (theme-invariant on the web): the off-state dot's fill.
+        assertEquals(Color(0xFF2C4C41), s.surfaceContainer)
+        // The plain-text caption kind label (the web's .slideshow-kind):
+        // the ground accent in the dark scheme.
+        assertEquals(Color(0xFFDFB54F), s.onTertiaryContainer)
         assertEquals(Color(0xFFB39A63), s.outline)
     }
 
@@ -115,6 +120,10 @@ class ThemeTest {
         // The app-side ground-context error tone: the web's --err reads
         // on the parchment ground.
         assertEquals(Color(0xFF96382D), s.onErrorContainer)
+        // --tile-bg (theme-invariant on the web): the off-state dot's fill.
+        assertEquals(Color(0xFF2C4C41), s.surfaceContainer)
+        // The plain-text caption kind label: the web's --accent-ink.
+        assertEquals(Color(0xFF705421), s.onTertiaryContainer)
         assertEquals(Color(0xFFC1A96F), s.outline)
     }
 

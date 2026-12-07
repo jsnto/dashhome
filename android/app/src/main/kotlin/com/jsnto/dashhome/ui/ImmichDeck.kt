@@ -611,8 +611,9 @@ private fun DeckCaption(
                 text = "Video",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                // The web's accent tone (var(--accent)).
-                color = MaterialTheme.colorScheme.primary,
+                // The plain-text caption kind label (the web's
+                // .slideshow-kind, per scheme).
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.padding(end = 8.dp),
             )
         }

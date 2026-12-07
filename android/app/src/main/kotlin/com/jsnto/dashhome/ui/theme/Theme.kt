@@ -25,6 +25,10 @@ import androidx.compose.ui.graphics.Color
  * `--text-dim`, per scheme), and `onErrorContainer` carries the app-side
  * ground-context error tone - the web defines no ground error tone; its
  * `--err` (the `error` role) is the card-context value.
+ * `surfaceContainer` carries the web's theme-invariant `--tile-bg`
+ * (the off-state status dot's fill, the web's `.home-status .dot`), and
+ * `onTertiaryContainer` carries the plain-text caption kind-label tone
+ * (the web's `.slideshow-kind`, which the app renders as plain text).
  */
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFDFB54F), // --accent (the bright gold on the green ground)
@@ -48,6 +52,14 @@ private val DarkColors = darkColorScheme(
     // The app-side ground-context error tone (the web defines no ground
     // error tone): --err brightened to read on the ground.
     onErrorContainer = Color(0xFFFF8598),
+    // --tile-bg (theme-invariant on the web): the off-state status dot's
+    // fill (the web's .home-status .dot) - its subtlety against the
+    // ground is the web's deliberate design (the label carries the state).
+    surfaceContainer = Color(0xFF2C4C41),
+    // The plain-text caption kind label (the web's .slideshow-kind badge,
+    // rendered as plain text): the ground accent - the web defines no
+    // plain-text dark value for this slot.
+    onTertiaryContainer = Color(0xFFDFB54F),
 )
 
 /**
@@ -76,6 +88,13 @@ private val LightColors = lightColorScheme(
     // The app-side ground-context error tone: the web's --err reads on
     // the parchment ground.
     onErrorContainer = Color(0xFF96382D),
+    // --tile-bg (theme-invariant on the web): the off-state status dot's
+    // fill (the web's .home-status .dot).
+    surfaceContainer = Color(0xFF2C4C41),
+    // The plain-text caption kind label (the web's .slideshow-kind badge,
+    // rendered as plain text): the web's --accent-ink, the badge's own
+    // text value.
+    onTertiaryContainer = Color(0xFF705421),
 )
 
 /** The theme palettes by scheme (the web's two `data-theme` palettes). */
