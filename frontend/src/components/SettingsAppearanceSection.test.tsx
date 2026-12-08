@@ -178,7 +178,9 @@ describe('SettingsAppearanceSection', () => {
       (screen.getByLabelText('Board longitude') as HTMLInputElement).value,
     ).toBe('8.4')
     // A complete section is a saved location: the clear affordance stands.
-    expect(screen.queryByRole('button', { name: 'Clear location' })).toBeTruthy()
+    expect(
+      screen.queryByRole('button', { name: 'Clear location' }),
+    ).toBeTruthy()
   })
 
   it('a one-sided stored location is not a saved location (empty fields, no clear)', () => {
@@ -275,9 +277,7 @@ describe('SettingsAppearanceSection', () => {
     const onWeatherRefresh = vi.fn()
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(json({ board: { refresh_seconds: 30 } })),
+      vi.fn().mockResolvedValue(json({ board: { refresh_seconds: 30 } })),
     )
     renderSection({
       boardWeather: { lat: 47.1, lon: 8.4 },
@@ -288,9 +288,7 @@ describe('SettingsAppearanceSection', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(
-          /Cleared — the board’s location now falls back to/,
-        ),
+        screen.getByText(/Cleared — the board’s location now falls back to/),
       ).toBeTruthy(),
     )
     // The cleared answer is reflected: the form stands empty (no saved
@@ -305,10 +303,7 @@ describe('SettingsAppearanceSection', () => {
     expect(onBoard).toHaveBeenCalledWith({ refresh_seconds: 30 })
     expect(onWeatherRefresh).toHaveBeenCalled()
 
-    const [url, init] = vi.mocked(fetch).mock.calls[0] as [
-      string,
-      RequestInit,
-    ]
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/config/weather')
     expect(init.method).toBe('PUT')
     expect(JSON.parse(String(init.body))).toEqual({ lat: null, lon: null })

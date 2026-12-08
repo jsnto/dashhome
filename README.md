@@ -94,9 +94,11 @@ button opens the page — its own view, like the module pages.
 
 Live updates: the calendar widget polls the backend on the configured
 interval; the Home Assistant module polls entity states on its own fixed
-cadence; the backend fetches fresh data from each configured service on
-every request — except the read-only HA dashboard-inventory proxy, which
-caches with a short TTL.
+cadence; the board's weather (the dynamic weather theme's signal) polls
+every thirty minutes (the backend caches the keyless upstream fetch for
+fifteen minutes per location); the backend otherwise fetches fresh data
+from each configured service on every request — except the read-only HA
+dashboard-inventory proxy, which caches with a short TTL.
 
 The React frontend talks only to the backend API; all integrations live in
 the backend.
@@ -203,7 +205,7 @@ WebView, the Hermes chat and markdown push feed, and the Immich
 photo/video deck — plus the module settings (the overview and the
 per-module pages with their enable/disable and widget toggles). Both
 clients read the same `dashhome.json`; the app talks to the dashhome
-API (no backend changes needed); see
+API; see
 [`android/README.md`](android/README.md) for the app's description,
 building (Docker — no Android SDK on the host), and tests.
 
@@ -614,7 +616,7 @@ Path: `CONFIG_FILE` (default `./dashhome.json`).
 | `FRONTEND_PORT` | `8000` | Docker: published host port for the frontend (dashboard) service |
 | `DATA_DIR` | `./data` | Push records + Google token cache + the Immich transcode cache (HEIC-to-JPEG photos and remuxed/transcoded videos) |
 | `CONFIG_FILE` | `./dashhome.json` | Dashboard config |
-| `WEATHER_LAT` / `WEATHER_LON` | — (unset) | The board's weather location fallback (the dynamic weather theme's signal): used when no `board.weather` section is saved (a saved board location always wins); out-of-range or non-numeric values are ignored (the dynamic theme stays off) |
+| `WEATHER_LAT` / `WEATHER_LON` | — (unset) | The board's weather location fallback (the dynamic weather theme's signal): used when no valid `board.weather` section is saved (a valid saved board location always wins); out-of-range or non-numeric values are ignored (no location: the dynamic theme stays off) |
 
 ## API
 

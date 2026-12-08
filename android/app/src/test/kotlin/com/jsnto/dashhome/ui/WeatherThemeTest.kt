@@ -1,12 +1,18 @@
 package com.jsnto.dashhome.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.jsnto.dashhome.api.Board
 import com.jsnto.dashhome.api.DashApi
@@ -102,20 +108,20 @@ class WeatherEffectTest {
             // At t = 0 the particles reach the lower half of the viewport
             // (a phase-less fall sat every particle above it), and at
             // least one stands inside the viewport.
-            assertTrue(ys.max() > h / 2, "$effect: the static frame is empty at t = 0")
+            assertTrue("$effect: the static frame is empty at t = 0", ys.max() > h / 2)
             assertTrue(
-                ys.any { it in 0.0..h.toDouble() },
                 "$effect: no particle in the viewport at t = 0",
+                ys.any { it in 0.0..h.toDouble() },
             )
             // Every particle stays bounded by the screen (the fall wraps
             // by the viewport height plus the particle's margin).
             for (y in ys) {
-                assertTrue(y > -100.0 && y < h.toDouble() + 100.0, "$effect: unbounded particle y $y")
+                assertTrue("$effect: unbounded particle y $y", y > -100.0 && y < h.toDouble() + 100.0)
             }
             // Same-depth particles (one fall speed) no longer share a y.
             val mod = if (effect == "snow") 3 else 2
             val band0 = (0 until count).filter { it % mod == 0 }.map { effectParticleY(effect, it, 1000.0, h) }
-            assertEquals(band0.size, band0.toSet().size, "$effect: depth band 0 is synchronized")
+            assertEquals("$effect: depth band 0 is synchronized", band0.size, band0.toSet().size)
         }
     }
 }
@@ -231,30 +237,54 @@ class WeatherSectionSaveTest {
         composeRule.onNodeWithTag(tag).performTextInput(text)
     }
 
+    /**
+     * Renders the section in a scrollable column - the app's
+     * SettingsScreen hosts it in a verticalScroll Column, so the
+     * lower rows (the clear affordance) sit below the fold on the
+     * default test window and the test scrolls to them the way the
+     * user would (a synthetic click at an off-screen position misses).
+     */
+    private fun renderSection(
+        board: Board,
+        onSaved: (Board, Integrations) -> Unit,
+        onWeatherRefresh: () -> Unit = {},
+    ) {
+        composeRule.setContent {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                AppearanceSection(
+                    theme = "dark",
+                    onThemePick = {},
+                    themeSetId = "default",
+                    onThemeSetPick = {},
+                    board = board,
+                    weather = null,
+                    integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
+                    onSaved = onSaved,
+                    onWeatherRefresh = onWeatherRefresh,
+                    scope = rememberCoroutineScope(),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
     @Config(sdk = [35])
     @Test
     fun aValidLocationSavesThroughTheBoardRouteAndAdoptsTheAnswer() {
         var adopted: Board? = null
         var refreshed = false
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { board, _ -> adopted = board },
-                onWeatherRefresh = { refreshed = true },
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+        renderSection(board = Board(), onSaved = { b, _ -> adopted = b }, onWeatherRefresh = { refreshed = true })
 
         // No saved location (the board carries none here): the clear
-        // affordance is absent.
-        composeRule.onAllNodesWithTag("weatherClear").assertDoesNotExist()
+        // affordance is absent (assertExists throws AssertionError - an
+        // Error, not an Exception - when the node is missing).
+        val noClear = try {
+            composeRule.onNodeWithTag("weatherClear").assertExists()
+            false
+        } catch (e: Throwable) {
+            true
+        }
+        assertTrue("the clear affordance stands for an unsaved location", noClear)
 
         setField("weatherLat", "47.4")
         setField("weatherLon", "8.5")
@@ -284,21 +314,7 @@ class WeatherSectionSaveTest {
     @Config(sdk = [35])
     @Test
     fun anOutOfRangeCoordinateIsRejectedClientSideWithNoNetworkCall() {
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { _, _ -> },
-                onWeatherRefresh = {},
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+        renderSection(board = Board(), onSaved = { _, _ -> })
 
         setField("weatherLat", "95")
         setField("weatherLon", "1")
@@ -319,21 +335,7 @@ class WeatherSectionSaveTest {
     @Test
     fun aNonFiniteCoordinateIsRejectedClientSideWithNoNetworkCall() {
         var adopted: Board? = null
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { board, _ -> adopted = board },
-                onWeatherRefresh = {},
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+        renderSection(board = Board(), onSaved = { b, _ -> adopted = b })
 
         // "NaN" parses to a non-finite Double (a bare NaN token is not
         // JSON): the client must reject it like out-of-range input - the
@@ -356,22 +358,15 @@ class WeatherSectionSaveTest {
         assertEquals(0, server.requestsTo("/api/config/weather").size)
         assertNull(adopted)
 
-        // "Infinity" is rejected the same way (fresh fields).
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { board, _ -> adopted = board },
-                onWeatherRefresh = {},
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+    }
+
+    @Config(sdk = [35])
+    @Test
+    fun anInfiniteCoordinateIsRejectedClientSideWithNoNetworkCall() {
+        var adopted: Board? = null
+        renderSection(board = Board(), onSaved = { b, _ -> adopted = b })
+
+        // "Infinity" is rejected the same way.
         setField("weatherLat", "Infinity")
         setField("weatherLon", "1")
         composeRule.onNodeWithTag("weatherSave").performClick()
@@ -395,21 +390,7 @@ class WeatherSectionSaveTest {
         // point the client at a dead port after the section rendered.
         val context = composeRule.activity
         var adopted: Board? = null
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { board, _ -> adopted = board },
-                onWeatherRefresh = {},
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+        renderSection(board = Board(), onSaved = { b, _ -> adopted = b })
 
         setField("weatherLat", "1")
         setField("weatherLon", "2")
@@ -431,24 +412,17 @@ class WeatherSectionSaveTest {
     fun aSavedLocationClearsBackToTheEnvironmentFallback() {
         var adopted: Board? = null
         var refreshed = false
-        composeRule.setContent {
-            AppearanceSection(
-                theme = "dark",
-                onThemePick = {},
-                themeSetId = "default",
-                onThemeSetPick = {},
-                board = Board(weather = WeatherLocation(47.1, 8.4)),
-                weather = null,
-                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
-                onSaved = { board, _ -> adopted = board },
-                onWeatherRefresh = { refreshed = true },
-                scope = rememberCoroutineScope(),
-            )
-        }
-        composeRule.waitForIdle()
+        renderSection(
+            board = Board(weather = WeatherLocation(47.1, 8.4)),
+            onSaved = { b, _ -> adopted = b },
+            onWeatherRefresh = { refreshed = true },
+        )
 
         // The saved location seeds the form and the clear affordance
-        // stands.
+        // stands - below the fold on the default test window (the
+        // app's screen scrolls it into view; the test does the same,
+        // because a synthetic click at an off-screen position misses).
+        composeRule.onNodeWithTag("weatherClear").performScrollTo()
         composeRule.onNodeWithTag("weatherClear").assertExists()
         composeRule.onNodeWithTag("weatherClear").performClick()
         waitFor({
