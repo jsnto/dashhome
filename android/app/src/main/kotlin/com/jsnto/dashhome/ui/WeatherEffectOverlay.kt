@@ -128,7 +128,7 @@ private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
             drawCircle(
                 color = Color.White.copy(alpha = 0.35f + depth * 0.15f),
                 radius = r,
-                center = Offset(x, y),
+                center = Offset(x.toFloat(), y.toFloat()),
             )
         }
     } else {
@@ -142,8 +142,8 @@ private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
             val y = fall - 40f
             drawLine(
                 color = Color.White.copy(alpha = 0.25f + depth * 0.1f),
-                start = Offset(x, y),
-                end = Offset(x + 3f, y + 14f),
+                start = Offset(x, y.toFloat()),
+                end = Offset(x + 3f, (y + 14f).toFloat()),
                 strokeWidth = 1.4f,
             )
         }
