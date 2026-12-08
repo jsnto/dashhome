@@ -14,11 +14,14 @@ import { api } from './api'
 import type { ApiBoard, ApiConfig, HABoardTile } from './types'
 import { normalizeModulesState, type ModuleId, type ModulesState } from './modules'
 import { useTheme } from './useTheme'
+import { useThemeSet } from './useThemeSet'
+import { useWeather, weatherEffect } from './useWeather'
 import { useHAEntities } from './useHAEntities'
 import BottomBar, { type MenuView } from './components/BottomBar'
 import ChatOverlay from './components/ChatOverlay'
 import DashboardHome from './components/DashboardHome'
 import FullscreenButton from './components/FullscreenButton'
+import WeatherOverlay from './components/WeatherOverlay'
 import { effectiveImmichSettings } from './utils'
 import type { UiMsg } from './components/ChatPanel'
 
@@ -121,6 +124,15 @@ const pageFallback: ReactNode = <p className="note">Loading…</p>
 export default function App() {
   const [cfg, setCfg] = useState<ApiConfig | null>(null)
   const [theme, setTheme] = useTheme()
+  // The theme set (the board's look): the registry's default is the
+  // current look; the pick persists in localStorage (this surface's
+  // settings persistence) and every surface renders in it.
+  const [themeSet, pickThemeSet] = useThemeSet()
+  // The dynamic weather theme: the board's current weather, polled for
+  // the effect (snowing -> snow on the UI, raining -> rain; everything
+  // else - and every degraded state - leaves the selected theme
+  // standing, with no error surface).
+  const { weather, refresh: refreshWeather } = useWeather()
   const [view, setView] = useState<MenuView>('home')
   const [chatOverlayOpen, setChatOverlayOpen] = useState(false)
   // How many times a module's settings saved: the server assembles the HA
@@ -278,6 +290,11 @@ export default function App() {
                 cfg={cfg}
                 theme={theme}
                 onThemeChange={setTheme}
+                themeSet={themeSet}
+                onThemeSetChange={pickThemeSet}
+                boardWeather={cfg.board.weather ?? null}
+                weather={weather}
+                onWeatherRefresh={refreshWeather}
                 modules={modules}
                 onBoard={onBoard}
                 onIntegrations={onIntegrations}
@@ -323,6 +340,13 @@ export default function App() {
         onModule={(id) => setView(id)}
         onSettings={() => setView('settings')}
       />
+
+      {/* The dynamic weather theme's effect layer (the selected theme's
+          snow/rain, worn on top of every surface): fixed and
+          pointer-transparent, so it never shifts or obscures content;
+          rendered under the chat overlay (the conversation stays
+          readable). No effect mounts when there is nothing to show. */}
+      <WeatherOverlay effect={weatherEffect(weather)} />
 
       {cfg !== null && hermesModuleOn && !chatOverlayOpen && (
         <button

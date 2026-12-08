@@ -105,7 +105,7 @@ class UpdateSectionUiTest {
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
         api.downloads[APK_NAME] = apkBytes
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset("dashhome-android-debug.apk", "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
 
@@ -120,15 +120,15 @@ class UpdateSectionUiTest {
         waitForText("Check the releases page to see if a newer version is out.", "the unchecked state")
 
         // The check fetches the (stand-in) releases page and settles to an
-        // available update: the published v0.4.0 against the running version.
+        // available update: the published v0.5.0 against the running version.
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
 
         // The download streams the asset (the throttled transfer keeps the
         // Downloading state + progress observable), then settles ready.
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloading v0.4.0", substring = true, what = "the download state")
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloading v0.5.0", substring = true, what = "the download state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         // The APK landed on disk with the asset's exact bytes, and the
         // progress flow reached the end of the transfer.
@@ -195,7 +195,7 @@ class UpdateSectionUiTest {
             },
         )
         compose.waitForIdle()
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
     }
 
     // ------------------------------------------------------------------
@@ -212,7 +212,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -229,9 +229,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         // The permission is still off: tapping Install explains the
         // requirement and opens the phone's install-settings screen -
@@ -263,7 +263,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -274,9 +274,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         compose.onNodeWithText("Install now").performClick()
         compose.waitForIdle()
@@ -302,7 +302,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -313,9 +313,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         // The permission is granted up front: the install goes straight
         // to the platform (the staged session's confirmation-ui launch).
@@ -356,7 +356,7 @@ class UpdateSectionUiTest {
         // The pane is not idling silently: the ready copy is still there
         // (the download is kept) and the Install action is still live
         // (the retry).
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         assertSemanticsEnabled("Install now")
     }
 
@@ -372,7 +372,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -383,9 +383,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(true)
         compose.onNodeWithText("Install now").performClick()
@@ -403,7 +403,7 @@ class UpdateSectionUiTest {
             },
         )
         compose.waitForIdle()
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         check(compose.onAllNodesWithText("The phone", substring = true).fetchSemanticsNodes().isEmpty()) {
             "a broadcast for a foreign session must not surface an error in the pane"
         }
@@ -419,7 +419,7 @@ class UpdateSectionUiTest {
             },
         )
         compose.waitForIdle()
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         check(compose.onAllNodesWithText("The phone", substring = true).fetchSemanticsNodes().isEmpty()) {
             "a user abort must not surface an error in the pane"
         }
@@ -437,7 +437,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -448,9 +448,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(true)
         compose.onNodeWithText("Install now").performClick()
@@ -475,7 +475,7 @@ class UpdateSectionUiTest {
         )
         // The pane is not idling silently: the ready copy is still there
         // and the Install action is still live (the retry).
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         assertSemanticsEnabled("Install now")
     }
 
@@ -493,7 +493,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -504,9 +504,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(true)
         compose.onNodeWithText("Install now").performClick()
@@ -524,7 +524,7 @@ class UpdateSectionUiTest {
             },
         )
         compose.waitForIdle()
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         check(compose.onAllNodesWithText("The phone", substring = true).fetchSemanticsNodes().isEmpty()) {
             "a pending outcome must not surface an error in the pane"
         }
@@ -569,7 +569,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.4.0",
+            tag = "v0.5.0",
             assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
         )
         val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
@@ -593,9 +593,9 @@ class UpdateSectionUiTest {
         setContentWith(manager)
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.4.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
-        waitForText("Downloaded v0.4.0. Install it to update.", "the ready-to-install state")
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
 
         shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(true)
 
@@ -624,7 +624,7 @@ class UpdateSectionUiTest {
             "a second attempt during the in-flight staging must not launch a second confirmation ui"
         }
         // The pane is untouched: the download is kept, no error.
-        compose.onNodeWithText("Downloaded v0.4.0. Install it to update.").assertExists()
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
         check(compose.onAllNodesWithText("The phone", substring = true).fetchSemanticsNodes().isEmpty()) {
             "a second attempt during the in-flight staging must not surface an error"
         }
@@ -692,7 +692,7 @@ class UpdateSectionUiTest {
         val events = eventList()
         val api = startReleasesApi()
         api.latestBody = releaseJson(
-            tag = "v0.5.0",
+            tag = "v0.6.0",
             assets = listOf(asset("release-notes.txt", "http://127.0.0.1:${api.port}/download/release-notes.txt")),
         )
 
@@ -700,7 +700,7 @@ class UpdateSectionUiTest {
         setContentWith(testManager(api.port, events))
         openSettingsAndUpdateChip()
         compose.onNodeWithText("Check for latest version").performClick()
-        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        waitForText("Update available: v0.6.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
         compose.onNodeWithText("Update to latest").performClick()
         waitForText("That release has no APK to install.", "the refusal message")
     }
@@ -797,12 +797,33 @@ class UpdateSectionUiTest {
      *  merge the tag into its ancestor in the merged tree ("could not
      *  find any node ... the unmerged tree contains '1' node"). */
     private fun openSettingsAndUpdateChip() {
+        // The board's first load is async (the waiting surface stands
+        // until it lands): poll for the settings action instead of
+        // racing it - within one class the tests share one JVM (the
+        // Compose test environment's static state accumulates between
+        // them) and the load's timing shifts with it.
+        val deadline = System.currentTimeMillis() + WAIT_TIMEOUT_MS
+        while (!settingsActionVisible()) {
+            check(System.currentTimeMillis() < deadline) {
+                "the settings action never appeared (board load stuck)"
+            }
+            compose.waitForIdle()
+            Thread.sleep(50)
+        }
         compose.onNodeWithTag("topSettings", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Update").performScrollTo()
         compose.onNodeWithText("Update").performClick()
         compose.waitForIdle()
     }
+
+    private fun settingsActionVisible(): Boolean =
+        try {
+            compose.onNodeWithTag("topSettings", useUnmergedTree = true).assertExists()
+            true
+        } catch (e: AssertionError) {
+            false
+        }
 
     /** Polls [condition] (with the looper settled between polls) until it holds. */
     private fun waitUntil(condition: () -> Boolean, what: String) {

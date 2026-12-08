@@ -48,6 +48,7 @@ import com.jsnto.dashhome.api.Integrations
 import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModuleState
 import com.jsnto.dashhome.api.ModulesState
+import com.jsnto.dashhome.api.WeatherReport
 import com.jsnto.dashhome.ui.theme.CardInk
 import kotlinx.coroutines.launch
 
@@ -86,6 +87,10 @@ fun SettingsScreen(
     onClearServer: () -> Unit,
     theme: String,
     onThemePick: (String) -> Unit,
+    themeSetId: String,
+    onThemeSetPick: (String) -> Unit,
+    weather: WeatherReport?,
+    onWeatherRefresh: () -> Unit,
     updateManager: UpdateManager,
     modulesState: ModulesState,
     board: Board,
@@ -311,7 +316,18 @@ fun SettingsScreen(
                     }
                     SECTION_APPEARANCE -> {
                         SectionHeader(SECTION_APPEARANCE)
-                        AppearanceSection(theme = theme, onThemePick = onThemePick)
+                        AppearanceSection(
+                            theme = theme,
+                            onThemePick = onThemePick,
+                            themeSetId = themeSetId,
+                            onThemeSetPick = onThemeSetPick,
+                            board = board,
+                            weather = weather,
+                            integrations = integrations,
+                            onSaved = onSaved,
+                            onWeatherRefresh = onWeatherRefresh,
+                            scope = scope,
+                        )
                     }
                     SECTION_SERVER -> {
                         SectionHeader(SECTION_SERVER)
@@ -434,7 +450,7 @@ private fun ModuleRowContent(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = CardInk,
+                color = CardInk(),
             )
             if (desc != null) {
                 Text(

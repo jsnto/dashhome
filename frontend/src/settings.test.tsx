@@ -65,17 +65,23 @@ interface PageProps {
 
 function renderPage(props: PageProps = {}) {
   const onThemeChange = vi.fn()
+  const onThemeSetChange = vi.fn()
   const view = render(
     <SettingsPage
       cfg={props.cfg ?? fixtureConfig}
       theme={props.theme ?? 'dark'}
       onThemeChange={onThemeChange}
+      themeSet="default"
+      onThemeSetChange={onThemeSetChange}
+      boardWeather={fixtureConfig.board.weather ?? null}
+      weather={null}
+      onWeatherRefresh={() => {}}
       modules={props.modules ?? normalizeModulesState(fixtureConfig.board.modules, fixtureConfig.board.views ?? null)}
       onBoard={props.onBoard}
       onClearChat={props.onClearChat}
     />,
   )
-  return { ...view, onThemeChange }
+  return { ...view, onThemeChange, onThemeSetChange }
 }
 
 /** Renders the page wired the way App wires it: a save's answer is
@@ -89,6 +95,11 @@ function renderPageLive(initial: ApiConfig) {
         cfg={cfg}
         theme="dark"
         onThemeChange={() => {}}
+        themeSet="default"
+        onThemeSetChange={() => {}}
+        boardWeather={cfg?.board.weather ?? null}
+        weather={null}
+        onWeatherRefresh={() => {}}
         modules={normalizeModulesState(cfg?.board.modules, cfg?.board.views ?? null)}
         onBoard={(board) => setCfg((c) => (c ? { ...c, board } : c))}
       />

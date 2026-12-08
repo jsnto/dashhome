@@ -9,6 +9,7 @@ import {
   type ModulesState,
 } from '../modules'
 import type { Theme } from '../theme'
+import type { ApiWeather } from '../types'
 import SettingsAppearanceSection from './SettingsAppearanceSection'
 import SettingsModulesSection from './SettingsModulesSection'
 import SettingsUpdatesSection from './SettingsUpdatesSection'
@@ -17,6 +18,14 @@ interface Props {
   cfg: ApiConfig | null
   theme: Theme
   onThemeChange: (t: Theme) => void
+  themeSet: string
+  onThemeSetChange: (id: string) => void
+  /** The board's saved weather location (board.weather; absent when unset). */
+  boardWeather?: { lat: number; lon: number } | null
+  /** The last weather answer (null = not fetched yet). */
+  weather: ApiWeather | null
+  /** Refresh the weather answer (after a location save). */
+  onWeatherRefresh: () => void
   /** The effective module state (derived from the board by the caller). */
   modules: ModulesState
   /** Adopt a board just persisted server-side (keeps the dashboard in sync). */
@@ -54,6 +63,11 @@ export default function SettingsPage({
   cfg,
   theme,
   onThemeChange,
+  themeSet,
+  onThemeSetChange,
+  boardWeather,
+  weather,
+  onWeatherRefresh,
   modules,
   onBoard,
   onIntegrations,
@@ -182,6 +196,12 @@ export default function SettingsPage({
               <SettingsAppearanceSection
                 theme={theme}
                 onThemeChange={onThemeChange}
+                themeSet={themeSet}
+                onThemeSetChange={onThemeSetChange}
+                boardWeather={boardWeather}
+                weather={weather}
+                onWeatherRefresh={onWeatherRefresh}
+                onBoard={onBoard}
               />
             )}
 

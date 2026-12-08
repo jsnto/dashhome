@@ -65,6 +65,10 @@
     "shuffle": true,
     "videos": true
   },
+  "weather": {
+    "lat": 47.1,
+    "lon": 8.4
+  },
   "home_assistant": {
     "url": "",
     "token": ""

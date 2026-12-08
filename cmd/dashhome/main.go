@@ -73,6 +73,17 @@ func main() {
 		log.Print("immich: not configured")
 	}
 
+	// The dynamic weather theme (GET /api/weather): the board's location
+	// (board.weather, else WEATHER_LAT / WEATHER_LON) resolves the
+	// current weather server-side (the keyless Open-Meteo endpoint);
+	// without a location the route reports "no_location" and the
+	// dynamic theme stays off.
+	if lat, lon, ok := cfg.WeatherLocation(); ok {
+		log.Printf("weather: board location %.4f, %.4f (the dynamic weather theme is live)", lat, lon)
+	} else {
+		log.Print("weather: no board location set (save the board's location in the settings or set WEATHER_LAT / WEATHER_LON; the dynamic weather theme stays off)")
+	}
+
 	pushes, err := store.NewFileStore(filepath.Join(cfg.DataDir, "hermes_pushes"))
 	if err != nil {
 		log.Fatalf("push store: %v", err)

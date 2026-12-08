@@ -46,6 +46,35 @@ data class Board(
     val hermes: HermesSettingsBoard? = null,
     /** The Immich module's settings (masked; absent = the defaults). */
     val immich: ImmichSettingsBoard? = null,
+    /**
+     * The board's weather location (board.weather, the dynamic weather
+     * theme's signal): the latitude/longitude the backend resolves the
+     * current weather for (fetched server-side from the keyless
+     * Open-Meteo endpoint). Absent until one is saved.
+     */
+    val weather: WeatherLocation? = null,
+)
+
+/** The board's weather location (board.weather). */
+data class WeatherLocation(val lat: Double, val lon: Double)
+
+/**
+ * The board's current weather (GET /api/weather, the dynamic weather
+ * theme's signal): the condition the effect layer understands ("snow"
+ * and "rain" drive an effect; everything else - clear, partly, cloudy,
+ * fog, and "unknown" (no location, source down) - leaves the selected
+ * static theme standing). The route never errors for a degraded source:
+ * status "unavailable" / "no_location" carries condition "unknown".
+ */
+data class WeatherReport(
+    val source: String = "",
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val condition: String = "unknown",
+    val tempC: Double? = null,
+    val fetchedAt: String? = null,
+    val status: String = "unknown",
+    val stale: Boolean = false,
 )
 
 /**

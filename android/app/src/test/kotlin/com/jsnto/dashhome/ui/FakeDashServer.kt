@@ -76,6 +76,14 @@ class FakeDashServer {
     @Volatile
     var immichSlidesJson: String? = null
 
+    /** The weather answer GET /api/weather serves (the dynamic weather
+     *  theme's signal); the default mirrors the backend's degraded
+     *  answer (no location set: condition "unknown", status
+     *  "no_location"). */
+    @Volatile
+    var weatherJson: String =
+        """{"source":"open-meteo","lat":null,"lon":null,"condition":"unknown","temp_c":null,"fetched_at":null,"status":"no_location"}"""
+
     /** The Immich media bytes, keyed by the slide id (the path suffix
      *  of /api/immich/image/ and /api/immich/video/). */
     @Volatile
@@ -253,6 +261,21 @@ class FakeDashServer {
             method == "GET" && path == "/api/ha/embed-url" ->
                 haEmbedUrl?.let { json(200, """{"url": "$it"}""") }
                     ?: json(503, """{"error": "homeassistant_not_configured", "detail": "home assistant is not configured"}""")
+
+            // The dynamic weather theme's signal: the degraded answer
+            // is a 200 (condition "unknown"), never an error.
+            method == "GET" && path == "/api/weather" ->
+                json(200, weatherJson)
+
+            method == "PUT" && path == "/api/config/weather" -> {
+                val req = JSONObject(body)
+                if (req.isNull("lat") || req.isNull("lon")) {
+                    b.remove("weather")
+                } else {
+                    b.put("weather", JSONObject().put("lat", req.opt("lat")).put("lon", req.opt("lon")))
+                }
+                json(200, """{"board": ${b.toString()}}""")
+            }
 
             method == "GET" && path == "/api/ha/entities" ->
                 haEntitiesJson?.let { json(200, """{"entities": $it}""") }

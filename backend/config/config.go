@@ -85,6 +85,23 @@ type Board struct {
 	// (the home-lab server's address, all photos and videos, eight
 	// seconds, shuffle on, videos on); an explicit address always wins.
 	Immich *ImmichSettings `json:"immich,omitempty"`
+	// Weather holds the board's location for the dynamic weather theme
+	// (board.weather): the latitude/longitude the backend resolves the
+	// current weather for (fetched server-side from the keyless
+	// Open-Meteo endpoint; no credential rides the route). The effective
+	// location is the stored value, else the WEATHER_LAT / WEATHER_LON
+	// environment values; with none set the weather route reports
+	// "no_location" (condition "unknown" - the dynamic theme stays off
+	// until a location is saved or the environment values are set).
+	Weather *WeatherSettings `json:"weather,omitempty"`
+}
+
+// WeatherSettings is the board's weather location (board.weather): the
+// latitude and longitude of the board (the physical board the app runs
+// on). Non-secret: the coordinates ride the board surface as-is.
+type WeatherSettings struct {
+	Lat *float64 `json:"lat"`
+	Lon *float64 `json:"lon"`
 }
 
 // HomeAssistantSettings is the Home Assistant module's connection
@@ -640,6 +657,12 @@ type Config struct {
 	DataDir string
 	// BoardFile is the dashboard config file path. Optional.
 	BoardFile string
+	// WeatherLat and WeatherLon are the board's weather location as an
+	// environment fallback (WEATHER_LAT / WEATHER_LON); the board file's
+	// board.weather value wins when set. Both must be valid decimal
+	// coordinates for either to apply.
+	WeatherLat string
+	WeatherLon string
 	// Board is the parsed dashboard configuration. Guarded by boardMu;
 	// readers that may race with SetRefreshSeconds must use BoardSnapshot.
 	Board Board
@@ -803,6 +826,75 @@ func (c *Config) RefreshSeconds() int {
 	return c.Board.RefreshSeconds
 }
 
+// WeatherLocation returns the effective weather location (latitude,
+// longitude, ok): the board file's board.weather section (both
+// coordinates valid), then the WEATHER_LAT / WEATHER_LON environment
+// values (both parse and in range), then not set (ok false - the weather
+// route reports "no_location" and the dynamic weather theme stays off).
+// Safe to read while the board mutates.
+func (c *Config) WeatherLocation() (lat, lon float64, ok bool) {
+	c.boardMu.RLock()
+	w := c.Board.Weather
+	c.boardMu.RUnlock()
+	if w != nil && validWeatherCoords(w.Lat, w.Lon) {
+		return *w.Lat, *w.Lon, true
+	}
+	lat, errLat := strconv.ParseFloat(strings.TrimSpace(c.WeatherLat), 64)
+	lon, errLon := strconv.ParseFloat(strings.TrimSpace(c.WeatherLon), 64)
+	if errLat == nil && errLon == nil && validWeatherCoords(&lat, &lon) {
+		return lat, lon, true
+	}
+	return 0, 0, false
+}
+
+// validWeatherCoords reports whether both coordinates are present, finite,
+// and in the geographic range (latitude -90..90, longitude -180..180).
+func validWeatherCoords(lat, lon *float64) bool {
+	if lat == nil || lon == nil {
+		return false
+	}
+	if math.IsNaN(*lat) || math.IsInf(*lat, 0) || math.IsNaN(*lon) || math.IsInf(*lon, 0) {
+		return false
+	}
+	return *lat >= -90 && *lat <= 90 && *lon >= -180 && *lon <= 180
+}
+
+// SetWeather persists the board's weather location (board.weather) to the
+// board file: both coordinates provided (a save) or both absent (a clear,
+// back to the WEATHER_LAT / WEATHER_LON environment fallback). A lone
+// coordinate or an out-of-range one is refused (a bad request, distinct
+// from a persistence failure). Mirrors SetRefreshSeconds: the in-memory
+// board is updated only after the write succeeds, and a persistence
+// failure is wrapped in ErrBoardFileNotWritable (an absent board file
+// path is ErrNoBoardFile).
+func (c *Config) SetWeather(lat, lon *float64) error {
+	if c.BoardFile == "" {
+		return ErrNoBoardFile
+	}
+	if (lat == nil) != (lon == nil) {
+		return errors.New("weather: lat and lon must be provided together (or both omitted to clear)")
+	}
+	if lat != nil && !validWeatherCoords(lat, lon) {
+		return errors.New("weather: latitude must be between -90 and 90 and longitude between -180 and 180")
+	}
+	c.boardMu.Lock()
+	updated := c.Board
+	if lat == nil {
+		updated.Weather = nil
+	} else {
+		updated.Weather = &WeatherSettings{Lat: lat, Lon: lon}
+	}
+	err := WriteBoardFile(c.BoardFile, updated)
+	if err == nil {
+		c.Board = updated
+	}
+	c.boardMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBoardFileNotWritable, err)
+	}
+	return nil
+}
+
 // GridDims returns the effective tile grid dimensions (columns, rows):
 // the stored board.grid repaired to the valid range, the default 12x12
 // when absent (per axis). Safe to read while the board mutates.
@@ -846,6 +938,9 @@ func Load() (*Config, error) {
 
 		DataDir:   env("DATA_DIR", "./data"),
 		BoardFile: env("CONFIG_FILE", "./dashhome.json"),
+
+		WeatherLat: env("WEATHER_LAT", ""),
+		WeatherLon: env("WEATHER_LON", ""),
 	}
 
 	if cfg.Google.TokenCache == "" {

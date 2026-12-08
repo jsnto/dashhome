@@ -89,9 +89,16 @@ feed sit side by side, and the widget cards sit two-up).
   server's pre-generated versions, or the originals). Every answer is
   adopted (the web's adopt-after-save), so the forms re-derive their
   drafts from the saved board while the page is open. Plus the app's
-  own sections: Appearance (the light/dark theme pick, persisted
-  client-side; the OS preference applies and is followed live until the
-  user picks one), Server (the dashhome server URL, LAN address), the
+  own sections: Appearance (the theme set pick — the board's look: the
+  default family theme or one of the seasonal / ambient sets, the
+  registry `frontend/src/theme.ts` owns and the app's `Theme.kt`
+  mirrors; persisted client-side), the light/dark mode pick (persisted
+  client-side; the OS preference applies and is followed live until
+  the user picks one), and the dynamic weather theme's board location
+  (the latitude/longitude, persisted server-side via
+  `PUT /api/config/weather`; the last answer's state in plain words and
+  a clear back to the `WEATHER_LAT`/`WEATHER_LON` environment
+  fallback), Server (the dashhome server URL, LAN address), the
   live-update interval (persisted server-side via
   `PUT /api/config/refresh`), the app's self-update (the "Update" area:
   check the public GitHub `releases/latest` of `jsnto/dashhome` for a
@@ -103,11 +110,10 @@ feed sit side by side, and the widget cards sit two-up).
   this server).
 
 The app talks to the dashhome backend API — and, for the settings' Update
-check, to the public GitHub releases of this repository (unauthenticated);
-no backend changes are needed. The dashboard has no login, so the server
-URL and the theme pick
-are the only client-side settings (SharedPreferences; the web persists
-its theme pick in localStorage).
+check, to the public GitHub releases of this repository (unauthenticated).
+The dashboard has no login, so the server URL and the theme picks (the
+light/dark mode and the theme set) are the only client-side settings
+(SharedPreferences; the web persists the picks in localStorage).
 
 ## Building
 
@@ -178,23 +184,29 @@ the slideshow's advance math (the photo interval, the video's natural
 end, and the bounded ready/stall/end safety net) and its forward-preload
 window (the upcoming window, the photo cache's memory bound and
 oldest-first eviction, the video head fetch, and the preload deadline),
-and the self-update's version ordering + GitHub `/releases/latest`
-parse + APK-asset pick, plus the install-settings action's fallback
-selection and the platform install failure's surfacing copy) is covered
-by JVM unit tests; the markdown push feed is covered by a Robolectric
+the theme set registry (the web's set order and the per-set palettes'
+mirror of the web's data-set blocks), and the self-update's version
+ordering + GitHub `/releases/latest` parse + APK-asset pick, plus the
+install-settings action's fallback selection and the platform install
+failure's surfacing copy) is covered by JVM unit tests; the markdown
+push feed is covered by a Robolectric
 render test that runs the real Compose + Markwon stack and
 asserts the body TextView is painted with the theme's visible text color
 (regression guard for the "invisible body" bug: Compose packs the ARGB
 in the top 32 bits of `Color.value`, so a platform `TextView` needs
 `toArgb()`, not `value.toInt()`); and the module dashboard's UI — the
 dashboard home's widget cards (including the Immich slideshow's compact
-deck), the bottom menu bar, the module settings flow (the overview's
-enable switches and the per-module pages' widget toggles and settings
-forms, against the module-settings save endpoints with their set/keep/
-clear secret semantics), and the Immich deck (the advance and safety-net
-semantics, the progress bar, manual navigation, and the forward preload
-— the video slides' elements are scripted, a real VideoView cannot play
-under Robolectric) — is covered by Robolectric Compose tests that run
+deck), the bottom menu bar, the Appearance section (the theme set
+dropdown and the weather location's save and clear, with the client
+range validation and the answer's state note), the weather effect
+layer (the snow/rain rendering and the reduced-motion static frame),
+the module settings flow (the overview's enable switches and the
+per-module pages' widget toggles and settings forms, against the
+module-settings save endpoints with their set/keep/clear secret
+semantics), and the Immich deck (the advance and safety-net semantics,
+the progress bar, manual navigation, and the forward preload — the
+video slides' elements are scripted, a real VideoView cannot play under
+Robolectric) — is covered by Robolectric Compose tests that run
 the app against an in-test fake backend (an in-memory board that
 records the app's writes); and the settings'
 Update area — the check, the streamed download, the install-settings
@@ -235,8 +247,9 @@ android/
       api/        # OkHttp client, JSON parsers, API models, and the
                   # module state (the board file's `modules` section:
                   # the single owner of its shape)
-      data/       # SharedPreferences (server URL, theme pick) + the
-                  # self-update's pure version/parse logic
+      data/       # SharedPreferences (server URL, the theme and theme
+                  # set picks) + the self-update's pure version/parse
+                  # logic
       ui/         # Compose screens: the dashboard home + bottom menu
                   # bar, the module pages (Calendar, Home Assistant
                   # (WebView), Hermes, the Immich deck), Settings (the

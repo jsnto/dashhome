@@ -82,7 +82,7 @@ class ThemeTest {
         assertEquals(Color(0xFFF0E8D2).copy(alpha = 0.7f), s.onBackground)
         // The cards: cream, with the dark ink (the web's --ink).
         assertEquals(Color(0xFFF4ECD8), s.surfaceVariant)
-        assertEquals(Color(0xFF3A3222), CardInk)
+        assertEquals(Color(0xFF3A3222), cardInk())
         assertEquals(Color(0xFF6D5F3A), s.onSurfaceVariant)
         // The accents and state tones.
         assertEquals(Color(0xFFDFB54F), s.primary)
@@ -110,7 +110,7 @@ class ThemeTest {
         // The cards: ivory, with the same dark ink as the dark theme
         // (the web's --ink is theme-invariant).
         assertEquals(Color(0xFFFBF6E7), s.surfaceVariant)
-        assertEquals(Color(0xFF3A3222), CardInk)
+        assertEquals(Color(0xFF3A3222), cardInk())
         assertEquals(Color(0xFF6D5F3A), s.onSurfaceVariant)
         // The accents and state tones.
         assertEquals(Color(0xFF9A7A28), s.primary)
@@ -176,5 +176,145 @@ class ThemeTest {
         assertNull(Prefs.theme(context))
         Prefs.setTheme(context, "")
         assertNull(Prefs.theme(context))
+    }
+
+// --- the theme set registry (the web's THEME_SETS mirror) ------------------
+
+    @Test
+    fun theRegistryIsTheWebSetsInOrder() {
+        assertEquals(
+            listOf("default", "christmas", "cny", "halloween", "aurora"),
+            THEME_SETS.map { it.id },
+        )
+        assertEquals(DEFAULT_THEME_SET, "default")
+        // Every set carries a non-empty label and blurb (the dropdown's
+        // copy).
+        for (s in THEME_SETS) {
+            assertTrue(s.label.isNotEmpty())
+            assertTrue(s.blurb.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun isThemeSetIdAcceptsExactlyTheRegistryIds() {
+        for (s in THEME_SETS) assertTrue(isThemeSetId(s.id))
+        assertFalse(isThemeSetId("nope"))
+        assertFalse(isThemeSetId(""))
+        assertFalse(isThemeSetId(null))
+    }
+
+    @Test
+    fun themeSetLooksUpByIdAndFallsBackToTheDefaultForUnknown() {
+        assertEquals("cny", themeSet("cny").id)
+        assertEquals("default", themeSet("nope").id)
+        assertEquals("default", themeSet(null).id)
+        assertEquals("default", themeSet("").id)
+    }
+
+    @Test
+    fun setThemeSetPersistsOnlyRegistryIds() {
+        assertNull(Prefs.themeSet(context))
+        Prefs.setThemeSet(context, "halloween")
+        assertEquals("halloween", Prefs.themeSet(context))
+        // An out-of-registry id is not stored (the previous pick stands).
+        Prefs.setThemeSet(context, "nope")
+        assertEquals("halloween", Prefs.themeSet(context))
+    }
+
+// --- the seasonal / ambient palettes (the web's data-set blocks) ----------
+
+    @Test
+    fun theChristmasPalettesMirrorTheWebDataSetBlocks() {
+        val dark = dashhomeColorScheme(true, "christmas")
+        assertEquals(Color(0xFF22382B), dark.background) // pine ground
+        assertEquals(Color(0xFFD4554A), dark.primary) // holly-red accent
+        assertEquals(Color(0xFFF6EEDA), dark.surfaceVariant) // cream cards
+        assertEquals(Color(0xFFB8AB8C), dark.onBackground) // --text-dim
+        val light = dashhomeColorScheme(false, "christmas")
+        assertEquals(Color(0xFFECE5D1), light.background)
+        assertEquals(Color(0xFFA83A2C), light.primary)
+        // The light data-set block's card ground (the light --bg-card,
+        // lighter than the dark set's): every card-ground role carries it.
+        assertEquals(Color(0xFFFBF6E9), light.surfaceVariant)
+        assertEquals(Color(0xFFFBF6E9), light.onSecondary)
+        assertEquals(Color(0xFFFBF6E9), light.onTertiary)
+        assertEquals(Color(0xFFFBF6E9), light.onError)
+    }
+
+    @Test
+    fun theCnyPalettesMirrorTheWebDataSetBlocks() {
+        val dark = dashhomeColorScheme(true, "cny")
+        assertEquals(Color(0xFF3A2622), dark.background) // lacquer ground
+        assertEquals(Color(0xFFE8B34B), dark.primary) // new-year gold
+        assertEquals(Color(0xFFF7EDD8), dark.surfaceVariant)
+        val light = dashhomeColorScheme(false, "cny")
+        assertEquals(Color(0xFFF0E3CD), light.background)
+        assertEquals(Color(0xFFA8791F), light.primary)
+        assertEquals(Color(0xFFFBF4E4), light.surfaceVariant) // the light --bg-card
+        assertEquals(Color(0xFFFBF4E4), light.onSecondary)
+        assertEquals(Color(0xFFFBF4E4), light.onTertiary)
+        assertEquals(Color(0xFFFBF4E4), light.onError)
+    }
+
+    @Test
+    fun theHalloweenPalettesMirrorTheWebDataSetBlocks() {
+        val dark = dashhomeColorScheme(true, "halloween")
+        assertEquals(Color(0xFF2B2233), dark.background) // plum ground
+        assertEquals(Color(0xFFD9822B), dark.primary) // pumpkin accent
+        assertEquals(Color(0xFFF2ECDC), dark.surfaceVariant) // bone cards
+        val light = dashhomeColorScheme(false, "halloween")
+        assertEquals(Color(0xFFEBE2D2), light.background)
+        assertEquals(Color(0xFFB05F1A), light.primary)
+        assertEquals(Color(0xFFFAF3E6), light.surfaceVariant) // the light --bg-card
+        assertEquals(Color(0xFFFAF3E6), light.onSecondary)
+        assertEquals(Color(0xFFFAF3E6), light.onTertiary)
+        assertEquals(Color(0xFFFAF3E6), light.onError)
+    }
+
+    @Test
+    fun theAuroraPalettesMirrorTheWebDataSetBlocks() {
+        val dark = dashhomeColorScheme(true, "aurora")
+        assertEquals(Color(0xFF1B2438), dark.background) // midnight ground
+        assertEquals(Color(0xFF5ECFAE), dark.primary) // aurora-green accent
+        assertEquals(Color(0xFFF0F2F4), dark.surfaceVariant)
+        // The light data-set block's card ground (the light --bg-card):
+        // every card-ground role carries it.
+        val light = dashhomeColorScheme(false, "aurora")
+        assertEquals(Color(0xFFE5E9F0), light.background)
+        assertEquals(Color(0xFF2E7A5F), light.primary)
+        assertEquals(Color(0xFFFBFAF7), light.surfaceVariant)
+        assertEquals(Color(0xFFFBFAF7), light.onSecondary)
+        assertEquals(Color(0xFFFBFAF7), light.onTertiary)
+        assertEquals(Color(0xFFFBFAF7), light.onError)
+        // The aurora set cools the card ink and card-head tone (the
+        // web's --ink / --card-head overrides for the set).
+        assertEquals(Color(0xFF2A2E38), cardInk("aurora"))
+        assertEquals(Color(0xFF2A5A50), cardHead("aurora"))
+        // The default set keeps the family ink.
+        assertEquals(Color(0xFF3A3222), cardInk())
+        assertEquals(Color(0xFF7D5F22), cardHead())
+    }
+
+    @Test
+    fun anUnknownSetFallsBackToTheCurrentLook() {
+        val s = dashhomeColorScheme(true, "nope")
+        assertEquals(dashhomeColorScheme(true).background, s.background)
+        assertEquals(dashhomeColorScheme(true).surfaceVariant, s.surfaceVariant)
+    }
+
+    @Test
+    fun theSurfaceRendersUnderASeasonalSet() {
+        var rendered: ColorScheme? = null
+        composeRule.setContent {
+            DashhomeTheme(dark = true, setId = "christmas") {
+                rendered = MaterialTheme.colorScheme
+                SectionCard(title = "Theme probe") { Text("card body") }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Theme probe").assertExists()
+        val s = rendered!!
+        assertEquals(Color(0xFF22382B), s.background)
+        assertEquals(Color(0xFFD4554A), s.primary)
     }
 }

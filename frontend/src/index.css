@@ -2123,3 +2123,383 @@ body {
   background: var(--border-soft);
   border-radius: 4px;
 }
+
+/* --- theme sets ---------------------------------------------------------------- */
+/*
+ * The theme set is the board's LOOK: which palette family wears the
+ * dashhome structure (the default set is the current look — the blocks
+ * below are the ONLY overrides; the default set has none, so the
+ * current look is byte-for-byte unchanged). Each set is a CSS-variable
+ * switch on `data-set` (set on <html> before first paint, index.html,
+ * from the persisted choice) — no component change per theme. Adding a
+ * new theme = a registry entry (src/theme.ts, mirrored in the app's
+ * Theme.kt) plus these two blocks (light + dark), localized here.
+ *
+ * The palette story, per set (light and dark share it): the cards stay
+ * the readable ground (cream for the warm sets, bone/ivory for the
+ * cool ones); the page GROUND shifts to the season's deep tone; the
+ * ACCENT shifts to the season's accent (holidays: red/gold/pumpkin;
+ * aurora: green-teal); and the ambient elements (orb, tiles) follow.
+ */
+
+/* --- Christmas: pine ground, holly-red accent, cream cards -------------------- */
+:root[data-set='christmas'] {
+  --bg: #22382b;
+  --bg-hatch: rgba(240, 225, 200, 0.05);
+  --bg-card: #f6eeda;
+  --bg-card-2: #ebdfc2;
+  --border-soft: #ad8a58;
+  --text: #f2ead6;
+  --text-dim: #b8ab8c;
+  --accent: #d4554a;
+  --accent-ink: #8c3a2e;
+  --card-head: #7d5f22;
+  --good: #3a6b3a;
+  --warn: #7f5512;
+  --err: #96382d;
+  --ha-toggle-on-bg: #22382b;
+  --ha-toggle-on-fg: #f2ead6;
+  --ha-toggle-off-bg: #f6eeda;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #a8382c;
+  --orb-2: #e08a72;
+  --tile-bg: #1f362a;
+  --tile-on: #29473a;
+  --tile-label: #f2ead6;
+  --tile-sub: #cbb984;
+  --tile-glow: rgba(212, 85, 74, 0.45);
+  --header-rule: rgba(208, 150, 120, 0.55);
+}
+:root[data-theme='light'][data-set='christmas'] {
+  --bg: #ece5d1;
+  --bg-hatch: rgba(64, 92, 71, 0.07);
+  --bg-card: #fbf6e9;
+  --bg-card-2: #f2ead4;
+  --border-soft: #bfa06a;
+  --text: #40392b;
+  --text-dim: #66604b;
+  --accent: #a83a2c;
+  --accent-ink: #7c352a;
+  --good: #32603e;
+  --ha-toggle-on-bg: #22382b;
+  --ha-toggle-on-fg: #f2ead6;
+  --ha-toggle-off-bg: #fbf6e9;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #96352a;
+  --orb-2: #c96a55;
+  --header-rule: rgba(163, 135, 63, 0.5);
+}
+
+/* --- Chinese New Year: lacquer ground, new-year gold accent, cream cards ------ */
+:root[data-set='cny'] {
+  --bg: #3a2622;
+  --bg-hatch: rgba(240, 220, 190, 0.05);
+  --bg-card: #f7edd8;
+  --bg-card-2: #eddfc4;
+  --border-soft: #b8894e;
+  --text: #f4e9d4;
+  --text-dim: #bfa98a;
+  --accent: #e8b34b;
+  --accent-ink: #8a5c1d;
+  --card-head: #8a5c1d;
+  --good: #4c6b3a;
+  --warn: #8a5514;
+  --err: #a03830;
+  --ha-toggle-on-bg: #3a2622;
+  --ha-toggle-on-fg: #f4e9d4;
+  --ha-toggle-off-bg: #f7edd8;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #b8862c;
+  --orb-2: #f0c96e;
+  --tile-bg: #452a24;
+  --tile-on: #52332c;
+  --tile-label: #f4e9d4;
+  --tile-sub: #d2b084;
+  --tile-glow: rgba(232, 179, 75, 0.45);
+  --header-rule: rgba(232, 179, 75, 0.5);
+}
+:root[data-theme='light'][data-set='cny'] {
+  --bg: #f0e3cd;
+  --bg-hatch: rgba(90, 50, 30, 0.06);
+  --bg-card: #fbf4e4;
+  --bg-card-2: #f3e8d2;
+  --border-soft: #c19a58;
+  --text: #3f382a;
+  --text-dim: #6a5c46;
+  --accent: #a8791f;
+  --accent-ink: #7c5417;
+  --good: #4c6b3a;
+  --ha-toggle-on-bg: #3a2622;
+  --ha-toggle-on-fg: #f4e9d4;
+  --ha-toggle-off-bg: #fbf4e4;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #9a7220;
+  --orb-2: #d9b458;
+  --header-rule: rgba(193, 154, 88, 0.5);
+}
+
+/* --- Halloween: plum ground, pumpkin accent, bone cards ------------------------ */
+:root[data-set='halloween'] {
+  --bg: #2b2233;
+  --bg-hatch: rgba(230, 220, 200, 0.05);
+  --bg-card: #f2ecdc;
+  --bg-card-2: #e7ddc8;
+  --border-soft: #9a7a58;
+  --text: #efe6d8;
+  --text-dim: #b3a48e;
+  --accent: #d9822b;
+  --accent-ink: #8a4d14;
+  --card-head: #8a5216;
+  --good: #4a6b3f;
+  --warn: #8a5a14;
+  --err: #a03830;
+  --ha-toggle-on-bg: #2b2233;
+  --ha-toggle-on-fg: #efe6d8;
+  --ha-toggle-off-bg: #f2ecdc;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #5d7a5a;
+  --orb-2: #a8c8a0;
+  --tile-bg: #322639;
+  --tile-on: #3d2e47;
+  --tile-label: #efe6d8;
+  --tile-sub: #c4a884;
+  --tile-glow: rgba(217, 130, 43, 0.45);
+  --header-rule: rgba(217, 130, 43, 0.5);
+}
+:root[data-theme='light'][data-set='halloween'] {
+  --bg: #ebe2d2;
+  --bg-hatch: rgba(60, 45, 70, 0.07);
+  --bg-card: #faf3e6;
+  --bg-card-2: #f1e8d4;
+  --border-soft: #b89a6e;
+  --text: #3e3630;
+  --text-dim: #645a4c;
+  --accent: #b05f1a;
+  --accent-ink: #7c4410;
+  --good: #4a6b3f;
+  --ha-toggle-on-bg: #2b2233;
+  --ha-toggle-on-fg: #efe6d8;
+  --ha-toggle-off-bg: #faf3e6;
+  --ha-toggle-off-fg: #3a3222;
+  --orb-1: #4c664c;
+  --orb-2: #8fb888;
+  --header-rule: rgba(184, 154, 110, 0.5);
+}
+
+/* --- Aurora: the night sky — midnight ground, aurora-green accent -------------- */
+:root[data-set='aurora'] {
+  --bg: #1b2438;
+  --bg-hatch: rgba(210, 225, 245, 0.05);
+  --bg-card: #f0f2f4;
+  --bg-card-2: #e2e7ec;
+  --border-soft: #5c6f8f;
+  --text: #e9edf4;
+  --text-dim: #9fabc2;
+  --accent: #5ecfae;
+  --accent-ink: #1e6b52;
+  --card-head: #2a5a50;
+  --ink: #2a2e38;
+  --ink-dim: #555f70;
+  --good: #3f7a5a;
+  --warn: #7a5a1a;
+  --err: #a04038;
+  --ha-toggle-on-bg: #1b2438;
+  --ha-toggle-on-fg: #e9edf4;
+  --ha-toggle-off-bg: #f0f2f4;
+  --ha-toggle-off-fg: #2a2e38;
+  --orb-1: #2e6b8a;
+  --orb-2: #6ac8d8;
+  --tile-bg: #22304a;
+  --tile-on: #2b3c5a;
+  --tile-label: #e9edf4;
+  --tile-sub: #a8b6cc;
+  --tile-glow: rgba(94, 207, 174, 0.45);
+  --header-rule: rgba(94, 207, 174, 0.4);
+}
+:root[data-theme='light'][data-set='aurora'] {
+  --bg: #e5e9f0;
+  --bg-hatch: rgba(40, 60, 100, 0.06);
+  --bg-card: #fbfaf7;
+  --bg-card-2: #f0f1f4;
+  --border-soft: #8a97ad;
+  --text: #2e3542;
+  --text-dim: #5c6578;
+  --accent: #2e7a5f;
+  --accent-ink: #1e5a46;
+  --ink: #2a2e38;
+  --ink-dim: #555f70;
+  --good: #3f7a5a;
+  --ha-toggle-on-bg: #1b2438;
+  --ha-toggle-on-fg: #e9edf4;
+  --ha-toggle-off-bg: #fbfaf7;
+  --ha-toggle-off-fg: #2a2e38;
+  --orb-1: #24587a;
+  --orb-2: #4aa8c8;
+  --header-rule: rgba(90, 110, 140, 0.5);
+}
+
+/* The aurora set's ambient layer: a slow, faint aurora band across the
+   page ground (fixed, behind everything, pointer-transparent — a pure
+   background decoration; static under reduced motion). */
+:root[data-set='aurora'] .app::before {
+  content: '';
+  position: fixed;
+  inset: -40%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 34% at 28% 18%, rgba(94, 207, 174, 0.16), transparent 70%),
+    radial-gradient(48% 30% at 74% 26%, rgba(94, 178, 207, 0.13), transparent 70%),
+    radial-gradient(40% 26% at 48% 8%, rgba(178, 148, 207, 0.10), transparent 70%);
+  animation: aurora-drift 80s ease-in-out infinite alternate;
+}
+:root[data-theme='light'][data-set='aurora'] .app::before {
+  background:
+    radial-gradient(60% 34% at 28% 18%, rgba(46, 122, 95, 0.10), transparent 70%),
+    radial-gradient(48% 30% at 74% 26%, rgba(36, 88, 122, 0.08), transparent 70%);
+}
+@keyframes aurora-drift {
+  from {
+    transform: translate3d(-3%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(3%, 2%, 0) scale(1.06);
+  }
+}
+
+/* --- the dynamic weather theme's effect layer --------------------------------- */
+/*
+ * The effect the selected theme wears when it is snowing or raining
+ * outside (driven by the backend's /api/weather answer; the component
+ * is WeatherOverlay.tsx). Pure CSS (no per-frame JS): a few fixed,
+ * pointer-transparent layers whose tiled SVG backgrounds translate
+ * vertically in a 400px loop (compositor work). The guardrails for the
+ * always-on board:
+ *   - bounded: at most three (snow) / two (rain) fixed full-screen
+ *     layers, each a small repeating 400px tile; no JS, no canvas, no
+ *     per-flake elements;
+ *   - no layout shift / no obscuring: position: fixed (z-index 30 —
+ *     over the page content and bottom bar, under the chat overlay
+ *     (70) so a conversation stays readable) + pointer-events: none;
+ *   - reduced motion honored: under prefers-reduced-motion the layers
+ *     keep a faint STATIC still (no animation).
+ */
+.wx {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+.wx i {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  /* 400px taller than the viewport: the translate loop distance. */
+  height: calc(100% + 400px);
+  background-repeat: repeat;
+  background-size: 400px 400px;
+  will-change: transform;
+}
+.wx-snow i {
+  animation: wx-snow-fall linear infinite;
+}
+.wx-snow-1 {
+  opacity: 0.4;
+  animation-duration: 26s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Ccircle cx='37' cy='52' r='2' fill='%23fff'/%3E%3Ccircle cx='141' cy='18' r='1.6' fill='%23fff'/%3E%3Ccircle cx='251' cy='77' r='2.2' fill='%23fff'/%3E%3Ccircle cx='352' cy='141' r='1.8' fill='%23fff'/%3E%3Ccircle cx='88' cy='133' r='2' fill='%23fff'/%3E%3Ccircle cx='305' cy='209' r='1.5' fill='%23fff'/%3E%3Ccircle cx='19' cy='244' r='2.3' fill='%23fff'/%3E%3Ccircle cx='173' cy='298' r='1.7' fill='%23fff'/%3E%3Ccircle cx='291' cy='351' r='2' fill='%23fff'/%3E%3Ccircle cx='63' cy='382' r='1.6' fill='%23fff'/%3E%3C/svg%3E");
+}
+.wx-snow-2 {
+  opacity: 0.55;
+  animation-duration: 18s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Ccircle cx='94' cy='31' r='3' fill='%23fff'/%3E%3Ccircle cx='322' cy='84' r='2.6' fill='%23fff'/%3E%3Ccircle cx='186' cy='152' r='3.2' fill='%23fff'/%3E%3Ccircle cx='38' cy='228' r='2.7' fill='%23fff'/%3E%3Ccircle cx='256' cy='263' r='3' fill='%23fff'/%3E%3Ccircle cx='361' cy='342' r='2.5' fill='%23fff'/%3E%3C/svg%3E");
+}
+.wx-snow-3 {
+  opacity: 0.7;
+  animation-duration: 12s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Ccircle cx='148' cy='57' r='4' fill='%23fff'/%3E%3Ccircle cx='341' cy='181' r='3.6' fill='%23fff'/%3E%3Ccircle cx='72' cy='327' r='4.2' fill='%23fff'/%3E%3Ccircle cx='233' cy='246' r='3.4' fill='%23fff'/%3E%3C/svg%3E");
+}
+.wx-rain i {
+  animation: wx-rain-fall linear infinite;
+}
+.wx-rain-1 {
+  opacity: 0.5;
+  animation-duration: 1.6s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cg stroke='%23fff' stroke-width='1.4' stroke-linecap='round' opacity='0.45'%3E%3Cline x1='42' y1='30' x2='49' y2='57'/%3E%3Cline x1='158' y1='96' x2='165' y2='123'/%3E%3Cline x1='271' y1='41' x2='278' y2='68'/%3E%3Cline x1='352' y1='168' x2='359' y2='195'/%3E%3Cline x1='93' y1='214' x2='100' y2='241'/%3E%3Cline x1='205' y1='287' x2='212' y2='314'/%3E%3Cline x1='321' y1='331' x2='328' y2='358'/%3E%3C/g%3E%3C/svg%3E");
+}
+.wx-rain-2 {
+  opacity: 0.4;
+  animation-duration: 1.05s;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cg stroke='%23fff' stroke-width='1.2' stroke-linecap='round' opacity='0.4'%3E%3Cline x1='74' y1='62' x2='81' y2='89'/%3E%3Cline x1='186' y1='24' x2='193' y2='51'/%3E%3Cline x1='301' y1='118' x2='308' y2='145'/%3E%3Cline x1='37' y1='151' x2='44' y2='178'/%3E%3Cline x1='244' y1='193' x2='251' y2='220'/%3E%3Cline x1='127' y1='262' x2='134' y2='289'/%3E%3Cline x1='348' y1='268' x2='355' y2='295'/%3E%3Cline x1='163' y1='336' x2='170' y2='363'/%3E%3C/g%3E%3C/svg%3E");
+}
+/* The 400px seamless loop: the layers are 400px taller than the
+   viewport; translating from -400px to 0 advances the tiled pattern by
+   exactly one tile, so the loop never jumps and the flakes/streaks
+   travel downward. */
+@keyframes wx-snow-fall {
+  from {
+    transform: translate3d(0, -400px, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes wx-rain-fall {
+  from {
+    transform: translate3d(0, -400px, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+/* Reduced motion: the effect keeps a faint STATIC still — the weather
+   is still shown (as decoration), nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .wx i {
+    animation: none !important;
+    opacity: 0.3;
+  }
+  :root[data-set='aurora'] .app::before {
+    animation: none !important;
+  }
+}
+
+/* --- the Appearance settings' new controls ------------------------------------ */
+/* The theme dropdown (the registry's labels) and the board location form
+   (the dynamic weather theme's settings entry). */
+.settings-select {
+  max-width: 220px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-card-2);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-select:focus {
+  outline: none;
+  border-color: var(--accent-ink);
+}
+.settings-weather {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+.settings-weather-input {
+  width: 92px;
+  background: var(--bg-card-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  color: var(--ink);
+  padding: 5px 8px;
+  font-size: 13px;
+  outline: none;
+}
+.settings-weather-input:focus {
+  border-color: var(--accent-ink);
+}
