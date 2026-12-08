@@ -240,6 +240,7 @@ private fun WeatherSection(
                     val lo = lon.trim().toDoubleOrNull()
                     if (
                         la == null || lo == null ||
+                        !la.isFinite() || !lo.isFinite() ||
                         la < -90.0 || la > 90.0 ||
                         lo < -180.0 || lo > 180.0
                     ) {

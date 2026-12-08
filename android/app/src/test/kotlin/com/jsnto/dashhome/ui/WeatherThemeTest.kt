@@ -5,6 +5,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.jsnto.dashhome.api.Board
@@ -283,6 +284,79 @@ class WeatherSectionSaveTest {
             }
         })
         assertEquals(0, server.requestsTo("/api/config/weather").size)
+    }
+
+    @Config(sdk = [35])
+    @Test
+    fun aNonFiniteCoordinateIsRejectedClientSideWithNoNetworkCall() {
+        var adopted: Board? = null
+        composeRule.setContent {
+            AppearanceSection(
+                theme = "dark",
+                onThemePick = {},
+                themeSetId = "default",
+                onThemeSetPick = {},
+                board = Board(),
+                weather = null,
+                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
+                onSaved = { board, _ -> adopted = board },
+                onWeatherRefresh = {},
+                scope = rememberCoroutineScope(),
+            )
+        }
+        composeRule.waitForIdle()
+
+        // "NaN" parses to a non-finite Double (a bare NaN token is not
+        // JSON): the client must reject it like out-of-range input - the
+        // friendly range note, no network call, no adopted answer.
+        setField("weatherLat", "NaN")
+        setField("weatherLon", "1")
+        composeRule.onNodeWithTag("weatherSave").performClick()
+        composeRule.waitForIdle()
+        waitFor({
+            try {
+                composeRule.onNodeWithTag("weatherMsg").assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        })
+        composeRule
+            .onNodeWithText("Enter the board’s latitude (−90 to 90) and longitude (−180 to 180).")
+            .assertExists()
+        assertEquals(0, server.requestsTo("/api/config/weather").size)
+        assertNull(adopted)
+
+        // "Infinity" is rejected the same way (fresh fields).
+        composeRule.setContent {
+            AppearanceSection(
+                theme = "dark",
+                onThemePick = {},
+                themeSetId = "default",
+                onThemeSetPick = {},
+                board = Board(),
+                weather = null,
+                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
+                onSaved = { board, _ -> adopted = board },
+                onWeatherRefresh = {},
+                scope = rememberCoroutineScope(),
+            )
+        }
+        composeRule.waitForIdle()
+        setField("weatherLat", "Infinity")
+        setField("weatherLon", "1")
+        composeRule.onNodeWithTag("weatherSave").performClick()
+        composeRule.waitForIdle()
+        waitFor({
+            try {
+                composeRule.onNodeWithTag("weatherMsg").assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        })
+        assertEquals(0, server.requestsTo("/api/config/weather").size)
+        assertNull(adopted)
     }
 
     @Config(sdk = [35])
