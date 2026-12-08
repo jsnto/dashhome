@@ -41,8 +41,8 @@ import kotlin.math.sin
  * No effect is rendered at all when there is nothing to show (the
  * selected static theme stands).
  */
-private const val SNOW_PARTICLES = 24
-private const val RAIN_PARTICLES = 18
+internal const val SNOW_PARTICLES = 24
+internal const val RAIN_PARTICLES = 18
 
 /**
  * The effect the selected theme wears on top: "snow" when it is snowing
@@ -111,6 +111,27 @@ fun WeatherEffectOverlay(effect: String?, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The effect's particle [i]'s vertical position at [tMillis]: the fall
+ * distance (the speed of the particle's depth band) plus a
+ * deterministic per-particle phase (seeded by [i], stable across
+ * frames), wrapped by the fall span. The phase keeps the reduced-motion
+ * static frame (t = 0) scattered across the viewport instead of empty,
+ * and no two particles of the same depth band share a y.
+ */
+internal fun effectParticleY(effect: String, i: Int, tMillis: Double, height: Float): Double {
+    if (effect == "snow") {
+        val depth = i % 3
+        val speed = (12f + depth * 10f) / 100f // px per ms (bounded, slow)
+        val phase = ((i * 293) % 89f) / 89f * (height + 24f)
+        return (phase + tMillis * speed) % (height + 24f) - 12f
+    }
+    val depth = i % 2
+    val speed = (220f + depth * 120f) / 100f // px per ms
+    val phase = ((i * 431) % 101f) / 101f * (height + 80f)
+    return (phase + tMillis * speed) % (height + 80f) - 40f
+}
+
 /** One frame of the effect (deterministic in [tMillis], ms since the first frame). */
 private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
     val w = size.width
@@ -120,10 +141,8 @@ private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
         for (i in 0 until SNOW_PARTICLES) {
             val seed = ((i * 73) % 97f) / 97f
             val depth = i % 3 // 0 far, 1 mid, 2 near
-            val speed = (12f + depth * 10f) / 100f // px per ms (bounded, slow)
             val x = seed * w + sin(tMillis / 900f + i) * 8f
-            val fall = (tMillis * speed) % (h + 24f)
-            val y = fall - 12f
+            val y = effectParticleY(effect, i, tMillis, h)
             val r = 1.6f + depth * 1.2f
             drawCircle(
                 color = Color.White.copy(alpha = 0.35f + depth * 0.15f),
@@ -136,10 +155,8 @@ private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
         for (i in 0 until RAIN_PARTICLES) {
             val seed = ((i * 40503) % 997f) / 997f
             val depth = i % 2
-            val speed = (220f + depth * 120f) / 100f // px per ms
             val x = seed * w
-            val fall = (tMillis * speed) % (h + 80f)
-            val y = fall - 40f
+            val y = effectParticleY(effect, i, tMillis, h)
             drawLine(
                 color = Color.White.copy(alpha = 0.25f + depth * 0.1f),
                 start = Offset(x, y.toFloat()),

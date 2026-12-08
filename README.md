@@ -59,14 +59,14 @@ the current look, unchanged, plus the seasonal sets - Christmas, Chinese
 New Year, and Halloween - and one ambient non-seasonal set, Aurora -
 the night sky; each set is a palette wearing the same structure, defined
 as a registry entry plus one localized CSS block per mode, so a new
-theme is a cheap, localized change), and a **weather theme** (the
+theme is a cheap, localized change), a **weather theme** (the
 board's location - its latitude/longitude, persisted to `dashhome.json`
 as `board.weather` or set via `WEATHER_LAT`/`WEATHER_LON` - whose
 keyless Open-Meteo current weather the backend resolves server-side:
 snowing shows snow on the UI, raining shows rain, and clear/partly
 cloudy or any degraded state leaves the selected static theme standing
 - no key or credential ever reaches the browser, and a down source is
-a degraded answer, never an error). a
+a degraded answer, never an error), a
 **Modules** section (the default): one row per installed module —
 install it or remove it from the dashboard (its menu button and widget
 leave with it), toggle its dashboard-home widget option, and edit its

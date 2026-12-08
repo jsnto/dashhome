@@ -89,6 +89,35 @@ class WeatherEffectTest {
             weatherNote(WeatherReport(status = "unavailable", condition = "unknown", stale = true)),
         )
     }
+
+    @Test
+    fun theReducedMotionStaticFrameScattersParticlesAcrossTheViewport() {
+        // The reduced-motion guardrail: the static frame (t = 0) renders
+        // the particles scattered across the viewport, not all of them
+        // above it, and no depth band shares a synchronized y.
+        val h = 800f
+        for (effect in listOf("snow", "rain")) {
+            val count = if (effect == "snow") SNOW_PARTICLES else RAIN_PARTICLES
+            val ys = (0 until count).map { effectParticleY(effect, it, 0.0, h) }
+            // At t = 0 the particles reach the lower half of the viewport
+            // (a phase-less fall sat every particle above it), and at
+            // least one stands inside the viewport.
+            assertTrue(ys.max() > h / 2, "$effect: the static frame is empty at t = 0")
+            assertTrue(
+                ys.any { it in 0.0..h.toDouble() },
+                "$effect: no particle in the viewport at t = 0",
+            )
+            // Every particle stays bounded by the screen (the fall wraps
+            // by the viewport height plus the particle's margin).
+            for (y in ys) {
+                assertTrue(y > -100.0 && y < h.toDouble() + 100.0, "$effect: unbounded particle y $y")
+            }
+            // Same-depth particles (one fall speed) no longer share a y.
+            val mod = if (effect == "snow") 3 else 2
+            val band0 = (0 until count).filter { it % mod == 0 }.map { effectParticleY(effect, it, 1000.0, h) }
+            assertEquals(band0.size, band0.toSet().size, "$effect: depth band 0 is synchronized")
+        }
+    }
 }
 
 /**
