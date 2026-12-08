@@ -30,8 +30,10 @@ export default function SettingsAppearanceSection({
   onThemeChange: (t: Theme) => void
   themeSet: string
   onThemeSetChange: (id: string) => void
-  /** The board's saved weather location (board.weather; absent when unset). */
-  boardWeather?: { lat: number; lon: number } | null
+  /** The board's saved weather location (board.weather; absent when unset
+   *  - a one-sided section, either coordinate absent, null, or non-finite,
+   *  is treated as absent, the way the backend and the app's parser do). */
+  boardWeather?: { lat: number | null; lon: number | null } | null
   /** The last weather answer (null = not fetched yet). */
   weather: ApiWeather | null
   /** Refresh the weather answer (after a location save). */
@@ -39,12 +41,22 @@ export default function SettingsAppearanceSection({
   /** Adopt a board just persisted server-side. */
   onBoard?: (board: ApiBoard) => void
 }) {
-  const [lat, setLat] = useState(
-    boardWeather != null ? String(boardWeather.lat) : '',
-  )
-  const [lon, setLon] = useState(
-    boardWeather != null ? String(boardWeather.lon) : '',
-  )
+  // The effective saved location (the backend's WeatherLocation and the
+  // app's parser drop rule): a section is a saved location only when both
+  // coordinates are present and finite - a one-sided hand edit is not (the
+  // backend falls back to the environment value), so the form seeds empty
+  // and offers no clear for it.
+  const saved =
+    boardWeather != null &&
+    typeof boardWeather.lat === 'number' &&
+    Number.isFinite(boardWeather.lat) &&
+    typeof boardWeather.lon === 'number' &&
+    Number.isFinite(boardWeather.lon)
+      ? boardWeather
+      : null
+
+  const [lat, setLat] = useState(saved != null ? String(saved.lat) : '')
+  const [lon, setLon] = useState(saved != null ? String(saved.lon) : '')
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
   const [saveErr, setSaveErr] = useState<ApiError | null>(null)
@@ -210,7 +222,7 @@ export default function SettingsAppearanceSection({
           <button className="btn small" type="submit" disabled={saving}>
             {saving ? 'Saving…' : 'Save location'}
           </button>
-          {boardWeather != null && (
+          {saved != null && (
             <button
               className="btn small"
               type="button"

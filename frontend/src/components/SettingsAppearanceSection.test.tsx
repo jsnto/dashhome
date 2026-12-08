@@ -26,7 +26,7 @@ function renderSection(
   props: {
     themeSet?: string
     weather?: ApiWeather | null
-    boardWeather?: { lat: number; lon: number } | null
+    boardWeather?: { lat: number | null; lon: number | null } | null
     onThemeSetChange?: (id: string) => void
     onBoard?: (b: ApiBoard) => void
     onWeatherRefresh?: () => void
@@ -177,6 +177,24 @@ describe('SettingsAppearanceSection', () => {
     expect(
       (screen.getByLabelText('Board longitude') as HTMLInputElement).value,
     ).toBe('8.4')
+    // A complete section is a saved location: the clear affordance stands.
+    expect(screen.queryByRole('button', { name: 'Clear location' })).toBeTruthy()
+  })
+
+  it('a one-sided stored location is not a saved location (empty fields, no clear)', () => {
+    // A hand-edited one-sided section (either coordinate absent, null, or
+    // non-finite) is dropped by the backend's WeatherLocation and the
+    // app's parser (the environment fallback applies): the form must
+    // treat it the same way - empty fields (not the literal "null") and
+    // no clear affordance.
+    renderSection({ boardWeather: { lat: 47.1, lon: null } })
+    expect(
+      (screen.getByLabelText('Board latitude') as HTMLInputElement).value,
+    ).toBe('')
+    expect(
+      (screen.getByLabelText('Board longitude') as HTMLInputElement).value,
+    ).toBe('')
+    expect(screen.queryByRole('button', { name: 'Clear location' })).toBeNull()
   })
 
   it('saves a valid location (PUT both coordinates, adopts the board, refreshes the weather)', async () => {

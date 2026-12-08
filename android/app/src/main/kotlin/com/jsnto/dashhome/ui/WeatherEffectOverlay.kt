@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -79,14 +79,26 @@ fun WeatherEffectOverlay(effect: String?, modifier: Modifier = Modifier) {
     if (effect != "snow" && effect != "rain") return
     val context = LocalContext.current
     val static = reducedMotion(context)
-    // The animation clock (nanoseconds → ms), advanced per frame only
-    // when the effect animates; under reduced motion it stays 0 and the
-    // Canvas renders one static frame.
-    var millis by mutableFloatStateOf(0f)
+    // The animation clock: milliseconds since the effect's first frame.
+    // The frame timestamp is the device's uptime, so only the delta from
+    // the first frame is kept - carried as a Double, the value stays
+    // exact for the composition's life on the always-on board (a raw
+    // uptime in a Float would quantize the particle positions).
+    // Advanced per frame only when the effect animates; under reduced
+    // motion it stays 0 and the Canvas renders one static frame.
+    var millis by mutableDoubleStateOf(0.0)
     if (!static) {
         LaunchedEffect(effect) {
+            var baseNanos = 0L
+            var baselineCaptured = false
             while (true) {
-                withFrameNanos { t -> millis = t / 1_000_000f }
+                withFrameNanos { t ->
+                    if (!baselineCaptured) {
+                        baseNanos = t
+                        baselineCaptured = true
+                    }
+                    millis = (t - baseNanos) / 1_000_000.0
+                }
             }
         }
     }
@@ -99,8 +111,8 @@ fun WeatherEffectOverlay(effect: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** One frame of the effect (deterministic in [tMillis]). */
-private fun DrawScope.drawWeather(effect: String, tMillis: Float, size: Size) {
+/** One frame of the effect (deterministic in [tMillis], ms since the first frame). */
+private fun DrawScope.drawWeather(effect: String, tMillis: Double, size: Size) {
     val w = size.width
     val h = size.height
     if (effect == "snow") {
