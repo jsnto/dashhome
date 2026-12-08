@@ -509,8 +509,11 @@ dashboard, no token in the URL):
   the keyless Open-Meteo endpoint fetched **server-side** (no key or
   credential ever reaches the browser or the app). Saved from the
   settings screen's Appearance section (the latitude/longitude fields)
-  or `PUT /api/config/weather`; a one-sided or out-of-range hand edit is
-  ignored (the previous location stands), not rejected.
+  or `PUT /api/config/weather` (the Appearance section also offers a
+  clear back to the environment fallback); a one-sided or out-of-range
+  hand edit is not rejected — the stored section is dropped and the
+  backend falls back to `WEATHER_LAT`/`WEATHER_LON` (or to no location
+  if those are unset).
 - `views` — the legacy tile-layout section. The module dashboard (both
   clients) reads three of its fields — `calendar_mode` (how the Calendar
   module's page

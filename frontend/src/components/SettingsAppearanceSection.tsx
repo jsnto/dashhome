@@ -12,7 +12,9 @@ import type { ApiBoard, ApiWeather } from '../types'
  * location (persisted server-side — the backend resolves the current
  * weather from the keyless Open-Meteo endpoint and the route's answer
  * drives the snow/rain effect on every surface; a degraded source leaves
- * the selected theme standing, with no error surface here either).
+ * the selected theme standing, with no error surface here either; the
+ * clear returns the board to the WEATHER_LAT / WEATHER_LON environment
+ * fallback).
  */
 export default function SettingsAppearanceSection({
   theme,
@@ -80,6 +82,31 @@ export default function SettingsAppearanceSection({
         onBoard?.(board)
         onWeatherRefresh()
         setSavedMsg(`Saved — the board’s location is now ${la}, ${lo}.`)
+      })
+      .catch((err: unknown) => {
+        setSaveErr(
+          err instanceof ApiError
+            ? err
+            : new ApiError(0, 'save_failed', String(err)),
+        )
+      })
+      .finally(() => setSaving(false))
+  }
+
+  const clearLocation = () => {
+    setSaving(true)
+    setSavedMsg(null)
+    setSaveErr(null)
+    api
+      .setWeatherLocation(null, null)
+      .then((board) => {
+        onBoard?.(board)
+        onWeatherRefresh()
+        setLat('')
+        setLon('')
+        setSavedMsg(
+          'Cleared — the board’s location now falls back to WEATHER_LAT / WEATHER_LON.',
+        )
       })
       .catch((err: unknown) => {
         setSaveErr(
@@ -183,6 +210,16 @@ export default function SettingsAppearanceSection({
           <button className="btn small" type="submit" disabled={saving}>
             {saving ? 'Saving…' : 'Save location'}
           </button>
+          {boardWeather != null && (
+            <button
+              className="btn small"
+              type="button"
+              onClick={clearLocation}
+              disabled={saving}
+            >
+              Clear location
+            </button>
+          )}
         </form>
       </div>
       {savedMsg && <p className="note saved">{savedMsg}</p>}

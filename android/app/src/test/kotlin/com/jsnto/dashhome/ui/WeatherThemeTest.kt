@@ -3,6 +3,7 @@ package com.jsnto.dashhome.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -10,6 +11,7 @@ import com.jsnto.dashhome.api.Board
 import com.jsnto.dashhome.api.DashApi
 import com.jsnto.dashhome.api.GoogleStatus
 import com.jsnto.dashhome.api.Integrations
+import com.jsnto.dashhome.api.WeatherLocation
 import com.jsnto.dashhome.api.WeatherReport
 import android.provider.Settings
 import java.util.concurrent.TimeUnit
@@ -161,7 +163,9 @@ class WeatherOverlayTest {
  * and the weather answer refreshed - the effect can come up
  * immediately), an out-of-range coordinate is rejected client-side (no
  * network call), a backend error surfaces as the error note (no crash,
- * no thrown state), and the saved location seeds the form.
+ * no thrown state), and the saved location seeds the form; a saved
+ * location clears back to the environment fallback (the same route,
+ * both coordinates null).
  */
 @RunWith(RobolectricTestRunner::class)
 class WeatherSectionSaveTest {
@@ -217,6 +221,10 @@ class WeatherSectionSaveTest {
             )
         }
         composeRule.waitForIdle()
+
+        // No saved location (the board carries none here): the clear
+        // affordance is absent.
+        composeRule.onAllNodesWithTag("weatherClear").assertDoesNotExist()
 
         setField("weatherLat", "47.4")
         setField("weatherLon", "8.5")
@@ -313,6 +321,57 @@ class WeatherSectionSaveTest {
             }
         })
         assertNull(adopted)
+    }
+
+    @Config(sdk = [35])
+    @Test
+    fun aSavedLocationClearsBackToTheEnvironmentFallback() {
+        var adopted: Board? = null
+        var refreshed = false
+        composeRule.setContent {
+            AppearanceSection(
+                theme = "dark",
+                onThemePick = {},
+                themeSetId = "default",
+                onThemeSetPick = {},
+                board = Board(weather = WeatherLocation(47.1, 8.4)),
+                weather = null,
+                integrations = Integrations(homeAssistant = false, google = GoogleStatus(configured = false), hermesChat = false, hermesPush = false, immich = false),
+                onSaved = { board, _ -> adopted = board },
+                onWeatherRefresh = { refreshed = true },
+                scope = rememberCoroutineScope(),
+            )
+        }
+        composeRule.waitForIdle()
+
+        // The saved location seeds the form and the clear affordance
+        // stands.
+        composeRule.onNodeWithTag("weatherClear").assertExists()
+        composeRule.onNodeWithTag("weatherClear").performClick()
+        waitFor({
+            try {
+                composeRule.onNodeWithTag("weatherMsg").assertExists()
+                true
+            } catch (e: Throwable) {
+                false
+            }
+        })
+        // The clear rides the save's route with both coordinates null
+        // (back to the environment fallback), and the answer's board -
+        // with no weather section - is adopted.
+        val put = server.requestsTo("/api/config/weather").last()
+        assertEquals("PUT", put.method)
+        assertTrue(put.body.contains("\"lat\":null"))
+        assertTrue(put.body.contains("\"lon\":null"))
+        assertNull(adopted!!.weather)
+        assertTrue(refreshed)
+        // The form reflects the cleared answer (no saved location).
+        composeRule.onNodeWithTag("weatherLat").assert(
+            androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.EditableText,
+                androidx.compose.ui.text.AnnotatedString(""),
+            ),
+        )
     }
 }
 

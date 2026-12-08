@@ -1974,8 +1974,15 @@ func TestWeatherLocationUnset(t *testing.T) {
 	if _, _, ok := cfg.WeatherLocation(); ok {
 		t.Error("WeatherLocation must report not set when neither the board file nor the environment set a location")
 	}
-	// A lone environment value (lat without lon) is not a location.
+	// A lone environment value (lat without lon) is not a location: the
+	// environment fallback needs both WEATHER_LAT and WEATHER_LON valid.
+	// The environment is snapshotted at Load, so a lone latitude only
+	// takes effect through a fresh Load.
 	t.Setenv("WEATHER_LAT", "1.5")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
 	if _, _, ok := cfg.WeatherLocation(); ok {
 		t.Error("a lone WEATHER_LAT (no WEATHER_LON) must not form a location")
 	}

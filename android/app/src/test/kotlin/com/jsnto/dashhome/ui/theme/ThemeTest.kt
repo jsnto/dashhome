@@ -233,6 +233,12 @@ class ThemeTest {
         val light = dashhomeColorScheme(false, "christmas")
         assertEquals(Color(0xFFECE5D1), light.background)
         assertEquals(Color(0xFFA83A2C), light.primary)
+        // The light data-set block's card ground (the light --bg-card,
+        // lighter than the dark set's): every card-ground role carries it.
+        assertEquals(Color(0xFFFBF6E9), light.surfaceVariant)
+        assertEquals(Color(0xFFFBF6E9), light.onSecondary)
+        assertEquals(Color(0xFFFBF6E9), light.onTertiary)
+        assertEquals(Color(0xFFFBF6E9), light.onError)
     }
 
     @Test
@@ -244,6 +250,10 @@ class ThemeTest {
         val light = dashhomeColorScheme(false, "cny")
         assertEquals(Color(0xFFF0E3CD), light.background)
         assertEquals(Color(0xFFA8791F), light.primary)
+        assertEquals(Color(0xFFFBF4E4), light.surfaceVariant) // the light --bg-card
+        assertEquals(Color(0xFFFBF4E4), light.onSecondary)
+        assertEquals(Color(0xFFFBF4E4), light.onTertiary)
+        assertEquals(Color(0xFFFBF4E4), light.onError)
     }
 
     @Test
@@ -255,6 +265,10 @@ class ThemeTest {
         val light = dashhomeColorScheme(false, "halloween")
         assertEquals(Color(0xFFEBE2D2), light.background)
         assertEquals(Color(0xFFB05F1A), light.primary)
+        assertEquals(Color(0xFFFAF3E6), light.surfaceVariant) // the light --bg-card
+        assertEquals(Color(0xFFFAF3E6), light.onSecondary)
+        assertEquals(Color(0xFFFAF3E6), light.onTertiary)
+        assertEquals(Color(0xFFFAF3E6), light.onError)
     }
 
     @Test
@@ -263,6 +277,15 @@ class ThemeTest {
         assertEquals(Color(0xFF1B2438), dark.background) // midnight ground
         assertEquals(Color(0xFF5ECFAE), dark.primary) // aurora-green accent
         assertEquals(Color(0xFFF0F2F4), dark.surfaceVariant)
+        // The light data-set block's card ground (the light --bg-card):
+        // every card-ground role carries it.
+        val light = dashhomeColorScheme(false, "aurora")
+        assertEquals(Color(0xFFE5E9F0), light.background)
+        assertEquals(Color(0xFF2E7A5F), light.primary)
+        assertEquals(Color(0xFFFBFAF7), light.surfaceVariant)
+        assertEquals(Color(0xFFFBFAF7), light.onSecondary)
+        assertEquals(Color(0xFFFBFAF7), light.onTertiary)
+        assertEquals(Color(0xFFFBFAF7), light.onError)
         // The aurora set cools the card ink and card-head tone (the
         // web's --ink / --card-head overrides for the set).
         assertEquals(Color(0xFF2A2E38), cardInk("aurora"))

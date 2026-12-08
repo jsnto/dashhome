@@ -13,6 +13,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -175,7 +176,9 @@ internal fun AppearanceSection(
  * words (a degraded answer or a sky with no precipitation leaves the
  * selected static theme standing - there is never an error surface),
  * and the save (PUT /api/config/weather; the answer's board is adopted
- * and the weather answer refreshed).
+ * and the weather answer refreshed) - or, when the board carries a
+ * saved location, the clear (the same route, both coordinates null:
+ * back to the environment fallback).
  */
 @Composable
 private fun WeatherSection(
@@ -268,11 +271,42 @@ private fun WeatherSection(
                 Text(if (saving) "Saving…" else "Save")
             }
         }
+        if (board.weather != null) {
+            TextButton(
+                onClick = {
+                    if (saving) return@TextButton
+                    saving = true
+                    msg = null
+                    scope.launch {
+                        try {
+                            val saved = DashApi.setWeatherLocation(null, null)
+                            onSaved(saved, integrations)
+                            onWeatherRefresh()
+                            lat = ""
+                            lon = ""
+                            msg = "Cleared — the board’s location now falls back to WEATHER_LAT / WEATHER_LON."
+                        } catch (e: ApiException) {
+                            msg = if (e.detail.isNullOrBlank()) e.code else "${e.code} — ${e.detail}"
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .testTag("weatherClear"),
+            ) {
+                Text("Clear location")
+            }
+        }
         msg?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (it.startsWith("Saved")) MaterialTheme.colorScheme.secondary
+                color = if (
+                    it.startsWith("Saved") || it.startsWith("Cleared")
+                ) MaterialTheme.colorScheme.secondary
                 else MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier
                     .padding(top = 6.dp)
