@@ -16,7 +16,9 @@ import org.junit.Test
  * same per-app page) and the platform install failure's surfacing copy
  * (the round's polex finding: a rejected install's platform error must
  * surface with what to do, not be swallowed - the app must not sit at
- * "ready to install" after a rejected install).
+ * "ready to install" after a rejected install), and the refused-staging's
+ * surfacing copy (the device round 2026-12-09: the platform's own reason,
+ * quoted when it carried one - never a cryptic copy, and never swallowed).
  *
  * The [PackageInstaller.STATUS_*] references are compile-time constants
  * (inlined by the compiler), so this file stays a plain JVM test (no
@@ -172,5 +174,39 @@ class UpdateManagerTest {
             installFailureMessage(PackageInstaller.STATUS_FAILURE, "")!!
                 .contains("The installer said"),
         )
+    }
+
+    // ---- the refused staging's honest copy (the device round 2026-12-09) ----
+
+    @Test
+    fun aRefusedStagingWithoutAReasonSaysTheRefusalAndTheRetry() {
+        // The old handoff's refusal was a cryptic "couldn't hand the
+        // download" copy with no reason and no retry path; a refused
+        // staging says the concrete refusal and what to do.
+        assertEquals(
+            "The phone's installer refused to take the download. " +
+                "The download is kept - tap Install to try again.",
+            stagingRefusalMessage(),
+        )
+    }
+
+    @Test
+    fun aRefusedStagingQuotesThePlatformsReasonWhenItCarriesOne() {
+        // The platform's own refusal (the round's exception - Android 16+
+        // refusing the old handoff's immutable commit status receiver for
+        // this app's targetSdk 35): its reason surfaces, quoted.
+        val reason = "The commit() status receiver should come from a mutable PendingIntent"
+        assertEquals(
+            "The phone's installer refused to take the download. " +
+                "The installer said: \"$reason\". " +
+                "The download is kept - tap Install to try again.",
+            stagingRefusalMessage(reason),
+        )
+    }
+
+    @Test
+    fun aBlankRefusalReasonIsNotQuoted() {
+        assertFalse(stagingRefusalMessage("").contains("The installer said"))
+        assertFalse(stagingRefusalMessage("   ").contains("The installer said"))
     }
 }

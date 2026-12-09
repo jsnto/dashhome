@@ -1,5 +1,6 @@
 package com.jsnto.dashhome.ui
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import androidx.activity.ComponentActivity
@@ -25,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,8 +58,9 @@ import org.robolectric.annotation.GraphicsMode
  * provide: the `installSettingsResolver` (the package manager's intent
  * resolution - the tests simulate the round's device, where the modern
  * per-app action does not resolve) and the `handToInstaller` (the
- * platform's [PackageInstaller] session machinery - the fake returns the
- * session id the app-side contract is asserted on). A real `startActivity`
+ * platform's [PackageInstaller] session machinery - the fake returns a
+ * session id, or a refusal carrying its plain reason - the app-side
+ * contract is asserted on). A real `startActivity`
  * on the real activity records the intent the shadow sees (the
  * install-settings jump and the installer launch are asserted on the
  * recorded intents). The on-device install hop (the platform installer
@@ -361,6 +365,126 @@ class UpdateSectionUiTest {
     }
 
     // ------------------------------------------------------------------
+    // The device round 2026-12-09 (the captain's update failure): the
+    // platform refused the STAGING itself (the old handoff's immutable
+    // commit status receiver - Android 16+ throws an
+    // IllegalArgumentException for it, this app targeting API 35) and
+    // the app showed a cryptic "couldn't hand the download" copy with no
+    // reason. A refused staging now surfaces the platform's own reason
+    // on the kept ready state (the seam carries it, the way the real
+    // staging does - the platform's boundary): the download is kept and
+    // the Install action stays live (the retry).
+    // ------------------------------------------------------------------
+
+    @Test
+    fun aRefusedStagingSurfacesThePlatformsReasonInsteadOfACrypticRefusal() {
+        val events = eventList()
+        val api = startReleasesApi()
+        api.latestBody = releaseJson(
+            tag = "v0.5.0",
+            assets = listOf(asset(APK_NAME, "http://127.0.0.1:${api.port}/download/$APK_NAME")),
+        )
+        val apkBytes = ByteArray(APK_SIZE_BYTES) { (it % 251).toByte() }
+        api.downloads[APK_NAME] = apkBytes
+
+        startServer()
+        // The platform's own refusal (the round's exception message -
+        // Android 16+'s commit gate on the old handoff's immutable
+        // receiver): the seam carries it as its plain copy, the way the
+        // real staging does (the platform's boundary, out of reach of
+        // the test - simulated here with the platform's actual words).
+        val manager = testManager(
+            api.port,
+            events,
+            handToInstaller = {
+                InstallHandoff(
+                    refusal = stagingRefusalMessage(
+                        "The commit() status receiver should come from a mutable PendingIntent",
+                    ),
+                )
+            },
+        )
+        setContentWith(manager)
+        openSettingsAndUpdateChip()
+        compose.onNodeWithText("Check for latest version").performClick()
+        waitForText("Update available: v0.5.0 (you have v${BuildConfig.VERSION_NAME}).", "the available-update state")
+        compose.onNodeWithText("Update to latest").performClick()
+        waitForText("Downloaded v0.5.0. Install it to update.", "the ready-to-install state")
+
+        shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(true)
+        compose.onNodeWithText("Install now").performClick()
+        compose.waitForIdle()
+
+        // Nothing is launched (no session was staged - no confirmation
+        // UI), and the honest refusal surfaces on the kept ready state:
+        // the concrete refusal, the platform's own reason quoted, and
+        // the retry path.
+        check(shadowOf(compose.activity).peekNextStartedActivity() == null) {
+            "a refused staging must not launch a confirmation ui"
+        }
+        waitForText(
+            "The phone's installer refused to take the download.",
+            substring = true,
+            what = "the honest refusal copy",
+        )
+        waitForText(
+            "The installer said: \"The commit() status receiver should come from a mutable PendingIntent\".",
+            substring = true,
+            what = "the quoted platform reason",
+        )
+        waitForText(
+            "The download is kept - tap Install to try again.",
+            substring = true,
+            what = "the retry path",
+        )
+        // The pane is not idling silently: the ready copy is still there
+        // and the Install action is still live (the retry).
+        compose.onNodeWithText("Downloaded v0.5.0. Install it to update.").assertExists()
+        assertSemanticsEnabled("Install now")
+    }
+
+    // ------------------------------------------------------------------
+    // The device round 2026-12-09's root cause (the captain's update
+    // failure): the platform's commit status receiver was built from an
+    // IMMUTABLE PendingIntent, and from Android 16 on the platform's
+    // Session.commit() throws an IllegalArgumentException for an
+    // immutable receiver (this app targets API 35 - the SDK's documented
+    // contract). The platform modifies the broadcast to fill the
+    // session's outcome extras, so the receiver must be mutable: the
+    // production sender's PendingIntent is pinned to that contract
+    // here (the closest representative path to the platform's gate
+    // without a device - the gate itself runs in the platform's system
+    // server, out of reach of the test).
+    // ------------------------------------------------------------------
+
+    @Test
+    fun theCommitStatusSenderIsMutableSoThePlatformCanFillTheOutcome() {
+        // The production's own artifact (the real
+        // installStatusPendingIntent): the platform's Android 16+ commit
+        // gate throws for an immutable one, so it must be mutable.
+        val pendingIntent = installStatusPendingIntent(compose.activity)
+        val flags = pendingIntentFlags(pendingIntent)
+        assertTrue(
+            "the commit status receiver must be mutable (the platform fills its outcome extras), flags=$flags",
+            flags and PendingIntent.FLAG_MUTABLE != 0,
+        )
+        assertFalse(
+            "the commit status receiver must not be immutable (the platform's commit gate refuses it), flags=$flags",
+            flags and PendingIntent.FLAG_IMMUTABLE != 0,
+        )
+        // Negative control: a receiver built the old way (immutable)
+        // reads immutable - the assertion discriminates, it is not a
+        // constant.
+        val oldWay = PendingIntent.getBroadcast(
+            compose.activity,
+            0,
+            Intent("com.jsnto.dashhome.INSTALL_STATUS").setPackage(compose.activity.packageName),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        assertTrue(pendingIntentFlags(oldWay) and PendingIntent.FLAG_IMMUTABLE != 0)
+    }
+
+    // ------------------------------------------------------------------
     // A session the app did not launch (not the staged install session)
     // is ignored, and the user's decline (the confirmation dialog's back)
     // is not a failure: no error surfaces, the pane stays ready (the
@@ -587,7 +711,7 @@ class UpdateSectionUiTest {
             handToInstaller = {
                 stagingEntered.countDown()
                 stagingGate.await()
-                FAKE_INSTALL_SESSION_ID
+                InstallHandoff(sessionId = FAKE_INSTALL_SESSION_ID)
             },
         )
         setContentWith(manager)
@@ -749,7 +873,7 @@ class UpdateSectionUiTest {
         port: Int,
         events: MutableList<String>,
         installSettingsResolver: (String) -> Boolean = { true },
-        handToInstaller: (File) -> Int? = { FAKE_INSTALL_SESSION_ID },
+        handToInstaller: (File) -> InstallHandoff = { InstallHandoff(sessionId = FAKE_INSTALL_SESSION_ID) },
     ): UpdateManager =
         UpdateManager(
             compose.activity,
@@ -845,6 +969,15 @@ class UpdateSectionUiTest {
             "$what (text: $text)",
         )
     }
+
+    /**
+     * The [PendingIntent]'s creation flags (Robolectric's shadow records
+     * them - the platform's commit gate reads the mutability flag off
+     * the receiver's originating PendingIntent, and the SDK exposes no
+     * query for it): the round's contract pin needs the raw bits.
+     */
+    private fun pendingIntentFlags(pendingIntent: PendingIntent): Int =
+        shadowOf(pendingIntent).getFlags()
 
     /** A disabled Compose button keeps its click action; the node carries the Disabled semantics property instead. */
     private fun assertSemanticsDisabled(text: String) {

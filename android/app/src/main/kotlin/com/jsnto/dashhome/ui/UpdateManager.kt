@@ -86,11 +86,12 @@ class UpdateManager(
      * (the real [stageInstallSession] by default - the APK's bytes
      * written into a fresh [PackageInstaller] session, committed with
      * the commit status receiver, the session's id returned). A test may
-     * pass a fake (a session id, or `null` for a refused staging): the
-     * platform's session machinery is the on-device boundary the unit
+     * pass a fake (a session id, or a refusal carrying its plain reason):
+     * the platform's session machinery is the on-device boundary the unit
      * tests are out of reach of (like the install hop), and the app-side
      * contract (the confirmation-ui intent the session id is launched
-     * through, the session outcome's handling) is what the tests assert.
+     * through, the refusal's honest copy, the session outcome's handling)
+     * is what the tests assert.
      *
      * The real hand-off is blocking (the APK's copy + fsync + commit)
      * and runs inside [launchInstall]'s [Dispatchers.IO] hop: it is not
@@ -101,7 +102,7 @@ class UpdateManager(
      * is still required), and the platform cleans the session up on
      * uninstall - and is deliberately accepted.
      */
-    private val handToInstaller: (File) -> Int? = {
+    private val handToInstaller: (File) -> InstallHandoff = {
         apk -> stageInstallSession(activity, apk, installStatusSender(activity))
     },
     /** Surfaces a plain message (a toast) to the UI. */
@@ -255,10 +256,12 @@ class UpdateManager(
      * arrives through [installStatusReceiver] -> [onInstallResult]. A
      * fresh attempt clears a previous attempt's failure copy; a refused
      * staging (or a missing file) settles its own plain message instead
-     * of silently idling. The pane is unchanged until the confirmation
-     * UI launches, so a second attempt inside the in-flight staging's
-     * window is possible: it is a no-op - at most one session per
-     * attempt is armed ([stagingInFlight]).
+     * of silently idling - a refused staging's message is the seam's
+     * honest [InstallHandoff.refusal] (the platform's own reason, when it
+     * gave one), never a cryptic one. The pane is unchanged until the
+     * confirmation UI launches, so a second attempt inside the in-flight
+     * staging's window is possible: it is a no-op - at most one session
+     * per attempt is armed ([stagingInFlight]).
      */
     private fun launchInstall(apk: File, ready: UpdateState.ReadyToInstall) {
         if (stagingInFlight) return
@@ -273,10 +276,17 @@ class UpdateManager(
         stagingInFlight = true
         scope.launch {
             try {
-                val sessionId = withContext(Dispatchers.IO) { handToInstaller(apk) }
+                val handoff = withContext(Dispatchers.IO) { handToInstaller(apk) }
+                val sessionId = handoff.sessionId
                 if (sessionId == null) {
+                    // A refused staging: the honest plain copy the seam
+                    // carried (the platform's own reason, when it gave
+                    // one) - the device round 2026-12-09's failure was
+                    // the old cryptic refusal with no reason. The
+                    // download is kept and the Install action stays live
+                    // (the retry).
                     _state.value = ready.copy(
-                        installFailure = "Couldn't hand the download to the phone's installer. Try again.",
+                        installFailure = handoff.refusal ?: stagingRefusalMessage(),
                     )
                     return@launch
                 }
@@ -538,27 +548,50 @@ class UpdateManager(
 }
 
 /**
+ * The result of handing the downloaded APK to the platform installer
+ * (the [UpdateManager.handToInstaller] seam's contract): either the
+ * staged install session's id ([sessionId], for the confirmation-ui
+ * launch) or the platform's refusal ([refusal] - its plain what-to-do
+ * copy, the platform's own reason quoted in it when the refusal carried
+ * one). A refused staging always carries its reason: the caller
+ * surfaces it on the kept ready state, never a cryptic one.
+ */
+data class InstallHandoff(
+    /** The staged install session's id (the confirmation-ui launch's target). */
+    val sessionId: Int? = null,
+    /** The refusal's plain copy (set when [sessionId] is `null`). */
+    val refusal: String? = null,
+)
+
+/**
  * Stages [apk] into a fresh platform install session for [activity] and
  * commits it (the platform boundary: [PackageInstaller.createSession],
  * the APK's bytes written into the session with the fsync, the commit
  * with [statusSender]): the session's id, for the confirmation-ui launch
- * (the install-ui intent carries it). `null` when the platform refused
- * the staging (a session-create or write failure - rare; the caller
- * settles its plain message), or when the platform predates the
- * session's staging API (the caller's same plain message - the app's
- * min is API 26, the API's floor is API 28). The session's outcome (the
- * platform's install result) arrives through the app's registered
- * outcome channel (the commit status receiver's broadcast), not here.
+ * (the install-ui intent carries it). A refusal ([InstallHandoff.refusal])
+ * when the platform refused the staging (a session-create, write, or
+ * commit failure - rare; the refusal carries the platform's own reason,
+ * when it gave one, as its plain copy), or when the platform predates
+ * the session's staging API (its own plain copy - the app's min is API
+ * 26, the API's floor is API 28). The session's outcome (the platform's
+ * install result) arrives through the app's registered outcome channel
+ * (the commit status receiver's broadcast), not here.
  */
 private fun stageInstallSession(
     activity: ComponentActivity,
     apk: File,
     statusSender: IntentSender,
-): Int? {
+): InstallHandoff {
     // The session's staging API (createSession with params) is API 28+;
-    // below it the staging is unavailable (the caller's plain message -
-    // never a silent idle).
-    if (Build.VERSION.SDK_INT < 28) return null
+    // below it the staging is unavailable (its own honest copy - never a
+    // silent idle, never the generic refusal).
+    if (Build.VERSION.SDK_INT < 28) {
+        return InstallHandoff(
+            refusal = "This phone's Android is too old for the in-app update (the phone's " +
+                "in-app installer needs Android 9 or newer). Download the new version's " +
+                "APK from the release page and install it instead.",
+        )
+    }
     var session: PackageInstaller.Session? = null
     val staged = runCatching {
         val installer = activity.packageManager.packageInstaller
@@ -597,7 +630,34 @@ private fun stageInstallSession(
         // close failure here must not turn it into a refusal.
         runCatching { session?.close() }
     }
-    return staged.getOrNull()
+    return when {
+        staged.isSuccess -> InstallHandoff(sessionId = staged.getOrThrow())
+        // A refused staging carries the platform's own reason (the
+        // exception's message, when it carried one) as its plain copy -
+        // the refusal is never a cryptic one (the device round 2026-12-09).
+        else -> InstallHandoff(refusal = stagingRefusalMessage(staged.exceptionOrNull()?.message))
+    }
+}
+
+/**
+ * The plain message for a refused install staging (the platform refused
+ * to take the downloaded APK into its install session - the staging's
+ * exception's reason, when the platform carried one): the concrete
+ * refusal, plus what to do (the download is kept and the Install action
+ * stays live - the retry). The device round 2026-12-09: the old
+ * handoff's refusal was a cryptic "couldn't hand the download" copy with
+ * no reason (the platform's - the immutable commit status receiver's
+ * `IllegalArgumentException` - swallowed into the log); a refused
+ * staging must say what the platform said, not swallow it.
+ */
+fun stagingRefusalMessage(reason: String? = null): String {
+    val detail = if (reason != null && reason.isNotBlank()) {
+        " The installer said: \"$reason\"."
+    } else {
+        ""
+    }
+    return "The phone's installer refused to take the download." + detail +
+        " The download is kept - tap Install to try again."
 }
 
 /** The log's tag for the staging's refusal (a stable tag for the device rounds' trace). */
@@ -608,20 +668,50 @@ private const val APK_SESSION_NAME = "dashhome-update.apk"
 
 /**
  * The commit status receiver's broadcast action (private to the app:
- * the sender is a [PendingIntent] scoped to the app's own package,
- * [PendingIntent.FLAG_IMMUTABLE] - the platform only fills the extras,
- * it never launches this receiver itself).
+ * the sender is the app's own [PendingIntent] - [installStatusPendingIntent],
+ * scoped to the app's own package - the platform only fills the extras
+ * and delivers them to the app's own non-exported receiver; it never
+ * launches that receiver itself).
  */
 private const val INSTALL_STATUS_ACTION = "com.jsnto.dashhome.INSTALL_STATUS"
 
-/** The commit status receiver's [IntentSender] (the outcome channel). */
-private fun installStatusSender(activity: ComponentActivity): IntentSender =
+/**
+ * The commit status receiver's [PendingIntent] (the outcome channel): the
+ * broadcast the platform fills with the session's id, the install's
+ * result status, and the platform's reason and delivers to the app's
+ * own non-exported receiver ([UpdateManager.installStatusReceiver]).
+ *
+ * MUTABLE on purpose (the device round 2026-12-09, the captain's update
+ * failure): the platform modifies the broadcast to fill the outcome
+ * extras ([PackageInstaller.EXTRA_STATUS], [PackageInstaller.EXTRA_SESSION_ID],
+ * [PackageInstaller.EXTRA_STATUS_MESSAGE]), and from Android 16 (API 36)
+ * on `PackageInstaller.Session.commit()` refuses an immutable status
+ * receiver with an `IllegalArgumentException` ("The commit() status
+ * receiver should come from a mutable PendingIntent") for apps targeting
+ * API 35+ (the SDK's documented contract for
+ * [PackageInstaller.Session.commit]) - this app targets 35, so the
+ * immutable receiver the handoff used made every staging on an Android
+ * 16+ phone fail before the platform ever saw the session (the captain's
+ * "couldn't hand the download to the phone's installer" toast, the
+ * platform's own message swallowed into the log). The mutability is
+ * bounded: the broadcast's action is private to the app
+ * ([INSTALL_STATUS_ACTION]), scoped to the app's own package, and only
+ * the app's own non-exported receiver listens for it - the platform's
+ * commit path is the only other sender. `internal` so the test pins the
+ * mutability contract on this very artifact (the sender is derived from
+ * it).
+ */
+internal fun installStatusPendingIntent(activity: ComponentActivity): PendingIntent =
     PendingIntent.getBroadcast(
         activity,
         0,
         Intent(INSTALL_STATUS_ACTION).setPackage(activity.packageName),
-        PendingIntent.FLAG_IMMUTABLE,
-    ).getIntentSender()
+        PendingIntent.FLAG_MUTABLE,
+    )
+
+/** The commit status receiver's [IntentSender] (the outcome channel). */
+internal fun installStatusSender(activity: ComponentActivity): IntentSender =
+    installStatusPendingIntent(activity).getIntentSender()
 
 /**
  * The actions that open the phone's "install unknown apps" screen for an
@@ -752,9 +842,10 @@ sealed class UpdateState {
 
     /**
      * [latestVersion] is downloaded to [apkPath]; install it to update.
-     * [installFailure] (set when the platform rejected the last install
-     * attempt) carries the failure's plain what-to-do copy - the download
-     * is kept and the install action stays live (the retry).
+     * [installFailure] (set when the platform refused the last install
+     * attempt - a rejected session's outcome, or a refused staging)
+     * carries the failure's plain what-to-do copy - the download is kept
+     * and the install action stays live (the retry).
      */
     data class ReadyToInstall(
         val latestVersion: String,
