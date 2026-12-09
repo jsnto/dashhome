@@ -16,7 +16,9 @@ import org.junit.Test
  * same per-app page) and the platform install failure's surfacing copy
  * (the round's polex finding: a rejected install's platform error must
  * surface with what to do, not be swallowed - the app must not sit at
- * "ready to install" after a rejected install).
+ * "ready to install" after a rejected install), and the refused-staging's
+ * surfacing copy (the device round 2026-12-09: the platform's own reason,
+ * quoted when it carried one - never a cryptic copy, and never swallowed).
  *
  * The [PackageInstaller.STATUS_*] references are compile-time constants
  * (inlined by the compiler), so this file stays a plain JVM test (no

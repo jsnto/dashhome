@@ -58,8 +58,9 @@ import org.robolectric.annotation.GraphicsMode
  * provide: the `installSettingsResolver` (the package manager's intent
  * resolution - the tests simulate the round's device, where the modern
  * per-app action does not resolve) and the `handToInstaller` (the
- * platform's [PackageInstaller] session machinery - the fake returns the
- * session id the app-side contract is asserted on). A real `startActivity`
+ * platform's [PackageInstaller] session machinery - the fake returns a
+ * session id, or a refusal carrying its plain reason - the app-side
+ * contract is asserted on). A real `startActivity`
  * on the real activity records the intent the shadow sees (the
  * install-settings jump and the installer launch are asserted on the
  * recorded intents). The on-device install hop (the platform installer
