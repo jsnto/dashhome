@@ -199,7 +199,8 @@ dashboard home's widget cards (including the Immich slideshow's compact
 deck), the bottom menu bar, the Appearance section (the theme set
 dropdown and the weather location's save and clear, with the client
 range validation and the answer's state note), the weather effect
-layer (the snow/rain rendering and the reduced-motion static frame),
+layer (the snow/rain rendering, the animation clock's frame-by-frame
+advance under normal motion, and the reduced-motion static frame),
 the module settings flow (the overview's enable switches and the
 per-module pages' widget toggles and settings forms, against the
 module-settings save endpoints with their set/keep/clear secret

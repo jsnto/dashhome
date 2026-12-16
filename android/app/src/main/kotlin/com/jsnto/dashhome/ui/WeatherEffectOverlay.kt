@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -85,8 +86,10 @@ fun WeatherEffectOverlay(effect: String?, modifier: Modifier = Modifier) {
     // exact for the composition's life on the always-on board (a raw
     // uptime in a Float would quantize the particle positions).
     // Advanced per frame only when the effect animates; under reduced
-    // motion it stays 0 and the Canvas renders one static frame.
-    var millis by mutableDoubleStateOf(0.0)
+    // motion it stays 0 and the Canvas renders one static frame. Remembered
+    // across recompositions: the loop keeps writing the one state the Canvas
+    // reads, so the clock never resets mid-effect.
+    var millis by remember { mutableDoubleStateOf(0.0) }
     if (!static) {
         LaunchedEffect(effect) {
             var baseNanos = 0L
