@@ -466,8 +466,7 @@ private fun DayCell(
     val dayColor = if (inMonth) MaterialTheme.colorScheme.onSurface
     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
     Column(
-        modifier = dayCellBackground(
-            modifier,
+        modifier = modifier.dayCellBackground(
             today,
             selected,
         )

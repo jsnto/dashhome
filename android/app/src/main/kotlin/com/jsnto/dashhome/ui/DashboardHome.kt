@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,7 +49,7 @@ import com.jsnto.dashhome.ui.state.Schedule
 import com.jsnto.dashhome.ui.state.haTileLabel
 import com.jsnto.dashhome.ui.state.haTileState
 import com.jsnto.dashhome.ui.state.normalizeHATiles
-import com.jsnto.dashhome.ui.theme.CardInk
+import com.jsnto.dashhome.ui.theme.currentCardInk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -175,7 +176,10 @@ fun DashboardHome(
 /** The header's date + clock (the 1 Hz tick re-renders only the clock). */
 @Composable
 private fun HomeClock() {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    // The primitive long state (the AutoboxingStateCreation lint note):
+    // same semantics as the boxed mutableStateOf, without the Long
+    // allocation on every 1 Hz tick's write.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
@@ -512,7 +516,7 @@ private fun HermesWidgetBody(chat: ChatState, onAsk: () -> Unit) {
                     // The widget's card is a cream card: the card's ink
                     // (the web's card text), not the ground's text tone.
                     color = if (m.error) MaterialTheme.colorScheme.error
-                    else CardInk(),
+                    else currentCardInk(),
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                 )

@@ -53,8 +53,8 @@ import com.jsnto.dashhome.api.WeatherReport
 import com.jsnto.dashhome.data.Prefs
 import com.jsnto.dashhome.ui.state.ChatState
 import com.jsnto.dashhome.ui.theme.DEFAULT_THEME_SET
-import com.jsnto.dashhome.ui.theme.CardHead
-import com.jsnto.dashhome.ui.theme.CardInk
+import com.jsnto.dashhome.ui.theme.currentCardHead
+import com.jsnto.dashhome.ui.theme.currentCardInk
 import com.jsnto.dashhome.ui.theme.DashhomeTheme
 import com.jsnto.dashhome.ui.theme.effectiveTheme
 import com.jsnto.dashhome.ui.theme.isThemeSetId
@@ -444,8 +444,8 @@ fun BackAppBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.
 @Composable
 fun SectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     actions: @Composable () -> Unit = {},
-    modifier: Modifier = Modifier.fillMaxWidth(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     MaterialTheme(
@@ -457,8 +457,13 @@ fun SectionCard(
             // The web's card text: the cards' ink (the web's --ink,
             // the same value in both themes), not the muted ink the
             // surfaceVariant role carries.
-            contentColor = CardInk(),
-            modifier = modifier,
+            contentColor = currentCardInk(),
+            // The card's default width is the full page width (the web's
+            // cards are full-width): a caller's modifier, when given,
+            // applies on top of that default (the fillMaxWidth that was
+            // the parameter's default, now explicit - the ModifierParameter
+            // lint check wants a plain Modifier default).
+            modifier = Modifier.fillMaxWidth().then(modifier),
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                 Row {
@@ -467,7 +472,7 @@ fun SectionCard(
                         style = MaterialTheme.typography.titleMedium,
                         // The web's card titles: the card-head tone
                         // (the web's --card-head, both themes).
-                        color = CardHead(),
+                        color = currentCardHead(),
                         modifier = Modifier.weight(1f),
                     )
                     actions()

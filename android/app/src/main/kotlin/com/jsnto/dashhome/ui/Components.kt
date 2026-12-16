@@ -146,10 +146,13 @@ fun LoadingRow(
     }
 }
 
-/** A day-cell background: primary-tinted when today or selected. */
+/** A day-cell background: primary-tinted when today or selected.
+ *  An extension on [Modifier] (the Compose convention for modifier
+ *  factories, the ModifierFactoryExtensionFunction lint check) so the
+ *  call chains fluently. */
 @Composable
-fun dayCellBackground(modifier: Modifier, today: Boolean, selected: Boolean): Modifier =
-    modifier.background(
+fun Modifier.dayCellBackground(today: Boolean, selected: Boolean): Modifier =
+    background(
         when {
             selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
             today -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)

@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lint baseline (the 2026-12-16 warning sweep): the findings accepted here
+     are deliberate choices, not oversights - the versions are pinned (the
+     AGP/Compose/Robolectric matrix is the one the builder image and the unit
+     tests are proven against, and upgrades are a separate, decided change),
+     and the launcher icon's monochrome layer is an app-icon design decision
+     outside a lint/quality sweep. Every other lintDebug finding is fixed in
+     the code, not baselined.
+     Note: the Gradle-model checks (AndroidGradlePluginVersion,
+     GradleDependency) fire once per lint analysis variant - the :app:lintDebug
+     task analyzes the main, unit-test, and android-test sources - so each
+     catalog finding is listed three times (one per emission); the filter
+     consumes one entry per matched issue. The launcher icon's emission is
+     single (the manifest/resource model, not the gradle model), so it is
+     listed once. -->
+<lint-baseline>
+    <!-- AGP pin: AGP 8.7.3 is the tested matrix for this project (compileSdk
+         35, the dashhome-apk-builder:1 image, the Robolectric test stack). An
+         AGP major bump is its own round. -->
+    <issue id="AndroidGradlePluginVersion" severity="Warning"
+           message="A newer version of com.android.application than 8.7.3 is available: 9.5.3">
+        <location file="gradle/libs.versions.toml" line="2"/>
+    </issue>
+    <issue id="AndroidGradlePluginVersion" severity="Warning"
+           message="A newer version of com.android.application than 8.7.3 is available: 9.5.3">
+        <location file="gradle/libs.versions.toml" line="2"/>
+    </issue>
+    <issue id="AndroidGradlePluginVersion" severity="Warning"
+           message="A newer version of com.android.application than 8.7.3 is available: 9.5.3">
+        <location file="gradle/libs.versions.toml" line="2"/>
+    </issue>
+    <!-- core-ktx pin: the androidx set is pinned as one tested matrix;
+         upgrades are a separate, decided change. -->
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.core:core-ktx than 1.15.0 is available: 1.19.1">
+        <location file="gradle/libs.versions.toml" line="4"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.core:core-ktx than 1.15.0 is available: 1.19.1">
+        <location file="gradle/libs.versions.toml" line="4"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.core:core-ktx than 1.15.0 is available: 1.19.1">
+        <location file="gradle/libs.versions.toml" line="4"/>
+    </issue>
+    <!-- lifecycle pin: the androidx set is pinned as one tested matrix. -->
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-compose than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.lifecycle:lifecycle-runtime-ktx than 2.8.7 is available: 2.11.1">
+        <location file="gradle/libs.versions.toml" line="5"/>
+    </issue>
+    <!-- activity-compose pin: the androidx set is pinned as one tested
+         matrix. -->
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.activity:activity-compose than 1.9.3 is available: 1.13.0">
+        <location file="gradle/libs.versions.toml" line="6"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.activity:activity-compose than 1.9.3 is available: 1.13.0">
+        <location file="gradle/libs.versions.toml" line="6"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.activity:activity-compose than 1.9.3 is available: 1.13.0">
+        <location file="gradle/libs.versions.toml" line="6"/>
+    </issue>
+    <!-- compose-bom pin: the Compose BOM is pinned with the Material3 and
+         UI-test artifacts it aligns with (the Robolectric render tests ride
+         it). -->
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.compose:compose-bom than 2024.12.01 is available: 2026.12.00">
+        <location file="gradle/libs.versions.toml" line="7"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.compose:compose-bom than 2024.12.01 is available: 2026.12.00">
+        <location file="gradle/libs.versions.toml" line="7"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.compose:compose-bom than 2024.12.01 is available: 2026.12.00">
+        <location file="gradle/libs.versions.toml" line="7"/>
+    </issue>
+    <!-- instrumented-test pins: the androidTest-only set (junit-ext,
+         espresso) is pinned as one matrix; upgrades are a separate, decided
+         change. -->
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0">
+        <location file="gradle/libs.versions.toml" line="14"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0">
+        <location file="gradle/libs.versions.toml" line="14"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.ext:junit than 1.2.1 is available: 1.3.0">
+        <location file="gradle/libs.versions.toml" line="14"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0">
+        <location file="gradle/libs.versions.toml" line="15"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0">
+        <location file="gradle/libs.versions.toml" line="15"/>
+    </issue>
+    <issue id="GradleDependency" severity="Warning"
+           message="A newer version of androidx.test.espresso:espresso-core than 3.6.1 is available: 3.7.0">
+        <location file="gradle/libs.versions.toml" line="15"/>
+    </issue>
+    <!-- launcher icon: adding a monochrome layer changes how the app icon
+         renders in themed-icon launchers (Android 13+) - an app-icon design
+         decision, not a lint/quality sweep fix. The current icon is the
+         validated one (the prior round's on-device verification). -->
+    <issue id="MonochromeLauncherIcon" severity="Warning"
+           message="The application adaptive icon is missing a monochrome tag">
+        <location file="app/src/main/res/mipmap-anydpi/ic_launcher.xml" line="2"/>
+    </issue>
+</lint-baseline>

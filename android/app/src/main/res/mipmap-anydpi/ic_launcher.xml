@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The app's adaptive icon: the set's background color + the dashhome
+         foreground. (The monochrome layer is an app-icon design decision -
+         see the MonochromeLauncherIcon entry in lint-baseline.xml.) -->
     <background android:drawable="@color/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
