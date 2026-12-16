@@ -49,7 +49,7 @@ import com.jsnto.dashhome.api.Modules
 import com.jsnto.dashhome.api.ModuleState
 import com.jsnto.dashhome.api.ModulesState
 import com.jsnto.dashhome.api.WeatherReport
-import com.jsnto.dashhome.ui.theme.CardInk
+import com.jsnto.dashhome.ui.theme.currentCardInk
 import kotlinx.coroutines.launch
 
 private const val SECTION_MODULES = "Modules"
@@ -450,7 +450,7 @@ private fun ModuleRowContent(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = CardInk(),
+                color = currentCardInk(),
             )
             if (desc != null) {
                 Text(

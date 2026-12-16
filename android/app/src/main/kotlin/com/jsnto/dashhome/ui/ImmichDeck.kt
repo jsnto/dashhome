@@ -134,10 +134,12 @@ import kotlin.math.sin
 fun ImmichDeck(
     configured: Boolean,
     settings: Modules.EffectiveImmichSettings,
+    // First optional parameter (the ModifierParameter lint check): every
+    // call site passes it by name, so the move is behavior-neutral.
+    modifier: Modifier = Modifier,
     compact: Boolean = false,
     videoFactory: (String) -> DeckVideo = { VideoViewAdapter(it) },
     bounds: SlideshowBounds = SlideshowBounds(),
-    modifier: Modifier = Modifier,
 ) {
     var slides by remember { mutableStateOf<List<ImmichSlide>?>(null) }
     var err by remember { mutableStateOf<ApiException?>(null) }

@@ -52,6 +52,13 @@ import com.jsnto.dashhome.api.DashApi
  * save that changes them (without changing the integration status) must
  * re-fetch in place (the web's configSaves re-fetch).
  */
+// SetJavaScriptEnabled is deliberate here (suppressed, not "fixed"):
+// the HA dashboard is a JavaScript app - without JS the embedded page
+// renders nothing (same reason the web's iframe embed needs it). The
+// exposure is bounded: the WebView only ever loads the HA URL the
+// backend assembles, and its client keeps in-app only http(s) navigation
+// (anything else hands off to the default browser).
+@Suppress("SetJavaScriptEnabled")
 @Composable
 fun HomeScreen(
     showTitle: Boolean = true,

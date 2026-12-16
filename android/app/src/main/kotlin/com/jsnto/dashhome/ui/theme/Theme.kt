@@ -385,13 +385,19 @@ val ChipInk = Color(0xFF241D10)
 /** The current theme set id in the composition (the web's data-set). */
 val LocalThemeSetId = staticCompositionLocalOf { DEFAULT_THEME_SET }
 
-/** The card ink of the current set (the set-aware [cardInk]). */
+/** The card ink of the current set (the set-aware [cardInk]).
+ *
+ *  Lowercase (not `CardInk`): a composable that returns a value is an
+ *  ordinary function by Compose's naming convention (the ComposableNaming
+ *  lint check) - and these read the current set rather than building UI.
+ *  (The plain `cardInk` keeps its own setId parameter, so the names do not
+ *  collide.) */
 @Composable
-fun CardInk(): Color = cardInk(LocalThemeSetId.current)
+fun currentCardInk(): Color = cardInk(LocalThemeSetId.current)
 
 /** The card-head tone of the current set (the set-aware [cardHead]). */
 @Composable
-fun CardHead(): Color = cardHead(LocalThemeSetId.current)
+fun currentCardHead(): Color = cardHead(LocalThemeSetId.current)
 
 /**
  * The effective dark flag (the web's initialTheme): the user's explicit

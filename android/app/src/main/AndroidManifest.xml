@@ -11,6 +11,24 @@
          unknown apps" prompt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Package visibility (API 30+): the "install unknown apps" settings
+         flow resolves the platform settings activities by action (the
+         UpdateManager's INSTALL_SETTINGS_ACTIONS fallback chain - the
+         per-app pages and the app-info fallback) - the declaration keeps
+         that resolution working on API 30+
+         (https://developer.android.com/guide/components/activities/package-visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.MANAGE_APP_INSTALL_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

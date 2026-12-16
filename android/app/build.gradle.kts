@@ -76,6 +76,9 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = false
+        // The accepted findings (deliberate version pins, the launcher
+        // icon's monochrome layer) with the reasoning of each entry:
+        baseline = file("lint-baseline.xml")
     }
 
     testOptions {
