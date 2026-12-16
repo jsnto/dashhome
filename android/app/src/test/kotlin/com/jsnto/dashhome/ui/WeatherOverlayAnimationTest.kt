@@ -175,7 +175,7 @@ class WeatherOverlayAnimationTest {
     private fun clockValues(): Map<MutableDoubleState, Double> =
         writtenDoubleStates.map {
             val clock = it as MutableDoubleState
-            clock to clock.value
+            clock to clock.doubleValue
         }.toMap()
 
     @Test
