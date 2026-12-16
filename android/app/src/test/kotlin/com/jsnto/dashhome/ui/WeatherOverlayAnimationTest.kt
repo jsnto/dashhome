@@ -171,6 +171,13 @@ class WeatherOverlayAnimationTest {
         writtenDoubleStates.clear() // exclude the initial composition's writes
     }
 
+    /** The written double-state clocks (each effect's animation clock) mapped to their current values. */
+    private fun clockValues(): Map<MutableDoubleState, Double> =
+        writtenDoubleStates.map {
+            val clock = it as MutableDoubleState
+            clock to clock.value
+        }.toMap()
+
     @Test
     fun theEffectAnimatesFrameByFrameUnderNormalMotion() {
         setAnimatorDurationScale(1)
@@ -191,6 +198,13 @@ class WeatherOverlayAnimationTest {
             2,
             writtenDoubleStates.size,
         )
+        // The loops write the frame clock's own timestamps (millis is the
+        // uptime delta), so the frame clock is the oracle: its current time
+        // (read through the rule's mainClock) is the uptime the loops must
+        // reflect. The pumped delta is measured, not assumed (advanceTimeBy
+        // quantizes to the frame clock's frame delay).
+        val frameTimeAfterTwoFrames = composeRule.mainClock.currentTime
+        val clockValuesAfterTwoFrames = clockValues()
 
         // ...and the advances keep coming, frame by frame.
         pumpFrame()
@@ -199,6 +213,20 @@ class WeatherOverlayAnimationTest {
             "the clocks must keep advancing on later frames (applied writes $afterTwoFrames -> ${appliedWrites.get()})",
             appliedWrites.get() > afterTwoFrames,
         )
+        // Each clock's value must have advanced by exactly the frame clock's
+        // uptime advance between the snapshots (its current time is in ms):
+        // a loop with a wrong time scale (a slower or faster delta divisor)
+        // writes fresh values every frame, but not these.
+        val frameAdvanceMillis = (composeRule.mainClock.currentTime - frameTimeAfterTwoFrames).toDouble()
+        for ((clock, valueAfterFourFrames) in clockValues()) {
+            val advance = valueAfterFourFrames - clockValuesAfterTwoFrames.getValue(clock)
+            assertEquals(
+                "each clock's value must advance by its exact uptime delta (frame clock advanced by $frameAdvanceMillis ms; this clock advanced by $advance)",
+                frameAdvanceMillis,
+                advance,
+                0.001,
+            )
+        }
     }
 
     @Test
